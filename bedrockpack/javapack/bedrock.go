@@ -35,7 +35,7 @@ type Source struct {
 // readLater reports whether a file is read when asked for (later).
 func readLater(name string) bool {
 	switch path.Ext(name) {
-	case ".png", ".tga", ".jpg", ".jpeg", ".ogg", ".fsb":
+	case ".png", ".tga", ".jpg", ".jpeg", ".hdr", ".ogg", ".fsb":
 		return true
 	}
 	return false
