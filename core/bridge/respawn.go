@@ -91,6 +91,8 @@ func (p *Player) respawned(pos mgl64.Vec3, died bool) {
 		s.health = max(s.maxHealth, 1)
 	}
 	if wasDead {
+		// A new player starts with a full hunger bar. The server only sends it when it next changes.
+		s.food, s.saturation = 20, 5
 		// A Java respawn: off the death screen, a new player entity in the same level.
 		p.sendRespawn(p.javaDim, s.mode, 0)
 		p.showSelf(true)
