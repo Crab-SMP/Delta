@@ -5,6 +5,7 @@ import (
 
 	"github.com/df-mc/dragonfly/server/world/chunk"
 	"github.com/go-gl/mathgl/mgl64"
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
 
@@ -90,6 +91,55 @@ func TestRiderHoldsJump(t *testing.T) {
 			if f.Load(packet.InputFlagJumpPressedRaw) != (i == 0) || f.Load(packet.InputFlagJumpReleasedRaw) != (i == 3) {
 				t.Errorf("mode %d, tick %d: pressed or released at the wrong time", mode, i)
 			}
+		}
+	}
+}
+
+// A glide ends for the server when the player mounts, or its elytra comes off or wears out; for the Java client too.
+// A jump press in the air ends it for a Bedrock client only, so the server does not hear of it.
+func TestGlideEnds(t *testing.T) {
+	ids := map[string]int32{"minecraft:elytra": 21, "minecraft:iron_chestplate": 22}
+	wear := func(p *Player, name string, damage int32) {
+		rid := ids[name]
+		st := protocol.ItemStack{ItemType: protocol.ItemType{NetworkID: rid}, Count: 1, NBTData: map[string]any{"Damage": damage}}
+		p.win.auth[slotKey{protocol.ContainerArmor, 1}] = protocol.ItemInstance{StackNetworkID: 1, Stack: st}
+	}
+	for _, c := range []struct {
+		name string
+		keys byte
+		do   func(p *Player)
+		ends bool
+	}{
+		{"nothing happens", 0, func(p *Player) {}, false},
+		{"jump pressed again", keyJump, func(p *Player) {}, false},
+		{"mounts", 0, func(p *Player) { p.ents.ride.uniq = 7 }, true},
+		{"elytra taken off", 0, func(p *Player) { p.win.auth[slotKey{protocol.ContainerArmor, 1}] = protocol.ItemInstance{} }, true},
+		{"chestplate instead", 0, func(p *Player) { wear(p, "minecraft:iron_chestplate", 0) }, true},
+		{"nearly worn out", 0, func(p *Player) { wear(p, "minecraft:elytra", 430) }, false},
+		{"worn out", 0, func(p *Player) { wear(p, "minecraft:elytra", 431) }, true},
+	} {
+		p, take := movePlayer(t)
+		p.win = newWindows(p)
+		for name, id := range ids {
+			p.rem.gd.Items = append(p.rem.gd.Items, protocol.ItemEntry{Name: name, RuntimeID: int16(id)})
+		}
+		wear(p, "minecraft:elytra", 0)
+		tick(t, p, 0, mgl64.Vec3{0.5, 100, 0.5}, 0, 0, false)
+		p.mv.glideStart = true
+		tick(t, p, 0, mgl64.Vec3{0.5, 99.9, 0.5}, 0, 0, false)
+		tick(t, p, 0, mgl64.Vec3{0.5, 99.8, 0.5}, 0, 0, false)
+		if !p.mv.gliding {
+			t.Fatal("does not glide")
+		}
+		take()
+		c.do(p)
+		tick(t, p, c.keys, mgl64.Vec3{0.5, 99.7, 0.5}, 0, 0, false)
+		f := take()[0].InputData
+		if f.Load(packet.InputFlagStopGliding) != c.ends || p.mv.gliding == c.ends {
+			t.Errorf("%s: StopGliding %v, still gliding %v", c.name, f.Load(packet.InputFlagStopGliding), p.mv.gliding)
+		}
+		if f.Load(packet.InputFlagJumpPressedRaw) || f.Load(packet.InputFlagJumpDown) {
+			t.Errorf("%s: the server hears of the jump key", c.name)
 		}
 	}
 }

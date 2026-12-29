@@ -670,7 +670,9 @@ func (p *Player) sendInput() {
 		flags.Set(packet.InputFlagWantUp)
 		flags.Set(packet.InputFlagJumpCurrentRaw)
 	}
-	if jumpKey && !m.wasJumpKey {
+	// A Bedrock client folds its elytra when jump is pressed again in the air, a Java client glides on: that
+	// press is not told. The one that opens it is.
+	if jumpKey && !m.wasJumpKey && !m.gliding {
 		flags.Set(packet.InputFlagJumpPressedRaw)
 	}
 	if !jumpKey && m.wasJumpKey {
@@ -753,7 +755,7 @@ func (p *Player) sendInput() {
 			flags.Set(packet.InputFlagStartGliding)
 			m.gliding = true
 		}
-	} else if m.gliding && (m.onGround || p.self.flying || w != nil && w.at(m.pos).Liquid == bdsphys.LiquidWater) {
+	} else if m.gliding && (m.onGround || p.self.flying || riding || p.noElytra() || w != nil && w.at(m.pos).Liquid == bdsphys.LiquidWater) {
 		flags.Set(packet.InputFlagStopGliding)
 		m.gliding = false
 		// A Java server ends the glide: the client keeps it (and its diving pose, on the ground too)

@@ -141,6 +141,20 @@ func (p *Player) lookGear() {
 	}
 }
 
+// noElytra reports whether nothing on the player's back glides: the elytra came off, or is worn out.
+func (p *Player) noElytra() bool {
+	if p.win == nil {
+		return false
+	}
+	it, known := p.win.auth[slotKey{protocol.ContainerArmor, 1}]
+	if !known {
+		return false
+	}
+	st := it.Stack
+	most := p.maxDamage(st)
+	return st.Count == 0 || p.itemName(st.NetworkID) != "minecraft:elytra" || most > 0 && damageOf(st) >= most-1
+}
+
 // sneakSpeed, waterEfficiency and moveEfficiency are the Java attributes the gear makes.
 func (g moveGear) sneakSpeed() float64      { return min(bedrockSneakSpeed+0.15*float64(g.swiftSneak), 1) }
 func (g moveGear) waterEfficiency() float64 { return float64(g.strider) / 3 }
