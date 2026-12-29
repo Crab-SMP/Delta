@@ -75,17 +75,15 @@ var shapes = sync.OnceValue(func() *shapeTable {
 	return t
 })
 
-var fullBox = []Box{{0, 0, 0, 1, 1, 1}}
-
 // Boxes are the collision boxes of index i on BDS and on the Java client. ok is false when they are not
-// known (custom blocks).
+// known: custom blocks, and blocks whose boxes depend on the player. The slices are shared: read only.
 func (p *Palette) Boxes(i uint32) (bedrock, java []Box, ok bool) {
 	if int(i) >= len(p.States) || i == p.Air {
 		return nil, nil, true
 	}
 	s := &p.States[i]
-	if s.Custom {
-		return fullBox, fullBox, false
+	if s.Custom || s.Name == "minecraft:scaffolding" || s.Name == "minecraft:powder_snow" || s.Name == "minecraft:moving_block" {
+		return nil, nil, false
 	}
 	t := shapes()
 	k := sort.Search(len(t.hashes), func(k int) bool { return t.hashes[k] >= s.Hash })
