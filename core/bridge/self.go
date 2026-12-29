@@ -405,8 +405,7 @@ func (p *Player) updateSelfAttributes(attrs []protocol.Attribute, tick uint64) {
 			s.xpProgress = a.Value
 			xp = true
 		case "minecraft:movement":
-			p.mv.srvSprint, p.mv.srvSprintAt = sprintModifier(a), tick
-			p.sprintJumpVerdict(p.mv.srvSprint, tick)
+			p.serverSprints(sprintModifier(a), tick)
 			speed := baseMovement(a)
 			if debugMove {
 				p.log.Info("MV movement attribute", "value", a.Value, "default", a.Default, "modifiers", a.Modifiers, "base", speed, "tick", tick, "ourTick", p.mv.tick)
@@ -618,28 +617,6 @@ func (p *Player) sendSelfTeam() {
 	w.VarInt(1)
 	w.String(p.name)
 	p.send(latest.ClientboundPlaySetPlayerTeam, w)
-}
-
-// Water gravity states (movement.go).
-const (
-	waterOut byte = iota
-	waterSurface
-	waterUnder
-)
-
-// waterGravityAt is the water state at a feet position as BDS's water gravity sees it
-// (MobMovementGravity::tickMobWaterGravity checks 0.9 below and 0.9 above): out (feet not in
-// water), under (both in water: no pull) or surface (one in water: 0.02 a tick down). The Java
-// client pulls gravity / 16 in all of them; matching it through the gravity attribute failed in
-// bot tests (the client gets it a tick late and overshoots each time it leaves the water).
-func (p *Player) waterGravityAt(pos mgl64.Vec3) byte {
-	if !p.isWater(pos.Add(mgl64.Vec3{0, 0.01, 0})) {
-		return waterOut
-	}
-	if p.isWater(pos.Add(mgl64.Vec3{0, -0.9, 0})) && p.isWater(pos.Add(mgl64.Vec3{0, 0.9, 0})) {
-		return waterUnder
-	}
-	return waterSurface
 }
 
 // isWater reports whether the block at a position is water.

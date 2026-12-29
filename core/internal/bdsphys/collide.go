@@ -27,7 +27,7 @@ func (t *tick) boxesIn(out []Box, b Box) []Box {
 		}
 		return true
 	})
-	return out
+	return append(out, t.in.Solids...)
 }
 
 // reach gives the boxes a further move from where the player is now can meet.
@@ -203,6 +203,16 @@ func (t *tick) sneakEdge() {
 		t.s.Vel[2] = 0
 	}
 	t.move[0], t.move[2] = x, z
+}
+
+// Stands reports whether a sneaking player there has something under it to hold on to.
+func Stands(s State, step float32, w World) bool {
+	t := &tick{s: &s, in: &Input{}, w: w}
+	const in = 0.025
+	low := s.Box().shift(Vec3{0, -step * 1.01, 0})
+	low[0], low[2], low[3], low[5] = low[0]+in, low[2]+in, low[3]-in, low[5]-in
+	t.boxes = t.boxesIn(nil, low)
+	return t.touches(low)
 }
 
 // finish takes the move and stops the velocity where it met something.

@@ -30,6 +30,11 @@ func (t *tick) boxes(b Box) (out []Box) {
 			}
 		}
 	})
+	for _, o := range t.in.Solids {
+		if b.hits(o) {
+			out = append(out, o)
+		}
+	}
 	return out
 }
 
@@ -354,6 +359,38 @@ func (t *tick) inside() {
 			}
 		}
 	})
+}
+
+// Clear is the step that takes a player at pos out of the blocks it is a little inside of, none if it is
+// deeper in.
+func Clear(pos Vec3, s *State, in *Input, at *Attributes, w World) Vec3 {
+	const deep, hair = 0.3, 1e-6
+	o := *s
+	o.Pos = pos
+	t := &tick{&o, in, at, w}
+	for range 3 {
+		b := o.box()
+		hit := t.boxes(b)
+		if len(hit) == 0 {
+			break
+		}
+		best, axis := deep, -1
+		for a := range 3 {
+			for _, h := range hit {
+				if up := h[a+3] - b[a]; up < math.Abs(best) {
+					best, axis = up+hair, a
+				}
+				if down := b[a+3] - h[a]; down < math.Abs(best) {
+					best, axis = -down-hair, a
+				}
+			}
+		}
+		if axis < 0 {
+			return Vec3{}
+		}
+		o.Pos[axis] += best
+	}
+	return Vec3{o.Pos[0] - pos[0], o.Pos[1] - pos[1], o.Pos[2] - pos[2]}
 }
 
 // FromPalette gives what the client needs of a block of the palette. known is false when its boxes are not known.

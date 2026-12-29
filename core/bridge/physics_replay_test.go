@@ -16,12 +16,10 @@ import (
 	"delta/core/internal/bdsphys"
 	"delta/core/internal/blocks"
 
-	"github.com/df-mc/dragonfly/server/block/cube"
-	"github.com/df-mc/dragonfly/server/world/chunk"
 	"github.com/go-gl/mathgl/mgl64"
 )
 
-// TestPhysicsReplay runs recorded inputs through bdsphys and through stepAhead and compares both with the
+// TestPhysicsReplay runs recorded inputs through bdsphys and compares it with the
 // places the server's player was at. It needs recordings: PHYS_LANES is the file with the blocks,
 // PHYS_LOGS the directories (;) with <scenario>.log (JB_DEBUG_MOVE) and <scenario>.bds, PHYS_ONLY a
 // pattern for the scenarios, PHYS_SHOW prints every input of those.
@@ -32,11 +30,8 @@ func TestPhysicsReplay(t *testing.T) {
 	w := readLanes(t, os.Getenv("PHYS_LANES"))
 	only := regexp.MustCompile(os.Getenv("PHYS_ONLY"))
 	show := os.Getenv("PHYS_SHOW") != ""
-	p, _ := movePlayer(t)
-	p.self.speed = 0.1
-	fill := false
 	type key struct{ group string }
-	sums := map[string]*[4][]float64{}
+	sums := map[string]*[2][]float64{}
 	files := 0
 	for _, pat := range strings.Split(os.Getenv("PHYS_LOGS"), ";") {
 		dirs, _ := filepath.Glob(pat)
@@ -54,18 +49,14 @@ func TestPhysicsReplay(t *testing.T) {
 					continue
 				}
 				files++
-				if !fill {
-					w.fillWorld(p, lane)
-					fill = true
-				}
 				at := match(rows, in, func(j int) mgl64.Vec3 { return in[j].pos })
 				// The client may be elsewhere (knockback): match with our own run, which starts with the first match.
 				if os.Getenv("PHYS_CLIENT") == "" {
-					free := &replay{w: w.lanes[lane], p: p, in: in, at: at, creative: !strings.HasPrefix(name, "flsv"), free: true, sim: make([]mgl64.Vec3, len(in))}
+					free := &replay{w: w.lanes[lane], in: in, at: at, creative: !strings.HasPrefix(name, "flsv"), free: true, sim: make([]mgl64.Vec3, len(in))}
 					free.run()
 					at = match(rows, in, func(j int) mgl64.Vec3 { return free.sim[j] })
 				}
-				r := &replay{w: w.lanes[lane], p: p, in: in, at: at, show: show, creative: !strings.HasPrefix(name, "flsv")}
+				r := &replay{w: w.lanes[lane], in: in, at: at, show: show, creative: !strings.HasPrefix(name, "flsv")}
 				if show {
 					fmt.Println("=====", f)
 				}
@@ -76,7 +67,7 @@ func TestPhysicsReplay(t *testing.T) {
 				}
 				s := sums[g]
 				if s == nil {
-					s = &[4][]float64{}
+					s = &[2][]float64{}
 					sums[g] = s
 				}
 				for i := range s {
@@ -91,9 +82,9 @@ func TestPhysicsReplay(t *testing.T) {
 	}
 	sort.Strings(names)
 	fmt.Printf("%d recordings. Distance to the server's place in blocks: mean / 95%% / largest\n", files)
-	fmt.Printf("%-22s %6s | %-24s | %-24s | %-24s | %-24s\n", "", "inputs", "1 step, physics", "1 step, stepAhead", "10 steps, physics", "10 steps, stepAhead")
-	var all [4][]float64
-	line := func(n string, s *[4][]float64) {
+	fmt.Printf("%-22s %6s | %-24s | %-24s\n", "", "inputs", "1 step", "10 steps")
+	var all [2][]float64
+	line := func(n string, s *[2][]float64) {
 		fmt.Printf("%-22s %6d", n, len(s[0]))
 		for i := range s {
 			fmt.Printf(" | %s", stats(s[i]))
@@ -265,20 +256,6 @@ func readLanes(t *testing.T, file string) *recWorld {
 	return w
 }
 
-// fillWorld gives the lane to the bridge's world, for stepAhead.
-func (w *recWorld) fillWorld(p *Player, lane string) {
-	for at, i := range w.lanes[lane].at {
-		cp := ChunkPos{int32(at[0] >> 4), int32(at[2] >> 4)}
-		if p.world.cols[cp] == nil {
-			p.world.cols[cp] = &column{c: chunk.New(p.world.reg, p.world.r)}
-		}
-		s := w.pal.States[i]
-		j, _ := p.rem.pal.Lookup(s.Name, s.Properties)
-		p.world.cols[cp].c.SetBlock(uint8(at[0]&15), int16(at[1]), uint8(at[2]&15), 0, j)
-	}
-	_ = cube.Pos{}
-}
-
 type recInput struct {
 	tick  int
 	pos   mgl64.Vec3
@@ -419,14 +396,13 @@ func match(rows []recRow, in []recInput, place func(int) mgl64.Vec3) []*recRow {
 
 type replay struct {
 	w        *recLane
-	p        *Player
 	in       []recInput
 	at       []*recRow
 	show     bool
 	creative bool
 	free     bool         // only follow the server's player: no errors, and a new place only when far off
 	sim      []mgl64.Vec3 // where that was
-	err      [4][]float64 // 1 step: physics, stepAhead; 10 steps: the same
+	err      [2][]float64 // 1 step, 10 steps
 }
 
 func f32(v mgl64.Vec3) bdsphys.Vec3 { return bdsphys.Vec3{float32(v[0]), float32(v[1]), float32(v[2])} }
@@ -449,10 +425,6 @@ func (r *replay) run() {
 	}
 	at := bdsphys.Default()
 	at.Creative = r.creative
-	r.p.self.mode = GameSurvival
-	if r.creative {
-		r.p.self.mode = GameCreative
-	}
 	// The speed is not recorded: what the last move leaves of it.
 	speed := func(o *recRow) mgl64.Vec3 {
 		k := 0.91
@@ -470,31 +442,12 @@ func (r *replay) run() {
 	}
 	o := r.at[first]
 	s := bdsphys.State{Pos: f32(o.pos), OnGround: o.ground, Vel: f32(speed(o)), Width: 0.6, Height: 1.8, Credit: 0.5, Sprinting: r.in[first].flags["Sprinting"]}
-	a := ahead{on: true, pos: o.pos, vel: speed(o), ground: o.ground}
-	// The server moves its player at most 0.005 a tick towards the place the client says.
-	near := func(at, client mgl64.Vec3) mgl64.Vec3 {
-		d := client.Sub(at)
-		if l := d.Len(); l > 0.005 {
-			d = d.Mul(0.005 / l)
-		}
-		return at.Add(d)
-	}
 	type fork struct {
 		s    bdsphys.State
-		a    ahead
 		left int
 	}
 	var forks []fork
 	calm := 0 // ticks on the ground: the speed at the start is a guess
-	old := func(a *ahead, in *recInput, sprint bool) {
-		if r.p.self.flying = s.Flying; s.Flying {
-			f := flightState{known: true, vel: a.vel, ground: a.ground, body: a.body}
-			a.pos, _, _ = r.p.stepFlight(a.pos, &f, moveInput{move: [2]float64{float64(in.in.Move[0]), float64(in.in.Move[1])}, yaw: in.in.Yaw, sprint: sprint, up: in.in.Ascend, down: in.in.DescendSlow})
-			a.vel, a.ground, a.body = f.vel, f.ground, f.body
-			return
-		}
-		r.p.stepAhead(a, moveInput{move: [2]float64{float64(in.in.Move[0]), float64(in.in.Move[1])}, yaw: in.in.Yaw, pitch: in.in.Pitch, sprint: sprint, sneak: in.in.Sneak, jump: in.in.Jump})
-	}
 	for i := first + 1; i < len(r.in); i++ {
 		in := &r.in[i]
 		was := s
@@ -502,12 +455,8 @@ func (r *replay) run() {
 		if in.in.Teleport != nil {
 			forks = forks[:0]
 		}
-		old(&a, in, s.Sprinting)
-		a.pos = near(a.pos, in.pos)
 		for k := range forks {
 			forks[k].s = bdsphys.Step(forks[k].s, &in.in, &at, r.w)
-			old(&forks[k].a, in, s.Sprinting)
-			forks[k].a.pos = near(forks[k].a.pos, in.pos)
 			forks[k].left--
 		}
 		srv := r.at[i]
@@ -533,7 +482,6 @@ func (r *replay) run() {
 		d := srv.pos.Sub(f64(s.Pos)).Len()
 		if d > 2 { // a teleport
 			s = bdsphys.State{Pos: f32(srv.pos), OnGround: srv.ground, Width: 0.6, Height: 1.8, Sprinting: s.Sprinting}
-			a = ahead{on: true, pos: srv.pos, ground: srv.ground}
 			forks = forks[:0]
 			continue
 		}
@@ -541,25 +489,22 @@ func (r *replay) run() {
 			calm++
 		}
 		if calm < 6 && i < first+40 {
-			s.Pos, a.pos = f32(srv.pos), srv.pos
+			s.Pos = f32(srv.pos)
 			continue
 		}
 		r.err[0] = append(r.err[0], d)
-		r.err[1] = append(r.err[1], srv.pos.Sub(a.pos).Len())
 		if d > 1e-4 { // else the log's digits would only take some away
 			s.Pos = f32(srv.pos)
 		}
-		a.pos = srv.pos
 		keep := forks[:0]
 		for _, f := range forks {
 			if f.left > 0 {
 				keep = append(keep, f)
 				continue
 			}
-			r.err[2] = append(r.err[2], srv.pos.Sub(f64(f.s.Pos)).Len())
-			r.err[3] = append(r.err[3], srv.pos.Sub(f.a.pos).Len())
+			r.err[1] = append(r.err[1], srv.pos.Sub(f64(f.s.Pos)).Len())
 		}
-		forks = append(keep, fork{s, a, 10})
+		forks = append(keep, fork{s, 10})
 	}
 }
 

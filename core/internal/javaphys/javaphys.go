@@ -32,6 +32,8 @@ type Input struct {
 	Jump       bool
 	Shift      bool
 	Sprint     bool
+	Using      bool  // an item is being used
+	Solids     []Box // boxes in the world that are no blocks: boats, shulkers
 }
 
 // Attributes change rarely.
@@ -157,6 +159,9 @@ func (t *tick) run() {
 		f, l = f/n, l/n
 	}
 	f, l = f*inputF, l*inputF
+	if in.Using {
+		f, l = f*0.2, l*0.2
+	}
 	if s.Crouch {
 		f, l = f*0.3, l*0.3
 	}
@@ -164,22 +169,13 @@ func (t *tick) run() {
 		n := math.Hypot(f, l)
 		k := math.Hypot(1, math.Min(math.Abs(f), math.Abs(l))/math.Max(math.Abs(f), math.Abs(l)))
 		n = math.Min(n*k, 1) / n
-		if s.Crouch {
-			n = math.Min(n, math.Sqrt2)
-		}
 		f, l = f*n, l*n
 	}
 	switch {
 	case s.Flying:
 		y := s.Vel[1]
-		if water > 0 {
-			y = s.Vel[1]
-		}
 		t.travelAir(f, l)
 		s.Vel[1] = y * 0.6
-		if s.HorizontalHit {
-			s.Vel[1] = y * 0.6
-		}
 	case water > 0:
 		t.travelWater(f, l)
 	case lava > 0:

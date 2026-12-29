@@ -1,49 +1,85 @@
 package bridge
 
 import (
+	"math"
+
 	"github.com/df-mc/dragonfly/server/block/cube"
 	"github.com/go-gl/mathgl/mgl64"
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
 	"delta/core/internal/bdsphys"
 	"delta/core/internal/blocks"
+	"delta/core/internal/javaphys"
 )
 
-// The server's own movement (internal/bdsphys) run on the bridge's world and player.
+// The two games' own movement (internal/bdsphys, internal/javaphys) on the bridge's world and player.
 
-// bdsWorld gives bdsphys the blocks. What it needs of each palette entry is kept.
-type bdsWorld struct {
+// moveWorld gives both the blocks. What they need of each palette entry is kept.
+type moveWorld struct {
 	w     *World
 	pal   *blocks.Palette
-	known map[uint32]bdsphys.Block
+	known map[uint32]moveBlock
+	// unknown: a block was looked at whose boxes are not known, or one that is not there yet.
+	unknown bool
 }
 
-func (b *bdsWorld) of(i uint32) bdsphys.Block {
+type moveBlock struct {
+	javaphys.Block
+	unknown bool
+}
+
+func (b *moveWorld) of(i uint32) moveBlock {
 	o, ok := b.known[i]
 	if !ok {
 		var shape bool
-		if o, shape = bdsphys.FromPalette(b.pal, i); !shape && o.Solid {
-			o.Boxes = []bdsphys.Box{{0, 0, 0, 1, 1, 1}}
+		if o.Block, shape = javaphys.FromPalette(b.pal, i); !shape && o.Solid {
+			o.unknown = true
+			o.Boxes, o.Shape = []bdsphys.Box{{0, 0, 0, 1, 1, 1}}, []javaphys.Box{{0, 0, 0, 1, 1, 1}}
 		}
 		b.known[i] = o
 	}
 	return o
 }
 
-func (b *bdsWorld) Block(x, y, z int) bdsphys.Block {
+func (b *moveWorld) JavaBlock(x, y, z int) javaphys.Block {
 	pos := cube.Pos{x, y, z}
+	air := javaphys.Block{Block: bdsphys.Block{Air: true}}
+	if pos.OutOfBounds(b.w.r) {
+		return air
+	}
 	i, ok := b.w.Block(pos)
 	if !ok {
-		return bdsphys.Block{Air: true}
+		b.unknown = true
+		return air
 	}
 	o := b.of(i)
-	if o.Liquid == bdsphys.LiquidNone && !o.Air && !pos.OutOfBounds(b.w.r) {
+	b.unknown = b.unknown || o.unknown
+	if o.Liquid == bdsphys.LiquidNone && !o.Air {
 		// Water in the same place as the block.
 		if j := b.w.cols[chunkOf(pos)].c.Block(uint8(x&15), int16(y), uint8(z&15), 1); j != b.w.pal.Air {
 			l := b.of(j)
 			o.Liquid, o.Depth = l.Liquid, l.Depth
 		}
 	}
-	return o
+	return o.Block
+}
+
+func (b *moveWorld) Block(x, y, z int) bdsphys.Block { return b.JavaBlock(x, y, z).Block }
+
+// moves gives the world for a step, nil without one.
+func (p *Player) moves() *moveWorld {
+	if p.world == nil || p.rem == nil {
+		return nil
+	}
+	if p.bds.known == nil || p.bds.w != p.world || p.bds.pal != p.rem.pal {
+		p.bds = moveWorld{w: p.world, pal: p.rem.pal, known: map[uint32]moveBlock{}}
+	}
+	return &p.bds
+}
+
+func (b *moveWorld) at(v mgl64.Vec3) javaphys.Block {
+	return b.JavaBlock(int(math.Floor(v[0])), int(math.Floor(v[1])), int(math.Floor(v[2])))
 }
 
 // Bedrock's numbers of the effects that change the movement.
@@ -65,6 +101,17 @@ func (p *Player) bdsAttributes() bdsphys.Attributes {
 	return at
 }
 
+func (p *Player) javaAttributes() javaphys.Attributes {
+	at := javaphys.Default()
+	at.Speed = float64(p.self.speed)
+	at.Creative = p.self.mode == GameCreative
+	if p.self.flySpeed > 0 {
+		at.FlySpeed = float64(p.self.flySpeed)
+	}
+	at.JumpBoost, at.Levitation, at.SlowFalling = p.effectLevel(effectJumpBoost), p.effectLevel(effectLevitation), p.effectLevel(effectSlowFalling)
+	return at
+}
+
 func vec3f(v mgl64.Vec3) bdsphys.Vec3 {
 	return bdsphys.Vec3{float32(v[0]), float32(v[1]), float32(v[2])}
 }
@@ -73,50 +120,20 @@ func vec3d(v bdsphys.Vec3) mgl64.Vec3 {
 	return mgl64.Vec3{float64(v[0]), float64(v[1]), float64(v[2])}
 }
 
-// moveInput is what an input made the server's player do.
-type moveInput struct {
-	move                [2]float64 // left and forward, up to a length of 1, not slowed for sneaking
-	yaw, pitch          float32
-	sprint, sneak, jump bool
-	up, down            bool // the flying keys
-}
-
-// bdsBody is the server's player between two steps. The place, the speed and the ground are changed from
-// outside too; state has the rest.
-type bdsBody struct {
-	pos, vel *mgl64.Vec3
-	ground   *bool
-	state    *bdsphys.State
-}
-
-// stepBDS moves the server's player by one input.
-func (p *Player) stepBDS(b bdsBody, in moveInput) {
-	if p.world == nil || p.rem == nil {
-		return
+// bdsInput is what the server's movement takes from an input packet.
+func bdsInput(pk *packet.PlayerAuthInput, flags protocol.InputFlags) bdsphys.Input {
+	has := flags.Load
+	return bdsphys.Input{
+		Move: pk.AnalogueMoveVector, Yaw: pk.Yaw, Pitch: pk.Pitch,
+		Jump: has(packet.InputFlagJumping), Sneak: has(packet.InputFlagSneakDown),
+		StartSprint: has(packet.InputFlagStartSprinting), StopSprint: has(packet.InputFlagStopSprinting),
+		StartSneak: has(packet.InputFlagSneaking), StopSneak: !has(packet.InputFlagSneaking),
+		StartSwim: has(packet.InputFlagStartSwimming), StopSwim: has(packet.InputFlagStopSwimming),
+		StartFly: has(packet.InputFlagStartFlying), StopFly: has(packet.InputFlagStopFlying),
+		StartGlide: has(packet.InputFlagStartGliding), StopGlide: has(packet.InputFlagStopGliding),
+		Ascend: has(packet.InputFlagWantUp), Descend: has(packet.InputFlagWantDown),
+		AscendSlow: has(packet.InputFlagWantUpSlow), DescendSlow: has(packet.InputFlagWantDownSlow),
+		AscendBlock: has(packet.InputFlagAscendBlock), DescendBlock: has(packet.InputFlagDescendBlock),
+		CollidedXZ: has(packet.InputFlagHorizontalCollision), CollidedY: has(packet.InputFlagVerticalCollision),
 	}
-	if p.bds.known == nil || p.bds.w != p.world || p.bds.pal != p.rem.pal {
-		p.bds = bdsWorld{w: p.world, pal: p.rem.pal, known: map[uint32]bdsphys.Block{}}
-	}
-	s := b.state
-	if s.Height == 0 {
-		*s = bdsphys.State{Width: 0.6, Height: 1.8, Sneaking: in.sneak}
-	}
-	if vec3d(s.Pos) != *b.pos {
-		s.Pos = vec3f(*b.pos)
-	}
-	if vec3d(s.Vel) != *b.vel {
-		s.Vel = vec3f(*b.vel)
-	}
-	s.OnGround, s.Sprinting, s.Flying = *b.ground, in.sprint, p.self.flying
-	input := bdsphys.Input{Move: [2]float32{float32(in.move[0]), float32(in.move[1])}, Yaw: in.yaw, Pitch: in.pitch,
-		Jump: in.jump, Sneak: in.sneak, StartSneak: in.sneak && !s.Sneaking, StopSneak: !in.sneak && s.Sneaking,
-		Ascend: in.up, DescendSlow: in.down}
-	at := p.bdsAttributes()
-	*s = bdsphys.Step(*s, &input, &at, &p.bds)
-	*b.pos, *b.vel, *b.ground = vec3d(s.Pos), vec3d(s.Vel), s.OnGround
-}
-
-// stepAhead moves the server's player on its arc by one input.
-func (p *Player) stepAhead(a *ahead, in moveInput) {
-	p.stepBDS(bdsBody{&a.pos, &a.vel, &a.ground, &a.body}, in)
 }

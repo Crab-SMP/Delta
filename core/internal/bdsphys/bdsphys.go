@@ -87,6 +87,11 @@ type Input struct {
 	// Teleport is a place the server moved the player to since the last tick (feet).
 	Teleport *Vec3
 
+	// Pistons are the piston steps of this tick near the player.
+	Pistons []Piston
+	// Solids are boxes in the world that are no blocks: boats, shulkers, blocks on the move.
+	Solids []Box
+
 	// Client is where the client says it is after this tick (feet), nil when it says nothing. The server
 	// walks there itself when it is close: see accept.
 	Client *Vec3
@@ -233,6 +238,7 @@ func Step(s State, in *Input, at *Attributes, w World) State {
 	t.receive()      // forces: teleports and velocities from the server
 	t.senseWater()   // water: in water, head in water, the push of a flow
 	t.toggles()      // forces: sprinting, sneaking, swimming, flying, the size of the box
+	t.pistons(in.Pistons)
 	t.wish()         // forces: the move wished, sneaking factor
 	t.flyKeys()      // forces: up and down while flying
 	t.scaffoldKeys() // climb: up and down in scaffolding
