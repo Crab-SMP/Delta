@@ -2,7 +2,6 @@ package bridge
 
 import (
 	"fmt"
-	"math"
 	"os"
 	"testing"
 
@@ -45,6 +44,7 @@ type loop struct {
 	drops bool   // the next input is dropped: a teleport
 	push  *bdsphys.Vec3
 	off   int // inputs in a row with a difference
+	quiet int // ticks without a correction after the last one
 	since int // inputs since a push or a teleport
 
 	corrections, teleports int
@@ -214,14 +214,16 @@ func (l *loop) serve(pk *packet.PlayerAuthInput) {
 	if l.since > 2*(l.up+l.down)+3 {
 		l.worst = max(l.worst, d)
 	}
+	l.quiet--
 	switch {
+	case l.quiet > 0: // at least 5 ticks from one correction to the next
 	case d*d <= 1e-7:
 		l.off = 0
 	case d*d > 0.5 && l.since <= 2*(l.up+l.down)+3:
 		// The server's own push has not reached the bridge yet.
 		l.off = 0
 	case d*d > 0.5 || l.since > 21 && l.off >= 10:
-		l.off = 0
+		l.off, l.quiet = 0, 5
 		l.corrections++
 		l.toUs = append(l.toUs, lateBedrock{l.n + l.up, &packet.CorrectPlayerMovePrediction{PredictionType: packet.PredictionTypePlayer,
 			Position: vec32(vec3d(l.srv.Pos).Add(mgl64.Vec3{0, eyeHeight, 0})), Delta: mgl32.Vec3(l.srv.Vel), OnGround: l.srv.OnGround, Tick: pk.Tick}})
@@ -242,6 +244,65 @@ func (l *loop) teleport(to mgl64.Vec3) {
 	l.srv.Pos, l.srv.Vel, l.srv.NoAccept, l.drops, l.since = vec3f(to), bdsphys.Vec3{}, 20, true, 0
 	l.toUs = append(l.toUs, lateBedrock{l.n + max(l.up, 1), &packet.MovePlayer{EntityRuntimeID: l.p.rem.gd.EntityRuntimeID,
 		Position: vec32(to.Add(mgl64.Vec3{0, eyeHeight, 0})), Mode: packet.MoveModeTeleport, Tick: l.last}})
+}
+
+// shove moves the server's player by something the bridge knows nothing of.
+func (l *loop) shove(d, v bdsphys.Vec3) {
+	for i := range d {
+		l.srv.Pos[i] += d[i]
+		l.srv.Vel[i] += v[i]
+	}
+	l.since = 22
+}
+
+// What the server does by itself costs a correction. It is to stay at that one.
+func TestLoopSurprise(t *testing.T) {
+	const f, j = keyForward, keyJump
+	flat := func(m map[[3]int]string) {}
+	for _, c := range []struct {
+		name   string
+		blocks func(m map[[3]int]string)
+		from   mgl64.Vec3
+		before int
+		keys   byte
+		sprint bool
+		d, v   bdsphys.Vec3
+	}{
+		{"standing", flat, mgl64.Vec3{8.5, 64, 4.5}, 10, 0, false, bdsphys.Vec3{0.3, 0, 0.2}, bdsphys.Vec3{}},
+		{"running", flat, mgl64.Vec3{8.5, 64, 1.5}, 12, f, true, bdsphys.Vec3{0.3, 0, -0.3}, bdsphys.Vec3{}},
+		{"jumping", flat, mgl64.Vec3{8.5, 64, 1.5}, 17, f | j, true, bdsphys.Vec3{0.2, 0.1, -0.3}, bdsphys.Vec3{0, 0.1, 0}},
+		{"a jump the client did not make", flat, mgl64.Vec3{8.5, 64, 4.5}, 10, 0, false, bdsphys.Vec3{0, 0.42, 0}, bdsphys.Vec3{0, 0.41, 0}},
+		{"the same with the key down", flat, mgl64.Vec3{8.5, 64, 4.5}, 10, f, false, bdsphys.Vec3{0, 0.42, 0}, bdsphys.Vec3{0, 0.41, 0}},
+		{"in water", func(m map[[3]int]string) {
+			box(m, "stone", 0, 59, 0, 15, 59, 15)
+			box(m, "water", 0, 60, 0, 15, 63, 15)
+		}, mgl64.Vec3{8.5, 62, 1.5}, 20, f, false, bdsphys.Vec3{0.2, 0.2, 0}, bdsphys.Vec3{}},
+		{"in powder snow", func(m map[[3]int]string) { box(m, "powder_snow", 0, 64, 0, 15, 66, 15) }, mgl64.Vec3{8.5, 64, 1.5}, 20, f, false, bdsphys.Vec3{0.2, 0.3, 0}, bdsphys.Vec3{}},
+		{"in a web", func(m map[[3]int]string) { box(m, "web", 0, 64, 0, 15, 66, 15) }, mgl64.Vec3{8.5, 64, 1.5}, 20, f, false, bdsphys.Vec3{0.2, 0.3, 0}, bdsphys.Vec3{}},
+		{"at a wall", func(m map[[3]int]string) { box(m, "stone", 0, 64, 7, 15, 66, 7) }, mgl64.Vec3{8.5, 64, 4.5}, 25, f, true, bdsphys.Vec3{0.2, 0, -0.3}, bdsphys.Vec3{}},
+		{"on a ladder", func(m map[[3]int]string) { box(m, "stone", 7, 64, 7, 9, 80, 7); box(m, "ladder", 8, 64, 6, 8, 80, 6) }, mgl64.Vec3{8.5, 64, 5.5}, 25, f, false, bdsphys.Vec3{0, 0.4, 0}, bdsphys.Vec3{}},
+	} {
+		for _, lag := range [][3]int{{0, 0}, {1, 2}, {2, 4}, {1, 2, 2}} {
+			m := floor("stone", 63)
+			c.blocks(m)
+			l := newLoop(t, m, c.from, lag[0], lag[1])
+			l.jitter = lag[2]
+			l.keys = c.keys
+			for i := range c.before + 40 {
+				if i == c.before {
+					l.shove(c.d, c.v)
+				}
+				l.step(c.sprint)
+				if loopShow {
+					fmt.Printf("%3d cli %.3f %.4f srv %.3f %.4f tp %d corr %d\n", l.n, l.cli.Pos, l.cli.Vel, l.srv.Pos, l.srv.Vel, l.teleports, l.corrections)
+				}
+			}
+			fmt.Printf("%-32s lag %v: corrections %d, %d teleports, largest step %.3f\n", c.name, lag, l.corrections, l.teleports, l.worstMove)
+			if l.corrections > 1 {
+				t.Errorf("%s, lag %v: %d corrections", c.name, lag, l.corrections)
+			}
+		}
+	}
 }
 
 func box(m map[[3]int]string, name string, x0, y0, z0, x1, y1, z1 int) {
@@ -331,7 +392,6 @@ func TestLoop(t *testing.T) {
 			})
 		}
 	}
-	_ = math.Abs
 }
 
 var loopShow = os.Getenv("LOOP_SHOW") != ""
