@@ -370,3 +370,31 @@ func TestCorrectionBackIntoWater(t *testing.T) {
 		t.Fatalf("client taken to be at %v, on an arc %v", p.mv.pos, p.mv.air.on)
 	}
 }
+
+// TestCorrectionAtWeb: the server's player hangs at the edge of a web, soon after a teleport, while the
+// client fell past it. The inputs stay with the server's player, which hardly sinks.
+func TestCorrectionAtWeb(t *testing.T) {
+	p, take := movePlayer(t)
+	stoneFloor(t, p)
+	web := p.rem.pal.ServerToIndex(uint32(rid(t, p, "minecraft:web")))
+	for x := uint8(0); x < 16; x++ {
+		for z := uint8(10); z < 14; z++ {
+			p.world.cols[ChunkPos{0, 0}].c.SetBlock(x, 64, z, 0, web)
+			p.world.cols[ChunkPos{0, 0}].c.SetBlock(x, 65, z, 0, web)
+		}
+	}
+	p.mv.reset(mgl64.Vec3{8.5, 65, 9.7}, 0, 0)
+	tick(t, p, 0, mgl64.Vec3{8.5, 64.4, 9.8}, 0, 0, false)
+	p.mv.ahead = ahead{on: true, gone: true, pos: mgl64.Vec3{8.5, 64.4, 9.8}, since: p.mv.tick}
+	take()
+	p.dispatchBedrock(&packet.CorrectPlayerMovePrediction{
+		Position: mgl32.Vec3{8.5, float32(64.78 + eyeHeight), 9.85}, Delta: mgl32.Vec3{0, -0.0784, 0}, Tick: p.mv.tick})
+	for i := 0; i < 4; i++ {
+		tick(t, p, 0, mgl64.Vec3{8.5, 64.4 - 0.0039*float64(i+1), 9.8}, 0, 0, false)
+		for _, in := range take() {
+			if got := float64(in.Position[1]) - eyeHeight; math.Abs(got-64.78) > 0.05 {
+				t.Fatalf("input %d: told %.3f, the server is at 64.78", i, got)
+			}
+		}
+	}
+}

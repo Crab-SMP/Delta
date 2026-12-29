@@ -515,7 +515,8 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 		p.log.Debug("server corrected our movement", "n", m.corrections, "to", srv, "sent", sent, "off", off.Len(),
 			"tick", pk.Tick, "ourTick", m.tick, "known", ok, "onGround", pk.OnGround, "delta", pk.Delta)
 	}
-	if m.ahead.on && off.Len() < 2 {
+	sinks := p.world != nil && !p.self.flying && p.sinksIn(srv)
+	if m.ahead.on && off.Len() < 2 && !sinks {
 		// The client is still behind on its arc: only the server's player was not where we thought.
 		p.replayAhead(pk.Tick, srv, vec64(pk.Delta), pk.OnGround)
 		return
@@ -555,7 +556,7 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 	}
 	// The speed as a difference: the client gets this some ticks later and may have moved otherwise since.
 	dv := vec64(pk.Delta).Sub(e.vel)
-	if p.world != nil && !p.self.flying && p.sinksIn(srv) {
+	if sinks {
 		dv = mgl64.Vec3{} // gone after each tick, for both
 	} else if !p.self.flying && p.world != nil && !p.javaWet(srv) && !p.javaWet(m.pos) && !p.climbable(srv) {
 		same := pk.OnGround && e.ground || pk.OnGround == e.ground && math.Abs(off[1]) < 0.02 && math.Abs(dv[1]) < 0.02
@@ -592,12 +593,18 @@ func (p *Player) climbable(pos mgl64.Vec3) bool {
 	return up > 0
 }
 
-// sinksIn reports whether a player there is in a block that takes its speed each tick: it sinks through at
-// a steady speed, on no arc.
+// sinksIn reports whether a player there touches a block that takes its speed each tick: it sinks through
+// at a steady speed, on no arc.
 func (p *Player) sinksIn(pos mgl64.Vec3) bool {
-	switch p.blockName(pos) {
-	case "powder_snow", "web", "sweet_berry_bush":
-		return true
+	for _, dx := range []float64{-playerHalf, playerHalf} {
+		for _, dz := range []float64{-playerHalf, playerHalf} {
+			for _, dy := range []float64{0, 0.9, 1.8} {
+				switch p.blockName(pos.Add(mgl64.Vec3{dx, dy, dz})) {
+				case "powder_snow", "web", "sweet_berry_bush":
+					return true
+				}
+			}
+		}
 	}
 	return false
 }
