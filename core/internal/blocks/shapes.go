@@ -12,7 +12,7 @@ import (
 )
 
 // The collision boxes of every vanilla state in both games, for the movement code: Bedrock's (BDS) and
-// those of the Java state it is shown as. The two differ for chests, panes, walls, anvils and more.
+// those of the Java state it is shown as. The two differ for chests, honey, lecterns, dragon eggs and more.
 //
 // shapes.bin.gz, little endian: u32 states, u16 pairs, for each pair the Bedrock boxes and the Java boxes
 // (u8 count, 6 float32 each), then a u16 pair number for every state in the order of block_states.nbt. It
