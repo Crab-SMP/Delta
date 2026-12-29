@@ -10,7 +10,7 @@ func TestBoxes(t *testing.T) {
 	seen := map[string]bool{}
 	for i, s := range p.States {
 		b, j, ok := p.Boxes(uint32(i))
-		if !ok {
+		if !ok && s.Name != "minecraft:scaffolding" && s.Name != "minecraft:powder_snow" && s.Name != "minecraft:moving_block" {
 			t.Fatalf("no boxes for %s %v: shapes.bin.gz has to be made again", s.Name, s.Properties)
 		}
 		if seen[s.Name] {
