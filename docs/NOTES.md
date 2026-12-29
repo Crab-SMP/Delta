@@ -192,6 +192,8 @@ where the code is, and how to test it.
 - The Java client sends its position only when it differs from the one it last sent by itself; its answer to
   a teleport does not count (`LocalPlayer.sendPosition`). Moved back a little at a wall it walks up to it
   again in the same tick and says nothing for up to 20 ticks (`movement_quiet.go`).
+- BDS must never be told a place inside of one of its own boxes, not by a hair either: from in there the
+  next move is worked out as if the block were not there, and the player goes through it (`standOut`).
 - A step the client has no room for must not be forced on it by pulling it back round the corner first:
   what it walks until it hears of it has to be guessed, and the next tick pushes the rest back.
 - Known to be left: a double tap of forward with the sneak key in between starts a sprint on BDS, not on

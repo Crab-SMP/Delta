@@ -93,6 +93,9 @@ func (p *Player) assistCollide() bool {
 				p.log.Info("MV collide unlike", "tick", m.tick+1, "client", move, "java", java, "v", v, "from", from, "ground", c.ground)
 			}
 			p.collideFrom(move)
+			if p.boxesNear(m.lastPos, now.Sub(m.lastPos)) { // v was wrong: along the way it did go
+				m.col.side = standOut(m.col.near[0], m.lastPos, now)
+			}
 			return false
 		}
 		own, miss = left, move.Sub(java)
@@ -260,6 +263,39 @@ func (p *Player) collideFrom(move mgl64.Vec3) {
 		known = false // stopped at a block part of the way: next tick
 	}
 	*c = collideState{known: known, vel: v, ground: m.onGround, near: c.near, extra: c.extra}
+}
+
+// standOut is how far BDS's player stays outside of a block that is wider there, when the client at to is
+// inside of its box. Told to be in there, BDS's player would have to go through the block, and so would
+// the next move worked out from there.
+func standOut(boxes []aabb, from, to mgl64.Vec3) (out mgl64.Vec3) {
+	if !inside(boxes, to) {
+		return out
+	}
+	move := to.Sub(from)
+	got := sweep(boxes, from, move, [3]int{1, 0, 2})
+	for _, i := range []int{0, 2} {
+		if d := got[i] - move[i]; math.Abs(d) < sideMax {
+			out[i] = d
+		}
+	}
+	return out
+}
+
+// inside reports whether a player at pos is in one of the boxes.
+func inside(boxes []aabb, pos mgl64.Vec3) bool {
+	lo := pos.Sub(mgl64.Vec3{bodyHalf, 0, bodyHalf})
+	hi := pos.Add(mgl64.Vec3{bodyHalf, bodyHeight, bodyHalf})
+	for _, o := range boxes {
+		in := true
+		for i := range pos {
+			in = in && o.max[i] > lo[i]+slack(lo[i]) && o.min[i] < hi[i]-slack(hi[i])
+		}
+		if in {
+			return true
+		}
+	}
+	return false
 }
 
 // plainGround reports whether the ground is of the usual kind (friction, speed).
