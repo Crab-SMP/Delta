@@ -128,10 +128,13 @@ func textWidth(s string, small int) int {
 }
 
 // wrapText cuts a label's text into lines no wider than w (w < 1: only at line breaks). The
-// formatting in force at a cut goes on with the next line.
+// formatting in force at a cut or a line break goes on with the next line, as on Bedrock.
 func wrapText(s string, w float64, small int) []string {
 	var out []string
+	carry := ""
 	for _, para := range strings.Split(s, "\n") {
+		para = carry + para
+		carry = lastFormat(para)
 		if w < 1 || textWidth(para, small) <= int(w+0.5) {
 			out = append(out, para)
 			continue
@@ -155,7 +158,8 @@ func wrapText(s string, w float64, small int) []string {
 	return out
 }
 
-// lastFormat is the § codes in force at the end of s.
+// lastFormat is the § codes in force at the end of s: the colour, then bold, italic and
+// obfuscated, which a colour keeps and only §r ends.
 func lastFormat(s string) string {
 	col, style := "", ""
 	rs := []rune(s)
@@ -168,7 +172,9 @@ func lastFormat(s string) string {
 		case c == 'r':
 			col, style = "", ""
 		case c == 'l' || c == 'o' || c == 'k':
-			style += "§" + string(c)
+			if !strings.ContainsRune(style, c) {
+				style += "§" + string(c)
+			}
 		default:
 			col = "§" + string(c)
 		}

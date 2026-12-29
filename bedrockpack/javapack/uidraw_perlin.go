@@ -654,22 +654,11 @@ func perlinColorLines(text string, lines []string) []string {
 	out := make([]string, 0, len(lines))
 	src := []rune(text)
 	i := 0
-	var active []string // the codes in force: a colour then formats
-	apply := func(code rune) {
-		c := strings.ToLower(string(code))
-		switch {
-		case strings.Contains("0123456789abcdefghijmnpqstuv", c) || c == "r":
-			active = active[:0]
-			if c != "r" {
-				active = append(active, "§"+c)
-			}
-		default:
-			active = append(active, "§"+c)
-		}
-	}
+	active := "" // the codes in force (lastFormat)
+	apply := func(code rune) { active = lastFormat(active + "§" + strings.ToLower(string(code))) }
 	for _, ln := range lines {
 		var b strings.Builder
-		b.WriteString(strings.Join(active, ""))
+		b.WriteString(active)
 		want := []rune(ln)
 		k := 0
 		for k < len(want) && i < len(src) {
