@@ -173,6 +173,28 @@ func TestTeleportFromAirAndGround(t *testing.T) {
 	}
 }
 
+// TestAirWaitsForTheClientsTick: the client's answer to a teleport is no tick of it: compared then, it
+// looks one tick behind.
+func TestAirWaitsForTheClientsTick(t *testing.T) {
+	p, take := movePlayer(t)
+	stoneFloor(t, p)
+	m := &p.mv
+	m.reset(mgl64.Vec3{8.5, 70, 8.5}, 0, 0)
+	m.tick = 5
+	m.air = airState{on: true, there: true, tries: 1, srv: ahead{pos: m.pos, vel: mgl64.Vec3{0.2, -0.1, 0}}}
+	m.fresh = true
+	p.runAir(m.pos, mgl64.Vec3{}, moveInput{})
+	if len(m.pending) != 0 || !m.air.on {
+		t.Errorf("judged at once: %+v", m.pending)
+	}
+	m.fresh = false
+	p.runAir(m.pos, mgl64.Vec3{}, moveInput{})
+	if len(m.pending) != 1 {
+		t.Errorf("not judged after a tick")
+	}
+	take()
+}
+
 // TestSmallStepDownWhileLanding: a client that lands before it gets a step down is not put into the floor.
 func TestSmallStepDownWhileLanding(t *testing.T) {
 	p, _ := movePlayer(t)
@@ -209,5 +231,27 @@ func TestSmallStepDownWhileLanding(t *testing.T) {
 	p.pushClient(mgl64.Vec3{0.003, 0, 0.004}, mgl64.Vec3{}, mgl64.Vec3{})
 	if d := m.pending[0].given; d[0] != 0 || d[2] != 0.004 {
 		t.Errorf("at the wall: given %v", d)
+	}
+}
+
+// TestStepOut: only the end of a step counts.
+func TestStepOut(t *testing.T) {
+	pillar := []aabb{{mgl64.Vec3{9, 64, 14}, mgl64.Vec3{10, 66, 15}}}
+	floor := []aabb{{mgl64.Vec3{0, 63, 0}, mgl64.Vec3{16, 64, 16}}}
+	for _, c := range []struct {
+		name         string
+		boxes        []aabb
+		pos, d, want mgl64.Vec3
+	}{
+		{"past a corner", pillar, mgl64.Vec3{8.7, 64, 14.2}, mgl64.Vec3{0.88, 0, -0.51}, mgl64.Vec3{0.88, 0, -0.51}},
+		{"a hair into the wall", pillar, mgl64.Vec3{8.7, 64, 14.2}, mgl64.Vec3{0.01, 0, 0.02}, mgl64.Vec3{0, 0, 0.02}},
+		{"deep in the pillar", pillar, mgl64.Vec3{8.7, 64, 14.2}, mgl64.Vec3{0.5, 0, 0}, mgl64.Vec3{0.5, 0, 0}},
+		{"into the floor", floor, mgl64.Vec3{8, 64, 8}, mgl64.Vec3{0.1, -0.3, 0}, mgl64.Vec3{0.1, 0, 0}},
+		{"near the floor", floor, mgl64.Vec3{8, 64.1, 8}, mgl64.Vec3{0, -0.3, 0}, mgl64.Vec3{0, -0.1, 0}},
+		{"free", floor, mgl64.Vec3{8, 65, 8}, mgl64.Vec3{0.1, -0.3, 0}, mgl64.Vec3{0.1, -0.3, 0}},
+	} {
+		if got := stepOut(c.boxes, c.pos, c.d); got.Sub(c.want).Len() > 1e-6 {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
 	}
 }
