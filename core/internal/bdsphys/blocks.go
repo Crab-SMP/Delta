@@ -26,7 +26,7 @@ func (t *tick) slowMove() {
 // slow takes a block's slowing for the next tick. Of several the slowest on each axis counts.
 func (t *tick) slow(m Vec3) {
 	s := t.s
-	if s.Flying {
+	if s.Flying && t.at.Creative {
 		return
 	}
 	s.FallDistance = 0

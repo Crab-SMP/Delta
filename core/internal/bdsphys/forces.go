@@ -84,6 +84,9 @@ func (t *tick) flyKeys() {
 		t.s.Vel[1] = 0
 		return
 	}
+	if t.at.Creative && t.idle() && !in.Ascend && !in.AscendSlow && !in.Descend && !in.DescendSlow {
+		t.s.Vel[1] *= 0.375
+	}
 	var v float32 // the keys held add up
 	if in.Ascend {
 		v += 0.15
@@ -106,12 +109,17 @@ func (t *tick) flySpeed() {
 	if t.s.Sprinting {
 		t.speed *= 2
 	}
-	// Without the keys the sideways speed dies faster. (A creative player: 0.375, and the same on the
-	// way up and down; there is no field for that yet.)
-	if m := t.in.Move; abs(m[0]) < 0.01 && abs(m[1]) < 0.01 {
+	// Without the move keys the speed dies faster.
+	if t.idle() {
 		t.friction = 0.75
+		if t.at.Creative {
+			t.friction = 0.375
+		}
 	}
 }
+
+// idle: there is no wish to go anywhere sideways.
+func (t *tick) idle() bool { return abs(t.in.Move[0]) < 0.01 && abs(t.in.Move[1]) < 0.01 }
 
 // levitate is the levitation effect, in the place of gravity.
 func (t *tick) levitate() {

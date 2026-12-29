@@ -58,8 +58,14 @@ func TestPhysicsReplay(t *testing.T) {
 					w.fillWorld(p, lane)
 					fill = true
 				}
-				at := match(rows, in)
-				r := &replay{w: w.lanes[lane], p: p, in: in, at: at, show: show}
+				at := match(rows, in, func(j int) mgl64.Vec3 { return in[j].pos })
+				// The client may be elsewhere (knockback): match with our own run, which starts with the first match.
+				if os.Getenv("PHYS_CLIENT") == "" {
+					free := &replay{w: w.lanes[lane], p: p, in: in, at: at, creative: !strings.HasPrefix(name, "flsv"), free: true, sim: make([]mgl64.Vec3, len(in))}
+					free.run()
+					at = match(rows, in, func(j int) mgl64.Vec3 { return free.sim[j] })
+				}
+				r := &replay{w: w.lanes[lane], p: p, in: in, at: at, show: show, creative: !strings.HasPrefix(name, "flsv")}
 				if show {
 					fmt.Println("=====", f)
 				}
@@ -298,7 +304,6 @@ var (
 func readInputs(file string) (out []recInput) {
 	b, _ := os.ReadFile(file)
 	motion, moved := map[int]*bdsphys.Vec3{}, map[int]*bdsphys.Vec3{}
-	var teleport *bdsphys.Vec3
 	for re, to := range map[*regexp.Regexp]map[int]*bdsphys.Vec3{motionLine: motion, movedLine: moved} {
 		for _, m := range re.FindAllStringSubmatch(string(b), -1) {
 			t, _ := strconv.Atoi(m[4])
@@ -316,15 +321,13 @@ func readInputs(file string) (out []recInput) {
 			r.flags[f] = true
 		}
 		r.in.Motion = motion[r.tick]
-		if v := moved[r.tick]; v != nil {
-			teleport = v
-		}
+		r.in.Teleport = moved[r.tick]
 		has := func(f string) bool { return r.flags[f] }
-		if has("HandledTP") { // the server moves the player when the client answers
-			r.in.Teleport, teleport = teleport, nil
-		}
 		r.mv = [2]float32{float32(num(m[6])), float32(num(m[7]))}
 		in := &r.in
+		c := f32(r.pos)
+		in.Client = &c
+		in.CollidedXZ, in.CollidedY = has("HColl"), has("VColl")
 		in.Yaw = float32(num(m[5]))
 		// The analogue vector is the one that counts; it is sent without the slowing of a sneaking player.
 		in.Move = r.mv
@@ -367,7 +370,7 @@ func readRows(file string) (out []recRow) {
 
 // match finds the input after which the server's player was at each place: a server tick runs none, one or
 // more inputs. The result has the place for every input that has one.
-func match(rows []recRow, in []recInput) []*recRow {
+func match(rows []recRow, in []recInput, place func(int) mgl64.Vec3) []*recRow {
 	const most = 12
 	n, m := len(rows), len(in)
 	inf := math.Inf(1)
@@ -376,7 +379,7 @@ func match(rows []recRow, in []recInput) []*recRow {
 	for i := range rows {
 		cost[i], from[i] = make([]float64, m), make([]int8, m)
 		for j := range in {
-			d := min(rows[i].pos.Sub(in[j].pos).Len(), 3)
+			d := min(rows[i].pos.Sub(place(j)).Len(), 3)
 			best, k := inf, 0
 			if i == 0 {
 				best = 0
@@ -417,12 +420,15 @@ func match(rows []recRow, in []recInput) []*recRow {
 }
 
 type replay struct {
-	w    *recLane
-	p    *Player
-	in   []recInput
-	at   []*recRow
-	show bool
-	err  [4][]float64 // 1 step: physics, stepAhead; 10 steps: the same
+	w        *recLane
+	p        *Player
+	in       []recInput
+	at       []*recRow
+	show     bool
+	creative bool
+	free     bool         // only follow the server's player: no errors, and a new place only when far off
+	sim      []mgl64.Vec3 // where that was
+	err      [4][]float64 // 1 step: physics, stepAhead; 10 steps: the same
 }
 
 func f32(v mgl64.Vec3) bdsphys.Vec3 { return bdsphys.Vec3{float32(v[0]), float32(v[1]), float32(v[2])} }
@@ -433,10 +439,18 @@ func (r *replay) run() {
 	for first < len(r.at) && r.at[first] == nil {
 		first++
 	}
+	// Standing is the best start: the speed in the air is a guess.
+	for i := first; i < min(first+40, len(r.at)); i++ {
+		if r.at[i] != nil && r.at[i].ground {
+			first = i
+			break
+		}
+	}
 	if first >= len(r.at)-2 {
 		return
 	}
 	at := bdsphys.Default()
+	at.Creative = r.creative
 	// The speed is not recorded: what the last move leaves of it.
 	speed := func(o *recRow) mgl64.Vec3 {
 		k := 0.91
@@ -444,10 +458,16 @@ func (r *replay) run() {
 			k = 0.546
 			return mgl64.Vec3{o.moved[0] * k, -0.0784, o.moved[2] * k}
 		}
+		if r.w.Block(int(math.Floor(o.pos[0])), int(math.Floor(o.pos[1])), int(math.Floor(o.pos[2]))).Liquid == bdsphys.LiquidWater {
+			return mgl64.Vec3{o.moved[0] * 0.8, o.moved[1]*0.8 - 0.005, o.moved[2] * 0.8}
+		}
 		return mgl64.Vec3{o.moved[0] * k, (o.moved[1] - 0.08) * 0.98, o.moved[2] * k}
 	}
+	for i := range r.sim {
+		r.sim[i] = r.in[i].pos
+	}
 	o := r.at[first]
-	s := bdsphys.State{Pos: f32(o.pos), OnGround: o.ground, Vel: f32(speed(o)), Width: 0.6, Height: 1.8, Sprinting: r.in[first].flags["Sprinting"]}
+	s := bdsphys.State{Pos: f32(o.pos), OnGround: o.ground, Vel: f32(speed(o)), Width: 0.6, Height: 1.8, Credit: 0.5, Sprinting: r.in[first].flags["Sprinting"]}
 	a := ahead{on: true, pos: o.pos, vel: speed(o), ground: o.ground}
 	// The server moves its player at most 0.005 a tick towards the place the client says.
 	near := func(at, client mgl64.Vec3) mgl64.Vec3 {
@@ -456,14 +476,6 @@ func (r *replay) run() {
 			d = d.Mul(0.005 / l)
 		}
 		return at.Add(d)
-	}
-	pull := func(s *bdsphys.State, a *ahead, client mgl64.Vec3) {
-		// It goes into the velocity, so blocks stop it.
-		d := near(f64(s.Pos), client).Sub(f64(s.Pos))
-		for k := range s.Vel {
-			s.Vel[k] += float32(d[k])
-		}
-		a.pos = near(a.pos, client)
 	}
 	type fork struct {
 		s    bdsphys.State
@@ -481,15 +493,25 @@ func (r *replay) run() {
 		in := &r.in[i]
 		was := s
 		s = bdsphys.Step(s, &in.in, &at, r.w)
+		if in.in.Teleport != nil {
+			forks = forks[:0]
+		}
 		old(&a, in, s.Sprinting)
-		pull(&s, &a, in.pos)
+		a.pos = near(a.pos, in.pos)
 		for k := range forks {
 			forks[k].s = bdsphys.Step(forks[k].s, &in.in, &at, r.w)
 			old(&forks[k].a, in, s.Sprinting)
-			pull(&forks[k].s, &forks[k].a, in.pos)
+			forks[k].a.pos = near(forks[k].a.pos, in.pos)
 			forks[k].left--
 		}
 		srv := r.at[i]
+		if r.free {
+			r.sim[i] = f64(s.Pos)
+			if srv != nil && srv.pos.Sub(r.sim[i]).Len() > 1.5 {
+				s.Pos = f32(srv.pos)
+			}
+			continue
+		}
 		if r.show {
 			line := fmt.Sprintf("%4d yaw %4.0f mv %5.2f %5.2f sim %9.4f %9.4f %9.4f v %7.4f %7.4f %7.4f %d", in.tick, in.in.Yaw, in.in.Move[0], in.in.Move[1], s.Pos[0], s.Pos[1], s.Pos[2], s.Vel[0], s.Vel[1], s.Vel[2], b2i(s.OnGround)) + fmt.Sprintf(" snt %.2f %.2f cli %.4f %.4f %.4f", in.mv[0], in.mv[1], in.pos[0], in.pos[1], in.pos[2])
 			if srv != nil {

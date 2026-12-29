@@ -13,7 +13,7 @@ var kinds = map[string]Kind{
 	"honey_block": KindHoney, "slime": KindSlime, "bed": KindBed, "soul_sand": KindSoulSand,
 }
 
-var frictions = map[string]float32{"ice": 0.98, "packed_ice": 0.98, "frosted_ice": 0.98, "blue_ice": 0.989, "slime": 0.8}
+var frictions = map[string]float32{"ice": 0.98, "packed_ice": 0.98, "frosted_ice": 0.98, "blue_ice": 0.989, "slime": 0.8, "honey_block": 0.8}
 
 // FromPalette gives what the movement needs of a block of the palette. known is false when its boxes are
 // not known; they are taken as none then.
@@ -24,6 +24,9 @@ func FromPalette(p *blocks.Palette, i uint32) (b Block, known bool) {
 	name := strings.TrimPrefix(p.Name(i), "minecraft:")
 	props := p.States[i].Properties
 	b.Kind, b.Friction = kinds[name], frictions[name]
+	if v, ok := props["growth"].(int32); ok && v == 0 && b.Kind == KindBerryBush {
+		b.Kind = 0 // a sapling does not hold anyone
+	}
 	if name == "bubble_column" {
 		b.Kind, b.Liquid = KindBubbleUp, LiquidWater
 		if v, _ := props["drag_down"].(uint8); v != 0 {

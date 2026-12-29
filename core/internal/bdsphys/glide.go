@@ -4,7 +4,14 @@ package bdsphys
 
 // glide turns the velocity towards the look, after the move: what it leaves moves the player in the next
 // tick. It is the whole of this travel's gravity and drag.
+//
+// A firework's push lasts State.BoostTicks, which whoever tells the client of the boost sets (a longer
+// one replaces a shorter one). It runs out whether the player glides or not.
 func (t *tick) glide() {
+	boost := t.s.BoostTicks > 0
+	if boost {
+		t.s.BoostTicks--
+	}
 	if t.how != travelGlide {
 		return
 	}
@@ -42,6 +49,12 @@ func (t *tick) glide() {
 	if flat > 0 {
 		v[0] += (look[0]/flat*speed - v[0]) * 0.1
 		v[2] += (look[2]/flat*speed - v[2]) * 0.1
+	}
+	// The rocket pulls the speed half of the way to 1.5 along the look, and 0.1 more.
+	if boost {
+		for a := range v {
+			v[a] += look[a]*0.1 + (look[a]*1.5-v[a])*0.5
+		}
 	}
 	v[0] *= 0.99
 	v[1] *= 0.98

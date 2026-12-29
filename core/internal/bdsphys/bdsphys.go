@@ -86,6 +86,12 @@ type Input struct {
 	Motion *Vec3
 	// Teleport is a place the server moved the player to since the last tick (feet).
 	Teleport *Vec3
+
+	// Client is where the client says it is after this tick (feet), nil when it says nothing. The server
+	// walks there itself when it is close: see accept.
+	Client *Vec3
+	// CollidedXZ and CollidedY: the client says its own move met something.
+	CollidedXZ, CollidedY bool
 }
 
 // Attributes are the values of the player that change rarely. Default gives those of a plain player.
@@ -103,6 +109,7 @@ type Attributes struct {
 	DepthStrider, SwiftSneak, SoulSpeed uint8
 	LeatherBoots                        bool
 	NoClip                              bool
+	Creative                            bool // stops faster in flight
 	DolphinBoost                        bool // swimming goes twice as fast
 
 	FrictionModifier, AirDragModifier, Bounciness float32
@@ -145,6 +152,11 @@ type State struct {
 
 	// BoostTicks is how long a firework still pushes a gliding player.
 	BoostTicks int
+
+	// Credit is how much of the client's differences the server still takes over, NoAccept for how many
+	// ticks it takes none.
+	Credit   float32
+	NoAccept int
 
 	// Stuck counts the ticks the player has been inside of a block, up to 2.
 	Stuck uint8
@@ -195,6 +207,7 @@ type tick struct {
 
 	start  Box  // the box before the move
 	wanted Vec3 // the move asked for, before slowing, sneaking and collision
+	asked  Vec3 // the same after slowing and sneaking: a move that differs from it met something
 	move   Vec3 // the move as it stands
 	velIn  Vec3 // the velocity the move was made with, before a collision stopped it
 
@@ -209,6 +222,10 @@ type tick struct {
 // Step gives the state after one tick.
 func Step(s State, in *Input, at *Attributes, w World) State {
 	t := &tick{s: &s, in: in, at: at, w: w, sneaked: s.Sneaking}
+	if in.Teleport != nil { // the server drops the input after a teleport
+		s.Pos, s.Vel, s.NoAccept = *in.Teleport, Vec3{}, acceptWait
+		return s
+	}
 	t.receive()      // forces: teleports and velocities from the server
 	t.senseWater()   // water: in water, head in water, the push of a flow
 	t.toggles()      // forces: sprinting, sneaking, swimming, flying, the size of the box
@@ -228,6 +245,7 @@ func Step(s State, in *Input, at *Attributes, w World) State {
 	t.gather()   // the boxes the move can meet, dynamicBoxes included
 	t.sneakEdge()
 	t.collide()
+	t.accept() // the client's own place, when it is close
 	t.finish() // the new place, the ground, what the collision stops
 	t.bounce() // blocks: slime, beds
 
@@ -247,6 +265,7 @@ func Step(s State, in *Input, at *Attributes, w World) State {
 
 	t.insideBlocks() // blocks: what the blocks touched do to the next tick
 	t.climbFlags()   // climb: scaffolding and powder snow around the player
+	t.pull()         // the client's place, however far
 	return s
 }
 

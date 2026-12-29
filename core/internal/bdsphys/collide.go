@@ -16,14 +16,32 @@ func (t *tick) gather() {
 	}
 	b[1] -= 1 + h // fences are higher than their block
 	b[4] += h
-	t.boxes = t.boxes[:0]
+	t.boxes = t.boxesIn(t.boxes[:0], b)
+}
+
+func (t *tick) boxesIn(out []Box, b Box) []Box {
 	t.around(b, func(x, y, z int, bl Block) bool {
 		at := Vec3{float32(x), float32(y), float32(z)}
 		for _, o := range t.dynamicBoxes(x, y, z, bl) {
-			t.boxes = append(t.boxes, o.shift(at))
+			out = append(out, o.shift(at))
 		}
 		return true
 	})
+	return out
+}
+
+// reach gives the boxes a further move from where the player is now can meet.
+func (t *tick) reach(d Vec3) []Box {
+	b := t.end
+	for a, v := range d {
+		if v < 0 {
+			b[a] += v
+		} else {
+			b[a+3] += v
+		}
+	}
+	b[1]-- // fences are higher than their block
+	return t.boxesIn(nil, b)
 }
 
 // near is how close two sides count as touching.
@@ -133,10 +151,7 @@ func (t *tick) collide() {
 	} else if t.s.Stuck < 2 {
 		t.s.Stuck++
 	}
-	t.move, t.end = m, b
-	cut := func(a int) bool { return abs(m[a]-want[a]) > tiny }
-	t.s.CollidedX, t.s.CollidedY, t.s.CollidedZ = cut(0), cut(1), cut(2)
-	t.s.OnGround = t.s.CollidedY && want[1] < 0 || !t.s.CollidedY && want[1] == 0 && t.s.OnGround
+	t.asked, t.move, t.end = want, m, b
 }
 
 // stepUp: up, along x and z, and down again by what was gained.
@@ -193,6 +208,9 @@ func (t *tick) sneakEdge() {
 func (t *tick) finish() {
 	s := t.s
 	t.velIn = s.Vel
+	cut := func(a int) bool { return abs(t.move[a]-t.asked[a]) > tiny }
+	s.CollidedX, s.CollidedY, s.CollidedZ = cut(0), cut(1), cut(2)
+	s.OnGround = s.CollidedY && t.asked[1] < 0 || !s.CollidedY && t.asked[1] == 0 && s.OnGround
 	s.body = t.end
 	s.Pos = t.end.feet()
 	if s.CollidedX {

@@ -49,7 +49,9 @@ func TestForcesTeleport(t *testing.T) {
 	to := Vec3{5.5, 100, 9.5}
 	s = forcesRun(s, Default(), Input{Teleport: &to, Move: [2]float32{0, 1}})
 	forcesNear(t, "x", s.Pos[0], 5.5)
-	forcesNear(t, "z", s.Pos[2], 9.5+0.1274)
+	forcesNear(t, "z, the input is lost", s.Pos[2], 9.5)
+	s = forcesRun(s, Default(), Input{Move: [2]float32{0, 1}})
+	forcesNear(t, "z a tick later", s.Pos[2], 9.5+0.1274)
 }
 
 func TestForcesSneakLate(t *testing.T) {
@@ -109,6 +111,13 @@ func TestForcesJumpSpeed(t *testing.T) {
 func TestForcesFlyStop(t *testing.T) {
 	s := State{Pos: Vec3{0.5, 110, 0.5}, Vel: Vec3{0, 0, 0.4}, Width: 0.6, Height: 1.8, Flying: true}
 	forcesNear(t, "no keys", forcesRun(s, Default(), Input{}).Vel[2], 0.4*0.91*0.75)
+	at := Default()
+	at.Creative = true
+	s.Vel[1] = 0.1
+	stop := forcesRun(s, at, Input{})
+	forcesNear(t, "creative, no keys", stop.Vel[2], 0.4*0.91*0.375)
+	forcesNear(t, "creative, up", stop.Pos[1]-110, 0.0375)
+	s.Vel[1] = 0
 	// The smallest wish a client sends to say it stands, 0.01, still counts as one.
 	got := forcesRun(s, Default(), Input{Move: [2]float32{0.01, 0}}).Vel[2]
 	forcesNear(t, "a wish of 0.01", got, 0.4*0.91)
