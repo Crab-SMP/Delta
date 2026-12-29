@@ -50,7 +50,7 @@ func (p *Player) assistSlowBlocks() {
 	if wading && (!m.onGround || !last.ground || m.hCollision || p.bdsWet(m.lastPos) || m.keys&(keyForward|keyBackward|keyLeft|keyRight) == 0) {
 		return
 	}
-	a := m.inputAccel()
+	a := m.javaAccel() // with less it would never meet the client's speed again on a diagonal
 	if m.sprinting {
 		a = a.Mul(1.3)
 	}
