@@ -149,7 +149,7 @@ func (p *Player) catchUp() {
 	if m.history[t%historyLen].tick != t {
 		return // too long ago
 	}
-	waited := false
+	waited := m.history[t%historyLen].waits // a correction since told where that one was
 	for i := t + 1; i <= m.tick; i++ {
 		if e := &m.history[i%historyLen]; e.tick == i && e.follow {
 			e.follow, waited = false, true

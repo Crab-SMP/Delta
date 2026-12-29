@@ -512,8 +512,6 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 		}
 		if m.held != nil {
 			m.held.pos, m.pos, p.self.pos = srv, srv, srv
-			p.catchUp()
-			return
 		}
 		if waited && !m.sim.follow { // the blocks are there by now
 			m.sim.since = 0
@@ -523,12 +521,19 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 				}
 			}
 			p.rerun(pk.Tick)
+			if m.held != nil {
+				return
+			}
 			if m.away() { // not placed yet: it goes where the server's player is now
 				at, vel := p.placed()
 				p.placeAt(at, vel, m.yaw, m.pitch)
 			} else {
 				p.settle()
 			}
+			return
+		}
+		if m.held != nil {
+			p.catchUp()
 			return
 		}
 		// Nothing was run here: the client moves on from the server's place as it did from its own.

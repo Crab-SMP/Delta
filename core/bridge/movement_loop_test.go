@@ -757,18 +757,25 @@ func TestPacePackets(t *testing.T) {
 // A switch to another server in full motion, with another world there. The new server's player goes on with the speed it
 // was saved with, which nobody tells. Its blocks come some ticks later. Nothing of the old server is to stay.
 func TestLoopSwitch(t *testing.T) {
-	for _, c := range []struct {
+	type change struct {
 		name   string
 		ground string
 		to     mgl64.Vec3
 		vel    bdsphys.Vec3
 		shown  int // ticks until the blocks are there
-	}{
-		{"at rest", "stone", mgl64.Vec3{8.5, 60, 8.5}, bdsphys.Vec3{0, restFall, 0}, 8},
-		{"in a jump", "stone", mgl64.Vec3{8.5, 61.17, 8.5}, bdsphys.Vec3{0, -0.1, 0.27}, 8},
-		{"in a jump, slow", "stone", mgl64.Vec3{8.5, 61.17, 8.5}, bdsphys.Vec3{0, -0.1, 0.27}, 20},
-		{"onto honey", "honey_block", mgl64.Vec3{8.5, 61, 8.5}, bdsphys.Vec3{0, -0.1, 0.2}, 8},
-	} {
+		later  int // and from then until the client has them
+	}
+	cases := []change{
+		{"at rest", "stone", mgl64.Vec3{8.5, 60, 8.5}, bdsphys.Vec3{0, restFall, 0}, 8, 0},
+		{"in a jump", "stone", mgl64.Vec3{8.5, 61.17, 8.5}, bdsphys.Vec3{0, -0.1, 0.27}, 8, 0},
+		{"in a jump, slow", "stone", mgl64.Vec3{8.5, 61.17, 8.5}, bdsphys.Vec3{0, -0.1, 0.27}, 20, 0},
+		{"onto honey", "honey_block", mgl64.Vec3{8.5, 61, 8.5}, bdsphys.Vec3{0, -0.1, 0.2}, 8, 0},
+	}
+	// The server's word comes for any of the inputs that waited, the last one too.
+	for shown := 2; shown < 20; shown++ {
+		cases = append(cases, change{fmt.Sprintf("in a jump, %d and 20", shown), "stone", mgl64.Vec3{8.5, 61.17, 8.5}, bdsphys.Vec3{0, -0.1, 0.27}, shown, 20})
+	}
+	for _, c := range cases {
 		for _, lag := range [][2]int{{0, 0}, {1, 1}, {2, 4}} {
 			old := map[[3]int]string{}
 			box(old, "stone", 0, 63, 0, 47, 63, 47)
@@ -812,7 +819,13 @@ func TestLoopSwitch(t *testing.T) {
 			for i := range 70 {
 				if i == c.shown {
 					for at, q := range other.world.cols {
+						q.sent = false
 						p.world.cols[at] = q
+					}
+				}
+				if i == c.shown+c.later {
+					for _, q := range other.world.cols {
+						q.sent = true
 					}
 					l.worstMove = 0 // what was on its way from the old server does not count
 				}
@@ -829,9 +842,9 @@ func TestLoopSwitch(t *testing.T) {
 				}
 			}
 			still := math.Abs(l.tail - float64(lag[0])*0.2159*boolf(c.ground == "stone"))
-			fmt.Printf("switch %-16s lag %v: %d corrections, %d teleports, largest relative step %.3f, apart %.3f\n", c.name, lag, l.corrections, l.teleports, l.worstMove, l.tail)
+			fmt.Printf("switch %-20s lag %v: %d corrections, %d teleports, largest relative step %.3f, apart %.3f\n", c.name, lag, l.corrections, l.teleports, l.worstMove, l.tail)
 			most := 0.15
-			if lag[0] > 1 && c.shown < 10 && c.vel[2] != 0 {
+			if lag[0] > 1 && c.shown+c.later < 20 && c.vel[2] != 0 {
 				most = 1.4 // the server's first word of where its player is comes after the client was put there
 			}
 			if l.worstMove > most || l.corrections > 1 || still > 0.15 {
