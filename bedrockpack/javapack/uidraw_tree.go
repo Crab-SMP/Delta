@@ -33,12 +33,12 @@ import (
 
 // uiLib is every control definition of the packs' ui files, by "namespace.name".
 type uiLib struct {
-	letters, ten int // the packs' own letters and the MinecraftTen letters (uidraw_face.go), 0: none
-	uni          int // the letters of wide labels (uidraw_uni.go)
-	places map[string]map[[3]int]bool // where the laid-out screens have each picture (place)
-	defs map[string]map[string]any
-	keys map[string]string // "namespace.name" -> its key in the file ("name@base"), for the base
-	ns   map[string]string // "namespace.name" -> namespace
+	letters, ten int                        // the packs' own letters and the MinecraftTen letters (uidraw_face.go), 0: none
+	uni          int                        // the letters of wide labels (uidraw_uni.go)
+	places       map[string]map[[3]int]bool // where the laid-out screens have each picture (place)
+	defs         map[string]map[string]any
+	keys         map[string]string // "namespace.name" -> its key in the file ("name@base"), for the base
+	ns           map[string]string // "namespace.name" -> namespace
 	// textures are the packs' pictures by path without extension (lower case), with their
 	// nine-slice from the texture's .json.
 	textures map[string]*uiTexture
@@ -556,8 +556,9 @@ type uiInst struct {
 	vars     map[string]any // vs(): made from ctl's scope when first needed
 	ctl      *jsonui.Control
 	lines    []string // a label's lines as the engine wrapped them (§ codes kept); nil: wrap here
-	least int // how many lines the game shows of a label whose lines are wrapped again
+	least    int      // how many lines the game shows of a label whose lines are wrapped again
 	lineStep float64  // and how far apart they are, in drawn pixels
+	rise     int      // and how far under the label's top they start
 	typ      string
 	props    map[string]string
 	coll     int
@@ -2088,8 +2089,9 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 			if b.data.Side != nil {
 				lines = b.sideLines(n, lines)
 			}
-			top := 0.0
+			top := float64(n.rise)
 			if f, _ := b.val(n, "font_type").(string); strings.EqualFold(f, "MinecraftTen") {
+				top = 0
 				if n.h > 0 && len(lines) > 0 {
 					top = 0.28 * n.h / float64(len(lines)) // the room that font leaves over its capitals
 				}

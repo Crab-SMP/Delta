@@ -44,7 +44,8 @@ type perlinProc struct {
 	cmd  *exec.Cmd
 	in   io.WriteCloser
 	out  *bufio.Reader
-	key  string // the pack set loaded
+	key  string  // the pack set loaded
+	rise float64 // the engine's letters below a label's top, GUI units of text of the game's size
 	used time.Time
 }
 
@@ -303,6 +304,7 @@ func perlinProcFor(path string, packs []string) (*perlinProc, error) {
 		Error       string
 		Fonts       string
 		Diagnostics []string
+		Rise        float64
 	}
 	if err := p.call(map[string]any{"op": "load", "packs": packs}, &r); err != nil {
 		p.stop()
@@ -312,7 +314,7 @@ func perlinProcFor(path string, packs []string) (*perlinProc, error) {
 		p.stop()
 		return nil, fmt.Errorf("load: %s %v", r.Error, r.Diagnostics)
 	}
-	p.key = key
+	p.key, p.rise = key, r.Rise
 	perlinWarn("fonts:"+r.Fonts, "fonts: "+r.Fonts)
 	return p, nil
 }
@@ -418,12 +420,15 @@ type perlinFrame struct {
 	Controls []perlinControl `json:"controls"`
 	Draws    []int           `json:"draws"`
 	Missing  []string        `json:"missing"`
+	rise     float64         // of the helper that laid it out
 }
 
-// perlinLabel is a label's text and wrapped lines as the helper measured them.
+// perlinLabel is a label's text and wrapped lines as the helper measured them, and how far
+// under its top the game's letters start (the load's rise).
 type perlinLabel struct {
 	text  string
 	lines []string
+	rise  float64
 }
 
 // perlinScreen lays a form's screen out on the helper: its controls as the Go engine's controls,
@@ -456,6 +461,7 @@ func (lib *uiLib) perlinScreen(d *DrawData, sc float64, content bool) (top *json
 		if err == nil {
 			p.mu.Lock()
 			err = p.call(req, &fr)
+			fr.rise = p.rise
 			if err != nil {
 				p.stop()
 			}
@@ -484,6 +490,10 @@ func (lib *uiLib) perlinScreen(d *DrawData, sc float64, content bool) (top *json
 		return nil, nil, false
 	}
 	cs, labels := perlinControls(fr.Controls, k/sc)
+	for c, l := range labels {
+		l.rise = fr.rise
+		labels[c] = l
+	}
 	return perlinTop(fr.Controls, cs, content), labels, true
 }
 

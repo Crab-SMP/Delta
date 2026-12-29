@@ -173,6 +173,15 @@ struct helper {
         num(o, prebuildMs);
         o += ",\"fonts\":";
         esc(o, ctx->fonts() ? ctx->fonts()->description() : "");
+        // Where the engine puts a label's letters below its box's top: half of what a one-line
+        // label is higher than its letters.
+        float rise = 0;
+        if (ctx->fonts()) {
+            const auto one = ctx->fonts()->layout_metrics("a", jsonui::text_style{});
+            rise = (one.height - one.first_line) / 2;
+        }
+        o += ",\"rise\":";
+        num(o, rise);
         o += ",\"diagnostics\":[";
         int n = 0;
         for (const auto& d : ctx->diagnostics()) {

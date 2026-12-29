@@ -501,7 +501,9 @@ func (cv *engineConv) node(c *jsonui.Control, game bool, clip *[4]float64) *uiIn
 			// Java draws the label in the text size emit picks for it; the helper's lines (the
 			// game's wrapping) are kept when that text is as big as the game's, else emit wraps the
 			// text again in Java's text at the label's width.
-			if size, same := cv.labelSize(c); same {
+			size, same := cv.labelSize(c)
+			n.rise = int(math.Round(lb.rise * float64(textHeight(size)) / 8))
+			if same {
 				n.lines = lb.lines
 				n.lineStep = float64(sizedLineHeight(size)) + jsonui.LinePad(c)*perlinTextScale(cv.scale)*jsonui.FontScale(c)
 			} else {
@@ -734,7 +736,9 @@ func (cv *engineConv) scroll(c *jsonui.Control, n *uiInst, game bool, clip *[4]f
 			continue
 		}
 		holdsBar := false
-		k.Walk(func(x *jsonui.Control) { holdsBar = holdsBar || (x == track && track != nil) || (x == box && box != nil) })
+		k.Walk(func(x *jsonui.Control) {
+			holdsBar = holdsBar || (x == track && track != nil) || (x == box && box != nil)
+		})
 		if holdsBar && k != content {
 			hasContent := false
 			k.Walk(func(x *jsonui.Control) { hasContent = hasContent || x == content })
