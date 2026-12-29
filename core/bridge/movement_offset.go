@@ -77,35 +77,7 @@ func (p *Player) takeLift() mgl64.Vec3 {
 			m.lift[i] = p.clearSide(side)[i]
 		}
 	}
-	for _, i := range []int{0, 2} {
-		p.roundCorner(&off, i, lift[i], move[2-i]*(lag-1))
-	}
 	return off
-}
-
-// roundCorner handles a corner the client went past on one side and BDS on the other: the step along
-// axis i has room only once the client is back on the other axis. Until it gets the teleport it walks on
-// that way (ahead), so it is set back by as much more; BDS is told its own player's place.
-func (p *Player) roundCorner(off *mgl64.Vec3, i int, d, ahead float64) {
-	m := &p.mv
-	o := 2 - i
-	if d == 0 || off[i] != 0 || off[o] == 0 || ahead*off[o] >= 0 {
-		return
-	}
-	pos, lift := m.pos, m.lift
-	var back, side mgl64.Vec3
-	back[o], side[i] = off[o]-ahead, d
-	m.lift = mgl64.Vec3{}
-	if p.blocked(back) {
-		m.lift = lift
-		return
-	}
-	m.pos[o] += off[o]
-	if room := !p.blocked(side); room {
-		off[i], off[o] = d, back[o]
-		lift[i], lift[o] = 0, lift[o]+ahead
-	}
-	m.pos, m.lift = pos, lift
 }
 
 // blocked reports whether a block is in the way of a step along one axis.
