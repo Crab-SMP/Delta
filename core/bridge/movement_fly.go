@@ -127,6 +127,20 @@ func (p *Player) followFlight() {
 	srv.accel = p.flightAccel()
 	to, hit, ok := p.stepFlight(m.lastPos, &srv, srv.accel)
 	srv.client, srv.off = client, to.Sub(client)
+	if !ok && f.wait == 0 && !f.hold {
+		// An unknown block (scaffolding): flown past as if it were not there, at the same height as before.
+		next := flightState{known: true, client: client, vel: mul(move, p.dragOf(false)), accel: srv.accel, rise: f.rise}
+		if math.Abs(move[1]) < 1e-9 && math.Abs(f.vel[1]) < 2*flyEps {
+			next.rise += f.vel[1]
+			next.vel[1] = f.vel[1] * flyDrag
+		}
+		if math.Abs(next.rise) > 0.03 {
+			next.rise = 0
+		}
+		next.off = mgl64.Vec3{0, next.rise, 0}
+		*f = next
+		return
+	}
 	if !ok || srv.off.Len() > 4*flyMaxOff || srv.waited > flyWait || srv.tries > flyTries {
 		p.endFlight()
 		return
