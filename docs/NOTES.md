@@ -72,8 +72,19 @@ where the code is, and how to test it.
   pillar corner 2-4 -> 0, flat, stairs, head-on and shallow walls 0.
 - Java 26.x keeps sprinting while crouching; BDS ends the sprint. When a player starts sneaking on
   the ground BDS stops them dead: the bridge stops the Java client too.
-- Bedrock resolves collisions in the order Y, X, Z; Java does the larger horizontal axis first.
-  This can still cause small corrections at corners.
+- **Collisions** (`movement_collide.go`): BDS moves a player in the order Y, X, Z, Java does the larger
+  horizontal axis first. At a block's corner one slides past and the other stops and loses its speed:
+  up to a block apart, corrected some ticks later. The bridge does the tick both ways with the boxes
+  of both games (`blocks.Boxes`) and, only when Java's way ends where the client is, moves the client
+  to where BDS's ends.
+  - A step up (0.5625) BDS tries from the height before the tick, Java from where it landed: from a
+    chest (0.95) BDS steps onto a fence, Java does not. A jump that steps up in its first tick ends on
+    the step in both.
+  - Where a block is only wider or higher on BDS, the difference is told to BDS and not given to the
+    client: pushed, it would not land, or stand inside the block.
+- `UpdateAttributes.Tick` is the input the attribute belongs to: the "no sprint" of an input before a
+  jump says nothing about the jump. With the move input at 0.70 in the tick of a jump BDS gives no
+  sprint boost, with the full input it does.
 - **Where the two games move a player differently, the bridge does the difference itself** instead of
   waiting for the correction: it works out BDS's movement for the tick, reports that position, and
   gives the client the same small step as a relative teleport (`shiftClient`). Near blocks the step is
