@@ -202,7 +202,11 @@ func (p *Player) followFlight() {
 	// Both players at the tick the client gets it.
 	then, thenPos, clientPos := srv, to, client
 	for i := 0; i < m.lagTicks(); i++ {
-		thenPos, _, _ = p.stepFlight(thenPos, &then, srv.accel)
+		next, _, ok := p.stepFlight(thenPos, &then, srv.accel)
+		if !ok {
+			break // an unknown block: as far apart as they are here
+		}
+		thenPos = next
 		clientPos, own = p.stepJava(clientPos, own, srv.accel)
 	}
 	srv.given, srv.waited, srv.rise = thenPos.Sub(clientPos), 0, 0

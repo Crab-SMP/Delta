@@ -168,3 +168,48 @@ func movePacket(o *wire.Writer, pos mgl64.Vec3, yaw float32, flags byte) {
 	o.Float32(0)
 	o.Byte(flags)
 }
+
+// A teleport for a small difference right before powder snow, whose boxes are not known: the reckoning ends
+// there for both players. With only BDS's stopped, the client was put back by its own steps.
+func TestFlightTeleportBeforeUnknownBlock(t *testing.T) {
+	blocks := map[[3]int]string{}
+	for z := 0; z < 16; z++ {
+		for y := 66; y < 70; y++ {
+			blocks[[3]int{8, y, z}] = "powder_snow"
+		}
+	}
+	for _, lag := range []int{1, 2, 3, 5, 8} {
+		p, take := blockPlayer(t, blocks)
+		p.self.mode, p.self.flying, p.self.mayFly, p.self.flySpeed = GameCreative, true, true, 0.05
+		pos := mgl64.Vec3{4.0, 66.7, 8.5}
+		p.mv.reset(pos, -90, 0)
+		p.mv.tpLag, p.mv.sprinting, p.mv.keys = float64(lag), true, keyForward
+		tick := func() {
+			pos[0] += 0.8
+			javaIn(t, p, latest.ServerboundPlayMovePlayerPosRot, func(o *wire.Writer) { movePacket(o, pos, -90, 0) })
+			javaIn(t, p, latest.ServerboundPlayClientTickEnd, nil)
+		}
+		tick()
+		tick()
+		take()
+		p.java.out = nil
+		const off = -0.05
+		p.mv.flight.hold, p.mv.flight.off = true, mgl64.Vec3{off}
+		p.mv.lastPos[0] += off
+		tick()
+		sent := 0
+		for _, o := range p.java.out {
+			if o.id == latest.ClientboundPlayPlayerPosition {
+				sent++
+				r := wire.NewReader(o.w.B)
+				r.VarInt()
+				if given := r.Float64(); math.Abs(given-off) > 0.05 {
+					t.Errorf("lag %d: given %.3f, the players are %.3f apart", lag, given, off)
+				}
+			}
+		}
+		if sent != 1 {
+			t.Errorf("lag %d: %d teleports", lag, sent)
+		}
+	}
+}
