@@ -76,6 +76,7 @@ type movement struct {
 	climb   climbState
 	water   waterState // movement_water.go
 	slowBlk slowState  // movement_blocks.go
+	flight  flightState // movement_fly.go
 	// lift, stand, edge: how far the position told to BDS is from the client's (movement_offset.go).
 	lift, stand, edge mgl64.Vec3
 	liftNew           bool // lift is of this tick
@@ -502,7 +503,7 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 			off[i] = 0
 		}
 	}
-	m.climb, m.water, m.slowBlk = climbState{}, waterState{}, slowState{}
+	m.climb, m.water, m.slowBlk, m.flight = climbState{}, waterState{}, slowState{}, flightState{}
 	// The client itself stands lift and edge away from what BDS was told: it goes to the server's
 	// place (next to an edge the difference alone would push it off).
 	extra := m.lift.Add(m.edge)
@@ -607,6 +608,7 @@ func (p *Player) sendInput() {
 	p.assistClimb()
 	p.assistWater()
 	p.assistSlowBlocks()
+	p.assistFlight()
 	p.settleLift()
 	pos := m.at()
 	if p.self.sleeping {
