@@ -240,7 +240,7 @@ func (p *Player) runAir(pos, vel mgl64.Vec3, in moveInput) mgl64.Vec3 {
 	if !m.air.on {
 		return pos
 	}
-	if m.teleported || m.held != nil || p.self.flying || p.self.dead || p.self.sleeping || m.gliding || p.javaWet(pos) {
+	if m.teleported || m.held != nil || p.self.flying || p.self.dead || p.self.sleeping || m.gliding || p.javaWet(pos) || p.sinksIn(m.air.srv.pos) {
 		m.air = airState{}
 		return pos
 	}
@@ -536,7 +536,7 @@ func (p *Player) runAhead(pos, vel mgl64.Vec3, in moveInput) mgl64.Vec3 {
 			return a.pos // no chunk there yet
 		}
 	}
-	if m.teleported && !a.placed || m.held != nil || p.self.flying || p.self.dead || p.self.sleeping || m.gliding || p.javaWet(pos) || p.javaWet(a.pos) {
+	if m.teleported && !a.placed || m.held != nil || p.self.flying || p.self.dead || p.self.sleeping || m.gliding || p.javaWet(pos) || p.javaWet(a.pos) || p.sinksIn(a.pos) {
 		*a = ahead{}
 		return pos
 	}

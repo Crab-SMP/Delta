@@ -398,3 +398,29 @@ func TestCorrectionAtWeb(t *testing.T) {
 		}
 	}
 }
+
+// TestAheadEndsInWeb: the server's player, followed after a teleport, walks into a web. From there on its
+// way is not reckoned any more.
+func TestAheadEndsInWeb(t *testing.T) {
+	p, _ := movePlayer(t)
+	stoneFloor(t, p)
+	web := p.rem.pal.ServerToIndex(uint32(rid(t, p, "minecraft:web")))
+	for x := uint8(0); x < 16; x++ {
+		p.world.cols[ChunkPos{0, 0}].c.SetBlock(x, 64, 10, 0, web)
+	}
+	at := mgl64.Vec3{8.5, 64, 8.5}
+	for _, air := range []bool{false, true} {
+		p.mv.reset(at, 0, 0)
+		tick(t, p, 0, at, 0, 0, true)
+		srv := ahead{on: true, gone: true, judged: true, pos: mgl64.Vec3{8.5, 64, 9.8}, vel: mgl64.Vec3{0, 0, 0.2}, ground: true, since: p.mv.tick}
+		if air {
+			p.mv.air = airState{on: true, srv: srv}
+		} else {
+			p.mv.ahead = srv
+		}
+		tick(t, p, 0, at, 0, 0, true)
+		if p.mv.ahead.on || p.mv.air.on {
+			t.Fatalf("air %v: still followed into the web", air)
+		}
+	}
+}
