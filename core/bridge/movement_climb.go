@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/go-gl/mathgl/mgl64"
+
+	"delta/core/internal/bdsphys"
 )
 
 // Climbing. Both games set the vertical speed to 0.2 when a player climbs (against the wall, or
@@ -27,7 +29,8 @@ const (
 // climbState is the climb the bridge follows.
 type climbState struct {
 	active bool
-	vel    float64 // the server's vertical movement in the last input
+	vel    mgl64.Vec3    // the server's speed at the end of the last tick
+	body   bdsphys.State // the rest of its player
 	synced bool    // the client was given the server's speed after the climb
 	off    int     // inputs since the player left the climbable block
 	step   float64 // the client's walking step before the ladder slowed it
@@ -58,44 +61,54 @@ func (p *Player) climbSpeed(pos mgl64.Vec3) (up, down float64) {
 func (p *Player) assistClimb() {
 	m := &p.mv
 	c := &m.climb
-	dy := m.at()[1] - m.lastPos[1]
-	prev := m.lastDY
-	m.lastDY = dy
+	move := m.at().Sub(m.lastPos)
+	dy := move[1]
 	early := p.climbsEarly()
 	if early {
 		m.onGround = false
 	}
 	if p.self.flying || m.gliding || m.held != nil || m.teleported || p.self.sleeping || p.self.dead || m.onGround ||
 		p.waterGravityAt(m.lastPos) != waterOut {
-		*c = climbState{step: c.step, slowed: c.slowed}
+		*c = climbState{step: c.step, slowed: c.slowed, vel: p.speedAfter(move)}
 		return
 	}
 	up, down := p.climbSpeed(m.lastPos)
 	climbing := up > 0 && math.Abs(dy-javaClimb) < climbEps || early
+	if up == 0 && !c.active {
+		c.vel, c.body = p.speedAfter(move), bdsphys.State{}
+		return
+	}
+	// The server's player after this tick.
+	pos, speed, ground := m.lastPos, c.vel, false
+	in := m.goesOn()
+	in.jump = m.keys&keyJump != 0
+	p.stepBDS(bdsBody{&pos, &speed, &ground, &c.body}, in)
 	switch {
 	case climbing:
 		c.active, c.synced, c.off = true, false, 0
-		c.vel = up
+		if rise := pos[1] - m.lastPos[1]; rise < up-climbEps {
+			// Its wall is a hair further away for us than for BDS.
+			pos[1], speed[1] = m.lastPos[1]+up, up
+		}
 	case c.active:
-		c.vel = (c.vel - 0.08) * 0.98
 	case up > 0 && math.Abs(dy-javaClimbDown) < climbEps:
 		c.active, c.synced, c.off = true, true, 0
-		c.vel = (prev - 0.08) * 0.98
 	default:
+		c.vel = p.speedAfter(move)
 		return
 	}
+	c.vel = speed
 	if up > 0 {
-		c.vel = max(c.vel, down)
+		pos[1] = max(pos[1], m.lastPos[1]+down)
 		c.off = 0
 	} else {
 		c.off++
 	}
-	d := c.vel - dy
+	d := pos[1] - m.lastPos[1] - dy
 	if math.Abs(d) > 0.3 || c.off > climbLeaveTicks || (c.off > 0 && math.Abs(d) < climbEps) {
 		*c = climbState{} // the speeds agree again, or something else moves the player
 		return
 	}
-	m.lastDY = c.vel
 	d = p.clearStep(d)
 	if math.Abs(d) < 1e-6 {
 		return
@@ -106,10 +119,12 @@ func (p *Player) assistClimb() {
 		// speed for the tick it applies this in.
 		c.synced = true
 		rel = relDX | relDZ
-		vel[1] = c.vel
-		for i := 0; i < int(math.Round(max(1, min(m.tpLag, 10)))); i++ {
-			vel[1] = (vel[1] - 0.08) * 0.98
+		in.jump = false
+		body := c.body
+		for i := 1; i < int(math.Round(max(1, min(m.tpLag, 10)))); i++ {
+			p.stepBDS(bdsBody{&pos, &speed, &ground, &body}, in)
 		}
+		vel[1] = speed[1]
 	}
 	p.shiftClient(off, vel, rel)
 }
