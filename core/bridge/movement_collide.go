@@ -63,7 +63,7 @@ func (p *Player) assistCollide() bool {
 		return false
 	}
 	v := c.vel
-	a := m.inputAccel()
+	a := m.javaAccel()
 	if m.sprinting {
 		a = a.Mul(1.3)
 	}
