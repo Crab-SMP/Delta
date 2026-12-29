@@ -133,6 +133,10 @@ where the code is, and how to test it.
   inputs in one tick, the flight starts or ends an input early; at a take-off from the ground it then
   leaves out the jump before it (0.3 to 1.2 blocks, one correction). Not worked around.
 - A gamemode change that ends a flight reaches the client a ping late, so it is corrected once.
+- Open: climbing out of a pool. The client can be on the edge while BDS's player is still in the water
+  beside it; `assistWater` checks the walls only for the difference between the two, so the player told
+  to BDS goes into the edge. Doing BDS's whole step against its boxes was tried: better at ping 0,
+  worse at ping 100 in two runs, not kept.
 - For small differences BDS takes the client's position but keeps its own speed. A missed impulse
   therefore shows up 4 to 7 ticks later, as a sudden jump: look for the cause that far back.
 - **What the server does reaches the client a ping late, and the difference grows until then**
