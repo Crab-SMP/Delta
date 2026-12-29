@@ -90,6 +90,8 @@ type movement struct {
 	lastSaid          mgl64.Vec3 // the position in the last input
 	// tpReply: the next Pos+Rot is the client's answer to a relative teleport.
 	tpReply bool
+	// fresh: the client has answered a teleport and not moved since. Its tick may end like that.
+	fresh bool
 	// tpTick is the input the server's teleport came after (runOn).
 	tpTick uint64
 
@@ -225,6 +227,7 @@ func init() {
 		if r.Err == nil {
 			p.clientMove(&mgl64.Vec3{x, y, z}, &[2]float32{yaw, pitch}, flags)
 			if reply {
+				p.mv.fresh = true
 				p.mv.airPlace()
 			}
 		}
@@ -359,7 +362,7 @@ func (p *Player) clientMove(pos *mgl64.Vec3, rot *[2]float32, flags byte) {
 	if m.held != nil {
 		return // the client is not at the server's position yet (teleportTo)
 	}
-	m.onGround, m.hCollision = flags&1 != 0, flags&2 != 0
+	m.onGround, m.hCollision, m.fresh = flags&1 != 0, flags&2 != 0, false
 	if pos == nil || !valid(pos[0]) || !valid(pos[1]) || !valid(pos[2]) {
 		return
 	}
@@ -870,6 +873,7 @@ func (p *Player) sendInput() {
 	}
 	inAir := m.air.on || m.ahead.on
 	said := p.runAhead(pos, vel, in)
+	m.fresh = false
 	ground := m.onGround
 	if m.ahead.on {
 		vel, ground = m.ahead.vel, m.ahead.ground
