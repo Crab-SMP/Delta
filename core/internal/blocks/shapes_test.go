@@ -8,6 +8,7 @@ func TestBoxes(t *testing.T) {
 		t.Fatal(err)
 	}
 	seen := map[string]bool{}
+	panes := 0
 	for i, s := range p.States {
 		b, j, ok := p.Boxes(uint32(i))
 		if noBoxes[s.Name] {
@@ -26,6 +27,12 @@ func TestBoxes(t *testing.T) {
 				t.Fatal(b, j)
 			}
 		}
+		if q := s.Properties; s.Name == "minecraft:glass_pane" && q["minecraft:connection_east"] == uint8(1) && q["minecraft:connection_west"] == uint8(0) &&
+			q["minecraft:connection_north"] == uint8(0) && q["minecraft:connection_south"] == uint8(0) {
+			if panes++; len(b) != 1 || b[0][0] != 0.5 || len(j) != 1 || j[0][0] != 0.4375 {
+				t.Fatal(b, j)
+			}
+		}
 		if seen[s.Name] {
 			continue
 		}
@@ -40,5 +47,8 @@ func TestBoxes(t *testing.T) {
 				t.Fatal(b, j)
 			}
 		}
+	}
+	if panes != 1 {
+		t.Error("glass panes connected to the east only:", panes)
 	}
 }

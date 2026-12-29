@@ -149,7 +149,9 @@ where the code is, and how to test it.
   dragon egg full width / 0.0625 in; lectern top 0.9 / 0.875; lantern 0.5 / 0.5625; bell 0.8125 / 1;
   trapdoor 0.1825 / 0.1875. A wall is one box around all its arms on BDS (`WallBlock::getCollisionShape`:
   0.25 to 0.75, out to 0 or 1 where it connects, 0.3125 to 0.6875 if straight and without a post), so
-  the inside of a wall corner is solid. Panes and bars are the same in both. No answer (ok = false): custom
+  the inside of a wall corner is solid. The arm
+  of a pane or bar with nothing opposite starts at 0.5 on BDS (`ThinFenceBlock::addAABBs`), at the post
+  (0.4375) on Java. No answer (ok = false): custom
   blocks, scaffolding, powder snow, moving blocks, dripstone, sulfur spikes, bamboo, chorus plants. A new block list
   needs a new file; the test says so.
 - Known to be left: honey blocks, anvils (BDS has a wider box), sprinting on and off while jumping in
