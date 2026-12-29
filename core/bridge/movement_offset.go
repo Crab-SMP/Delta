@@ -214,6 +214,14 @@ func (p *Player) clearSide(d mgl64.Vec3) mgl64.Vec3 {
 		if d[i] == 0 {
 			continue
 		}
+		body := p.mv.at()
+		body[1] += d[1]
+		if room, known := p.roomBeside(body, i, d[i]); known {
+			if !room {
+				d[i] = 0
+			}
+			continue
+		}
 		edge := p.mv.at()
 		edge[i] += d[i] + math.Copysign(reach, d[i])
 		o := 2 - i

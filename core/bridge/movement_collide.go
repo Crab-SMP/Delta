@@ -38,7 +38,8 @@ const (
 	bodyHalf    = 0.3
 	bodyHeight  = 1.8
 	collideEps  = 1e-6
-	collideFit  = 2e-3 // how close Java's way must be to the client's
+	collideFit  = 2e-3 // the same way
+	javaFit     = 5e-3 // how close Java's way must be to the client's
 	collideMax  = 0.7  // more than a step apart: something else is going on
 	collideLong = 40
 	sideMax     = 0.13
@@ -84,19 +85,20 @@ func (p *Player) assistCollide() bool {
 		return false
 	}
 	on, own := c.on, move // own: what the client's speed is after this tick
+	var miss mgl64.Vec3   // how far Java's way is from the client's
 	if !on {
 		java, left, _ := collideJava(c.near[1], from, v, c.ground)
-		if java.Sub(move).Len() > collideFit {
+		if java.Sub(move).Len() > javaFit {
 			if debugMove {
 				p.log.Info("MV collide unlike", "tick", m.tick+1, "client", move, "java", java, "v", v, "from", from, "ground", c.ground)
 			}
 			p.collideFrom(move)
 			return false
 		}
-		own = left
+		own, miss = left, move.Sub(java)
 	}
 	srv, left, ground := collideBedrock(c.near[0], m.lastPos, v, c.ground)
-	d := srv.Add(m.lastPos).Sub(now)
+	d := srv.Add(m.lastPos).Sub(now).Add(miss)
 	f := airDrag
 	if m.wasOnGround {
 		f = groundDrag
@@ -167,6 +169,15 @@ func (p *Player) assistCollide() bool {
 		}
 		h := math.Pow(g, math.Round(max(1, min(m.tpLag, 10)))-1)
 		dv[0], dv[2] = dv[0]*h, dv[2]*h
+		for _, i := range []int{0, 2} {
+			// The block that stopped BDS's player is about to stop the client too: taking its speed
+			// away on top of that would send it back.
+			if ahead := own[i] * f * max(1, min(m.tpLag, 10)); left[i] == 0 && ahead*dv[i] < 0 {
+				if room, known := p.roomBeside(m.pos, i, ahead); known && !room {
+					dv[i] = 0
+				}
+			}
+		}
 	}
 	if debugMove {
 		p.log.Info("MV collide", "tick", m.tick+1, "client", move, "srv", srv, "off", d, "dv", dv, "ticks", c.ticks, "at", m.lastPos, "v", v, "boxes", c.near[0])
@@ -203,6 +214,22 @@ func (p *Player) takeStep() mgl64.Vec3 {
 	off := p.takeLift().Add(up)
 	m.pos, m.lift = pos, m.lift.Add(rest)
 	return off
+}
+
+// roomBeside reports whether a player at pos gets d along a horizontal axis, by the boxes of both
+// games. What it is in already does not count. known is false next to a block without boxes.
+func (p *Player) roomBeside(pos mgl64.Vec3, axis int, d float64) (room, known bool) {
+	var v mgl64.Vec3
+	v[axis] = d
+	if !p.boxesNear(pos, v) {
+		return false, false
+	}
+	for _, boxes := range p.mv.col.near {
+		if clip(boxes, pos, axis, d) != d {
+			return false, true
+		}
+	}
+	return true, true
 }
 
 // collideFrom takes the speed for the next tick from the client's own movement.
