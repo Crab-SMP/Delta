@@ -52,11 +52,11 @@ func TestPhysicsReplay(t *testing.T) {
 				at := match(rows, in, func(j int) mgl64.Vec3 { return in[j].pos })
 				// The client may be elsewhere (knockback): match with our own run, which starts with the first match.
 				if os.Getenv("PHYS_CLIENT") == "" {
-					free := &replay{w: w.lanes[lane], in: in, at: at, creative: !strings.HasPrefix(name, "flsv"), free: true, sim: make([]mgl64.Vec3, len(in))}
+					free := &replay{w: w.lanes[lane], in: in, at: at, creative: !strings.HasPrefix(name, "flsv") && !strings.HasPrefix(name, "el_"), elytra: strings.HasPrefix(name, "el_"), free: true, sim: make([]mgl64.Vec3, len(in))}
 					free.run()
 					at = match(rows, in, func(j int) mgl64.Vec3 { return free.sim[j] })
 				}
-				r := &replay{w: w.lanes[lane], in: in, at: at, show: show, creative: !strings.HasPrefix(name, "flsv")}
+				r := &replay{w: w.lanes[lane], in: in, at: at, show: show, creative: !strings.HasPrefix(name, "flsv") && !strings.HasPrefix(name, "el_"), elytra: strings.HasPrefix(name, "el_")}
 				if show {
 					fmt.Println("=====", f)
 				}
@@ -266,7 +266,7 @@ type recInput struct {
 }
 
 var (
-	inputLine = regexp.MustCompile(`MV input .*?tick=(\d+) pos="(\S+) (\S+) (\S+)" delta="\S+ \S+ \S+" yaw=(\S+) mv="\[(\S+) (\S+)\]" flags=(\S*)`)
+	inputLine = regexp.MustCompile(`MV input .*?tick=(\d+) pos="(\S+) (\S+) (\S+)" delta="\S+ \S+ \S+" yaw=(\S+)(?: pitch=(\S+))? mv="\[(\S+) (\S+)\]" flags=(\S*)`)
 	rowLine   = regexp.MustCompile(`(?:MVS |;)(\d+) (\S+) (\S+) (\S+) (\S+) (\S+) (\S+) ([gG-])[^;\s]*`)
 )
 
@@ -293,20 +293,23 @@ func readInputs(file string) (out []recInput) {
 		if m == nil {
 			continue
 		}
-		r := recInput{raw: m[8], flags: map[string]bool{}, pos: mgl64.Vec3{num(m[2]), num(m[3]), num(m[4])}}
+		r := recInput{raw: m[9], flags: map[string]bool{}, pos: mgl64.Vec3{num(m[2]), num(m[3]), num(m[4])}}
 		r.tick, _ = strconv.Atoi(m[1])
-		for _, f := range strings.Split(m[8], ",") {
+		for _, f := range strings.Split(m[9], ",") {
 			r.flags[f] = true
 		}
 		r.in.Motion = motion[r.tick]
 		r.in.Teleport = moved[r.tick]
 		has := func(f string) bool { return r.flags[f] }
-		r.mv = [2]float32{float32(num(m[6])), float32(num(m[7]))}
+		r.mv = [2]float32{float32(num(m[7])), float32(num(m[8]))}
 		in := &r.in
 		c := f32(r.pos)
 		in.Client = &c
 		in.CollidedXZ, in.CollidedY = has("HColl"), has("VColl")
-		in.Yaw = float32(num(m[5]))
+		in.Yaw, in.Pitch = float32(num(m[5])), float32(num(m[6]))
+		if m[6] == "" { // recorded without it
+			in.Pitch = float32(num(os.Getenv("PHYS_PITCH")))
+		}
 		// The analogue vector is the one that counts; it is sent without the slowing of a sneaking player.
 		in.Move = r.mv
 		if (has("Sneaking") || has("SneakDown")) && math.Abs(math.Hypot(float64(r.mv[0]), float64(r.mv[1]))-0.3) < 0.01 {
@@ -404,6 +407,7 @@ type replay struct {
 	at       []*recRow
 	show     bool
 	creative bool
+	elytra   bool
 	free     bool         // only follow the server's player: no errors, and a new place only when far off
 	sim      []mgl64.Vec3 // where that was
 	err      [2][]float64 // 1 step, 10 steps
@@ -418,7 +422,7 @@ func (r *replay) run() {
 		first++
 	}
 	// Standing is the best start: the speed in the air is a guess.
-	for i := first; i < min(first+40, len(r.at)); i++ {
+	for i := first; i < min(first+40, len(r.at)) && !r.elytra; i++ {
 		if r.at[i] != nil && r.at[i].ground {
 			first = i
 			break
@@ -429,6 +433,7 @@ func (r *replay) run() {
 	}
 	at := bdsphys.Default()
 	at.Creative = r.creative
+	at.Elytra = r.elytra
 	// The speed is not recorded: what the last move leaves of it.
 	speed := func(o *recRow) mgl64.Vec3 {
 		k := 0.91
@@ -452,6 +457,9 @@ func (r *replay) run() {
 	}
 	var forks []fork
 	calm := 0 // ticks on the ground: the speed at the start is a guess
+	if r.elytra {
+		calm = 6 // it starts in a plain fall
+	}
 	for i := first + 1; i < len(r.in); i++ {
 		in := &r.in[i]
 		was := s

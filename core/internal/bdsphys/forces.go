@@ -35,7 +35,6 @@ func (t *tick) toggles() {
 	set(&s.Sneaking, in.StartSneak, in.StopSneak)
 	set(&s.Swimming, in.StartSwim, in.StopSwim)
 	set(&s.Flying, in.StartFly, in.StopFly)
-	set(&s.Gliding, in.StartGlide, in.StopGlide)
 	set(&s.Crawling, in.StartCrawl, in.StopCrawl)
 	// In water with jump held the server ends a sprint; with the head under, swimming starts first. Out of it
 	// the sprint starts again by itself.
@@ -45,6 +44,7 @@ func (t *tick) toggles() {
 	} else if in.SprintDown && !s.Sprinting && !in.StopSprint && !in.Sneak && in.Move[1] >= 0.7071 {
 		s.Sprinting = true
 	}
+	t.wings()
 	s.Width, s.Height = 0.6, 1.8
 	switch {
 	case s.Swimming || s.Gliding || s.Crawling || s.Spin > 0:

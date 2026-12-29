@@ -79,7 +79,7 @@ type Input struct {
 	// The changes the client announces, applied by the server before the movement.
 	StartSprint, StopSprint, StartSneak, StopSneak bool
 	StartSwim, StopSwim, StartFly, StopFly         bool
-	StartGlide, StopGlide, StartCrawl, StopCrawl   bool
+	StartCrawl, StopCrawl                          bool
 	// Ascend and Descend are the fly and scaffolding keys (jump and sneak on a keyboard).
 	Ascend, Descend bool
 	// The slow ones: down slow is what flies down like a Java client does.
@@ -129,6 +129,7 @@ type Attributes struct {
 	NoClip                              bool
 	Creative                            bool // stops faster in flight
 	DolphinBoost                        bool // swimming goes twice as fast
+	Elytra                              bool // worn, and not worn out
 
 	FrictionModifier, AirDragModifier, Bounciness float32
 }
@@ -152,6 +153,8 @@ type State struct {
 	Sneaking, Sprinting  bool
 	Swimming, Crawling   bool
 	Flying, Gliding      bool
+	WasJump              bool // the jump key was held in the tick before
+	GlideTicks           int
 	FallDistance         float32
 	JumpDelay            int     // ticks until a held jump key jumps again
 	SwimAmount           float32 // 0 upright to 1 swimming, while the pose changes
@@ -284,6 +287,8 @@ func Step(s State, in *Input, at *Attributes, w World) State {
 		s.Vel[1] = lift
 	}
 
+	t.glide() // forces
+
 	t.start, t.wanted, t.move = s.Box(), s.Vel, s.Vel
 	t.slowMove() // blocks: webs and the like
 	if l := t.move[0]*t.move[0] + t.move[1]*t.move[1] + t.move[2]*t.move[2]; l > 256 {
@@ -311,7 +316,6 @@ func Step(s State, in *Input, at *Attributes, w World) State {
 	t.dragY()
 	t.dragXZ()
 	t.climbOut() // water: up at a wall on the way out of a liquid
-	t.glide()    // forces
 
 	t.insideBlocks() // blocks: what the blocks touched do to the next tick
 	t.climbFlags()   // climb: scaffolding and powder snow around the player

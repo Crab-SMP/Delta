@@ -23,6 +23,9 @@ import (
 // by the packages the bridge itself uses, so this tests what the bridge makes of them, not whether the
 // packages are right: that is what the recordings are for.
 type loop struct {
+	rocket      uint64 // the input a rocket was used after, and how long that pushes
+	rocketTicks int
+
 	t    *testing.T
 	p    *Player
 	take func() []*packet.PlayerAuthInput
@@ -235,6 +238,9 @@ func (l *loop) serve(pk *packet.PlayerAuthInput) {
 		w = l.blocks()
 	}
 	l.srv = bdsphys.Step(l.srv, &in, &at, w)
+	if pk.Tick == l.rocket {
+		l.boost()
+	}
 	d := vec3d(l.srv.Pos).Sub(vec3d(told)).Len()
 	if l.since > 2*(l.up+l.down)+3 {
 		l.worst = max(l.worst, d)
@@ -258,6 +264,21 @@ func (l *loop) serve(pk *packet.PlayerAuthInput) {
 	l.tail = vec3d(l.srv.Pos).Sub(mgl64.Vec3(l.cli.Pos)).Len()
 	l.last = pk.Tick
 	l.used(pk.Tick)
+}
+
+// fire uses a rocket that pushes that many ticks, after the last input.
+func (l *loop) fire(ticks int) {
+	l.p.useSent("minecraft:firework_rocket")
+	l.rocket, l.rocketTicks = l.p.mv.tick, ticks
+	if l.last == l.rocket {
+		l.boost()
+	}
+}
+
+func (l *loop) boost() {
+	l.srv.BoostTicks = l.rocketTicks
+	l.toUs = append(l.toUs, lateBedrock{l.n + max(l.up, 1), &packet.MovementEffect{EntityRuntimeID: l.p.rem.gd.EntityRuntimeID,
+		Type: packet.MovementEffectTypeGlideBoost, Duration: int32(l.rocketTicks), Tick: l.rocket}})
 }
 
 // used starts or ends a use sent after this input.
@@ -859,4 +880,113 @@ func boolf(b bool) float64 {
 		return 1
 	}
 	return 0
+}
+
+// A flight on an elytra in survival mode: opened by the second press of the jump key, landed, opened again.
+// The server opens it by its own rule, from the key alone.
+func TestLoopGlide(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		mode int32
+		off  int // the tick the elytra comes off in
+		tap  int // and that of another press
+	}{{"survival", GameSurvival, 0, 0}, {"survival, another press", GameSurvival, 0, 60}, {"creative", GameCreative, 0, 60},
+		{"elytra off", GameSurvival, 60, 0}, {"rocket", GameSurvival, 0, 0}} {
+		for _, lag := range [][2]int{{0, 0}, {1, 1}, {2, 4}} {
+			m := map[[3]int]string{}
+			box(m, "stone", 0, 63, 0, 15, 63, 140)
+			l := newLoop(t, m, mgl64.Vec3{8.5, 64, 2.5}, lag[0], lag[1])
+			p := l.p
+			for x := int32(-1); x <= 3; x++ { // room to fly on
+				for z := int32(4); z <= 9; z++ {
+					if at := (ChunkPos{x, z}); p.world.cols[at] == nil {
+						p.world.cols[at] = &column{c: chunk.New(p.world.reg, p.world.r)}
+					}
+					p.world.cols[ChunkPos{x, z}].sent = true
+				}
+			}
+			p.self.mode = c.mode
+			p.win = newWindows(p)
+			p.rem.gd.Items = append(p.rem.gd.Items, protocol.ItemEntry{Name: "minecraft:elytra", RuntimeID: 21})
+			slot := slotKey{protocol.ContainerArmor, 1}
+			p.win.auth[slot] = protocol.ItemInstance{StackNetworkID: 1, Stack: protocol.ItemStack{ItemType: protocol.ItemType{NetworkID: 21}, Count: 1}}
+			l.pitch = 10
+			start := mgl64.Vec3{8.5, 84, 2.5}
+			l.cli.Pos, l.cli.OnGround, l.said = javaphys.Vec3(start), false, start
+			l.srv.Pos, l.srv.OnGround = vec3f(start), false
+			p.mv.reset(start, 0, 0)
+			p.mv.sim.cli.OnGround, p.mv.sim.srv.OnGround, p.mv.onGround = false, false, false
+			opened, folded, glided, told := 0, 0, 0, []int(nil)
+			for i := range 170 {
+				key := i == 8 || c.tap != 0 && i == c.tap || c.off == 0 && c.tap == 0 && (i == 130 || i == 136)
+				if l.keys = 0; key {
+					l.keys = keyJump
+				}
+				if c.off != 0 && i == c.off {
+					p.win.auth[slot] = protocol.ItemInstance{}
+				}
+				// The client opens it by itself and says so.
+				if key && !l.cli.OnGround && !l.cli.Gliding && c.off == 0 || i == 8 {
+					l.cli.Gliding = true
+					javaIn(t, p, latest.ServerboundPlayPlayerCommand, func(w *wire.Writer) {
+						w.VarInt(1)
+						w.VarInt(latest.PlayerCommandStartFallFlying)
+						w.VarInt(0)
+					})
+				}
+				if c.name == "rocket" { // used after input 20, it pushes 25 ticks
+					const id, ticks = 77, 25
+					switch i {
+					case 20 + 1:
+						l.fire(ticks)
+					case 20 + 1 + lag[0] + lag[1] + 1:
+						p.mv.rocket, p.ents.shown[id] = id, &entity{}
+						l.cli.BoostTicks = ticks
+					case 20 + 1 + lag[0] + lag[1] + 1 + ticks:
+						delete(p.ents.shown, id)
+					}
+				}
+				was := p.mv.gliding
+				take := l.take
+				l.take = func() []*packet.PlayerAuthInput {
+					out := take()
+					for _, in := range out {
+						opened += int(boolf(in.InputData.Load(packet.InputFlagStartGliding)))
+						folded += int(boolf(in.InputData.Load(packet.InputFlagStopGliding)))
+						if in.InputData.Load(packet.InputFlagStartGliding) && !in.InputData.Load(packet.InputFlagJumping) {
+							t.Errorf("%s: StartGliding without the jump key", c.name)
+						}
+					}
+					return out
+				}
+				l.step(false)
+				l.take = take
+				if was && !p.mv.gliding {
+					told = append(told, i+lag[1])
+				}
+				for _, at := range told {
+					if at == i {
+						l.cli.Gliding = false
+					}
+				}
+				if l.srv.Gliding {
+					glided++
+				}
+				if loopShow {
+					fmt.Printf("%3d cli %.3f %.4f %v srv %.3f %.4f %v tp %d corr %d\n", i, l.cli.Pos, l.cli.Vel, l.cli.Gliding, l.srv.Pos, l.srv.Vel, l.srv.Gliding, l.teleports, l.corrections)
+				}
+			}
+			fmt.Printf("glide %-24s lag %v: %d ticks, opened %d, folded %d, %d corrections, %d teleports, largest step %.3f, apart %.3f\n", c.name, lag, glided, opened, folded, l.corrections, l.teleports, l.worstMove, l.tail)
+			corrections, step := 0, 0.35
+			if c.off != 0 && lag[0]+lag[1] > 0 {
+				corrections, step = 2, 1.2 // the bridge hears of it later than the server
+			}
+			if c.name == "rocket" {
+				step = 1.7 // its push reaches the client that much later
+			}
+			if glided < 40 || opened != folded || l.corrections > corrections || l.worstMove > step || l.tail > 0.1 {
+				t.Errorf("%s, lag %v", c.name, lag)
+			}
+		}
+	}
 }

@@ -105,6 +105,10 @@ func (p *Player) bdsAttributes() bdsphys.Attributes {
 	g := p.mv.gear
 	at.DepthStrider, at.SwiftSneak, at.SoulSpeed, at.LeatherBoots = g.strider, g.swiftSneak, g.soulSpeed, g.leather
 	at.Weaving = level(effectWeaving) > 0
+	if p.win != nil { // only one that is known of: any jump key in the air opens it
+		_, known := p.win.auth[slotKey{protocol.ContainerArmor, 1}]
+		at.Elytra = known && !p.noElytra()
+	}
 	return at
 }
 
@@ -197,7 +201,6 @@ func bdsInput(pk *packet.PlayerAuthInput, flags protocol.InputFlags) bdsphys.Inp
 		StartSneak: has(packet.InputFlagSneaking), StopSneak: !has(packet.InputFlagSneaking),
 		StartSwim: has(packet.InputFlagStartSwimming), StopSwim: has(packet.InputFlagStopSwimming),
 		StartFly: has(packet.InputFlagStartFlying), StopFly: has(packet.InputFlagStopFlying),
-		StartGlide: has(packet.InputFlagStartGliding), StopGlide: has(packet.InputFlagStopGliding),
 		Ascend: has(packet.InputFlagWantUp), Descend: has(packet.InputFlagWantDown),
 		AscendSlow: has(packet.InputFlagWantUpSlow), DescendSlow: has(packet.InputFlagWantDownSlow),
 		AscendBlock: has(packet.InputFlagAscendBlock), DescendBlock: has(packet.InputFlagDescendBlock),

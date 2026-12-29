@@ -136,9 +136,22 @@ where the code is, and how to test it.
   takes it back when the input comes. Measured on 29 such rows without any model: 24 are on the client's
   path exactly in the next row, 2 within 0.0005; kept, they would be 0.046 off. In water the recordings
   do not decide it. No packet tells of such a tick, so the bridge does nothing about it.
-- Not measured, from reading alone: lava, Depth Strider, Dolphin's Grace, Soul Speed, Swift Sneak, gliding,
+- Not measured, from reading alone: lava, Depth Strider, Dolphin's Grace, Soul Speed, Swift Sneak,
   players pushing each other, pistons, boats and shulkers, weaving, Riptide, wind charges,
   respawn, sliding off slime, horses' jumps, water out of waterlogged blocks. Shelves are not modelled.
+- **Elytra** (measured in the game):
+  - BDS opens it by itself, from a fresh press of the jump key in the air. `StartGliding` alone does nothing: it is
+    only compared with what the server did. Without the key's flags in that input the player just falls. Creative
+    mode does it without `JumpDown`, so that one is not needed.
+  - It folds it by itself too: on the ground, in water, without a working elytra, in flight and (read) by another
+    press of the key after 10 ticks except in creative mode. Java does not know that last one, so the key is not
+    told while the client glides.
+  - The glide's new speed moves the player in the same tick, as on Java. A server that takes over the client's
+    small sideways differences looks as if it came a tick late: do not measure with a client that is off.
+  - A rocket pushes from the first input after its use, for as long as `MovementEffect` says. The bridge starts the
+    push with the use; the Java client gets it with its rocket, a round trip later, and is moved on by that
+    much once (1.5 blocks without ping, 3.7 with 100 ms).
+  - When a command takes the elytra off, the server folds an input before the bridge hears of it: one correction.
 - `PHYS_LANES`, `PHYS_LOGS` and `PHYS_ONLY` run recordings through the package (`TestPhysicsReplay`,
   `TestPhysicsPairing`). `TestLoop*` run the bridge against a server made of the same package: they test
   the bridge's reckoning, not the physics.

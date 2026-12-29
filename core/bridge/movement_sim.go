@@ -212,11 +212,16 @@ func (p *Player) serverTick(in bdsphys.Input) mgl64.Vec3 {
 	} else if s.follow {
 		fly, glide, sprint, sneak := p.self.flying, m.gliding, m.sprinting, in.Sneak
 		s.srv = bdsphys.State{Pos: vec3f(m.pos), Vel: vec3f(mgl64.Vec3(s.cli.Vel)), OnGround: m.onGround, Width: 0.6, Height: 1.8,
-			Flying: fly, Gliding: glide, Sprinting: sprint, Sneaking: sneak, NoAccept: s.srv.NoAccept, Credit: s.srv.Credit}
+			Flying: fly, Gliding: glide, Sprinting: sprint, Sneaking: sneak, NoAccept: s.srv.NoAccept, Credit: s.srv.Credit,
+			WasJump: in.Jump, GlideTicks: s.srv.GlideTicks + 1, BoostTicks: max(s.srv.BoostTicks-1, 0)}
 	} else {
 		// A flight asked for is flown from the input that says so.
 		s.srv.Flying = p.self.flying != (m.flyChange != 0 || in.StartFly || in.StopFly)
-		s.srv.BoostTicks = p.rocketTicks()
+		if m.boostSaid == 0 || m.tick > m.boostSaid+boostMemory {
+			if n := p.rocketTicks(); n > 0 || m.tick > m.boostGuess {
+				s.srv.BoostTicks = n // a server that does not tell of it
+			}
+		}
 		at := p.bdsAttributes()
 		s.srv = bdsphys.Step(s.srv, &in, &at, p.moves())
 	}
@@ -225,7 +230,7 @@ func (p *Player) serverTick(in bdsphys.Input) mgl64.Vec3 {
 	s.last = in
 	l := &s.last
 	l.StartSprint, l.StopSprint, l.StartFly, l.StopFly, l.StartSwim, l.StopSwim = false, false, false, false, false, false
-	l.StartGlide, l.StopGlide, l.Motion, l.Teleport, l.Riptide = false, false, nil, nil, 0
+	l.Motion, l.Teleport, l.Riptide = nil, nil, 0
 	return said
 }
 
@@ -303,6 +308,23 @@ func (p *Player) serverSprints(on bool, t uint64) {
 		p.rerun(t)
 	}
 }
+
+// serverBoosts: a rocket pushes the server's player for that many ticks from input t on.
+func (p *Player) serverBoosts(ticks int, t uint64) {
+	m := &p.mv
+	m.boostSaid = max(m.tick, 1)
+	if e := &m.history[t%historyLen]; t != 0 && e.tick == t && t < m.tick {
+		e.srv.BoostTicks = max(e.srv.BoostTicks, ticks)
+		p.rerun(t)
+		return
+	}
+	m.sim.srv.BoostTicks = max(m.sim.srv.BoostTicks, ticks)
+}
+
+const (
+	boostMemory = 100 // ticks, longer than any rocket pushes
+	boostGuess  = 10  // the shortest pushes 20: long enough for the server's word to arrive
+)
 
 // both is the two players in some coming tick.
 type both struct {

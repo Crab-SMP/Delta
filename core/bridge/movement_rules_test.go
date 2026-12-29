@@ -158,3 +158,43 @@ func TestSneakInJumpTick(t *testing.T) {
 		t.Error("the tick after it does not")
 	}
 }
+
+// BDS opens an elytra from a fresh press of the jump key in the air and from nothing else, so the input that opens
+// it has all the flags of the key. Another press in survival mode would fold it there, which Java does not know.
+func TestGlideFlags(t *testing.T) {
+	for _, mode := range []int32{GameSurvival, GameCreative} {
+		p, take := movePlayer(t)
+		p.self.mode = mode
+		p.win = newWindows(p)
+		p.rem.gd.Items = append(p.rem.gd.Items, protocol.ItemEntry{Name: "minecraft:elytra", RuntimeID: 21})
+		p.win.auth[slotKey{protocol.ContainerArmor, 1}] = protocol.ItemInstance{StackNetworkID: 1,
+			Stack: protocol.ItemStack{ItemType: protocol.ItemType{NetworkID: 21}, Count: 1}}
+		y := 100.0
+		in := func(keys byte) protocol.InputFlags {
+			y -= 0.1
+			tick(t, p, keys, mgl64.Vec3{0.5, y, 0.5}, 0, 0, false)
+			return take()[0].InputData
+		}
+		in(0)
+		p.mv.glideStart = true
+		f := in(keyJump)
+		for name, flag := range map[string]int{"Jumping": packet.InputFlagJumping, "WantUp": packet.InputFlagWantUp,
+			"JumpCurrentRaw": packet.InputFlagJumpCurrentRaw, "JumpPressedRaw": packet.InputFlagJumpPressedRaw, "StartGliding": packet.InputFlagStartGliding} {
+			if !f.Load(flag) {
+				t.Errorf("mode %d: opened without %s", mode, name)
+			}
+		}
+		if f.Load(packet.InputFlagJumpDown) != (mode == GameSurvival) {
+			t.Errorf("mode %d: JumpDown %v", mode, f.Load(packet.InputFlagJumpDown))
+		}
+		for i, keys := range []byte{keyJump, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, keyJump, keyJump, 0} {
+			f := in(keys)
+			if f.Load(packet.InputFlagJumping) || f.Load(packet.InputFlagJumpDown) || f.Load(packet.InputFlagJumpPressedRaw) || f.Load(packet.InputFlagStopGliding) {
+				t.Errorf("mode %d, %d ticks later: the server hears of the jump key", mode, i+1)
+			}
+		}
+		if !p.mv.gliding {
+			t.Errorf("mode %d: does not glide on", mode)
+		}
+	}
+}
