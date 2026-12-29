@@ -71,12 +71,15 @@ type movement struct {
 	shiftKey bool
 	// srvSprint: the server's last movement attribute has the sprint modifier (self.go).
 	srvSprint bool
+	// srvSprintAt is the input that attribute is of, sprintFrom the one the client began to sprint in.
+	srvSprintAt, sprintFrom uint64
 
 	// climb and lastDY: movement_climb.go.
 	climb   climbState
-	water   waterState // movement_water.go
-	slowBlk slowState  // movement_blocks.go
-	cut     cutLoss    // movement_sprint.go
+	water   waterState   // movement_water.go
+	slowBlk slowState    // movement_blocks.go
+	col     collideState // movement_collide.go
+	cut     cutLoss      // movement_sprint.go
 	// lift, stand, edge: how far the position told to BDS is from the client's (movement_offset.go).
 	lift, stand, edge mgl64.Vec3
 	liftNew           bool // lift is of this tick
@@ -87,6 +90,8 @@ type movement struct {
 	lastSaid          mgl64.Vec3 // the position in the last input
 	// tpReply: the next Pos+Rot is the client's answer to a relative teleport.
 	tpReply bool
+	// tpTick is the input the server's teleport came after (runOn).
+	tpTick uint64
 
 	lastInput   time.Time
 	corrections int
@@ -203,7 +208,8 @@ func init() {
 		x, y, z := r.Float64(), r.Float64(), r.Float64()
 		yaw, pitch := r.Float32(), r.Float32()
 		flags := r.Byte()
-		if p.mv.tpReply {
+		reply := p.mv.tpReply
+		if reply {
 			// The client answers a teleport with "not on the ground, no collision" whatever is
 			// the case, and says nothing more while it stands still: after a small shift what
 			// it said before still holds.
@@ -217,6 +223,9 @@ func init() {
 		}
 		if r.Err == nil {
 			p.clientMove(&mgl64.Vec3{x, y, z}, &[2]float32{yaw, pitch}, flags)
+			if reply {
+				p.mv.airPlace()
+			}
 		}
 		return r.Err
 	})
@@ -319,6 +328,7 @@ func init() {
 			return
 		}
 		p.self.yaw, p.self.pitch = pk.Yaw, pk.Pitch
+		p.mv.tpTick = pk.Tick
 		p.teleportTo(pos, pk.Yaw, pk.Pitch)
 	})
 	OnBedrock(packet.IDCorrectPlayerMovePrediction, (*Player).correction)
@@ -385,6 +395,8 @@ func mfloor(v float64) float64 { return math.Floor(v) }
 func (p *Player) teleportTo(pos mgl64.Vec3, yaw, pitch float32) {
 	m := &p.mv
 	m.teleported, m.waking = true, false
+	t := m.tpTick
+	m.tpTick = 0
 	if p.world != nil && !p.shown(pos) {
 		m.held = &heldTeleport{pos: pos, yaw: yaw, pitch: pitch, since: time.Now()}
 		m.barrierTick, m.barrierPos = m.tick, pos
@@ -395,7 +407,9 @@ func (p *Player) teleportTo(pos mgl64.Vec3, yaw, pitch float32) {
 		return
 	}
 	m.held = nil
-	p.placeAt(pos, mgl64.Vec3{}, yaw, pitch)
+	a := p.runOn(pos, t)
+	p.placeAt(a.pos, a.vel, yaw, pitch)
+	m.ahead.ground = a.ground
 }
 
 // heldTimeout is how long a teleport waits for its chunks at most.
@@ -411,7 +425,7 @@ func (p *Player) releaseTeleport() {
 	if debugMove {
 		p.log.Info("MV held teleport released", "pos", h.pos, "waited", time.Since(h.since).Round(time.Millisecond))
 	}
-	p.placeAt(h.pos, mgl64.Vec3{}, h.yaw, h.pitch)
+	p.placeAt(h.pos, p.runOn(h.pos, 0).vel, h.yaw, h.pitch)
 }
 
 // placeAt puts the client at an absolute position (velocity reset); its positions until it
@@ -495,6 +509,7 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 	}
 	if off.Len() > bigCorrection || !ok {
 		p.placeAt(srv, vec64(pk.Delta), m.yaw, m.pitch)
+		m.ahead.ground = pk.OnGround
 		return
 	}
 	for i := range off {
@@ -504,6 +519,7 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 		}
 	}
 	m.climb, m.water, m.slowBlk, m.cut = climbState{}, waterState{}, slowState{}, cutLoss{}
+	m.col = collideState{}
 	// The client itself stands lift and edge away from what BDS was told: it goes to the server's
 	// place (next to an edge the difference alone would push it off).
 	extra := m.lift.Add(m.edge)
@@ -607,10 +623,13 @@ func (p *Player) sendInput() {
 	p.standOffset()
 	p.assistClimb()
 	p.assistWater()
-	p.assistSlowBlocks()
+	if !p.assistCollide() {
+		p.assistSlowBlocks()
+	}
 	p.assistCutSprint()
 	p.settleLift()
 	pos := m.at()
+	m.col.extra = pos.Sub(m.pos)
 	if p.self.sleeping {
 		pos = m.sleepAt.Sub(mgl64.Vec3{0, eyeHeight, 0})
 		m.lastPos = pos
@@ -631,6 +650,9 @@ func (p *Player) sendInput() {
 	m.lastPos = pos
 	m.tick++
 	vel := p.speedAfter(delta)
+	if m.col.on {
+		vel = m.col.vel
+	}
 
 	var mv mgl32.Vec2
 	if m.keys&keyForward != 0 {
@@ -768,6 +790,7 @@ func (p *Player) sendInput() {
 	}
 	if sprinting && !m.wasSprinting {
 		flags.Set(packet.InputFlagStartSprinting)
+		m.sprintFrom = m.tick
 	} else if !sprinting && m.wasSprinting {
 		// A sprint the Java client ends against a block in the tick it jumps: BDS sometimes
 		// boosts that jump and sometimes not (no rule found in the traces, server sprint state
@@ -780,7 +803,8 @@ func (p *Player) sendInput() {
 		// still moves, so it sprints on for ~20 ticks while the Java client has stopped. A move
 		// input cut to 0.70 for this one input ends it there; in the air that input changes the
 		// speed by under 0.01 blocks.
-		cutSprint = m.srvSprint
+		// The server's word on a sprint that just began may still be on its way.
+		cutSprint = m.srvSprint || m.sprintFrom > m.srvSprintAt
 	}
 	m.wasSprinting = sprinting
 	if m.onGround {
@@ -920,9 +944,10 @@ const sprintJumpWait = 20
 // modifier, and its jump the boost) and sometimes only some ticks later (the first attributes say
 // not sprinting): then its jump has no boost and the client would be ~0.75 blocks ahead, corrected
 // a few ticks later. In that case the boost is taken back from the client at once instead.
-func (p *Player) sprintJumpVerdict(sprinting bool) {
+// tick is the input the attribute is of: the end of the sprint before (a wall) is no answer to the jump.
+func (p *Player) sprintJumpVerdict(sprinting bool, tick uint64) {
 	m := &p.mv
-	if m.sjTick == 0 || m.tick < m.sjTick {
+	if m.sjTick == 0 || m.tick < m.sjTick || tick != 0 && tick < m.sjTick {
 		return
 	}
 	n := m.sjTick

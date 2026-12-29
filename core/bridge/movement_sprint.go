@@ -49,14 +49,14 @@ func alongMove(v, delta mgl64.Vec3) mgl64.Vec3 {
 	return v
 }
 
-// assistCutSprint moves the client by what BDS did not move after a cut input.
+// assistCutSprint moves the client by what BDS did not move after a cut input. assistCollide does it itself while it runs.
 func (p *Player) assistCutSprint() {
 	m := &p.mv
 	c := &m.cut
 	if c.vel == (mgl64.Vec3{}) && c.behind == (mgl64.Vec3{}) {
 		return
 	}
-	if p.self.flying || m.gliding || m.held != nil || m.teleported || p.self.sleeping || p.self.dead {
+	if m.col.on || p.self.flying || m.gliding || m.held != nil || m.teleported || p.self.sleeping || p.self.dead {
 		*c = cutLoss{}
 		return
 	}
