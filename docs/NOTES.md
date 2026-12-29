@@ -151,6 +151,9 @@ where the code is, and how to test it.
     through blocks: checking the way kept clients at a pillar's corner from ever getting past it.
   - The client's answer to a teleport is not a tick of it. An input made right after it shows the client
     one step behind; places are compared one input later (`fresh`).
+  - What the client has no room for is dropped at some point, and the place told to BDS goes back by it.
+    That is not motion of the client: as its speed it made the next correction push the client away
+    again (`settleLift`; at a pillar 0.49 blocks a tick for 0.08).
 - A correction's speed goes to the client as a difference to its speed at that tick. As an absolute
   speed it came some ticks late (ping) and took away a jump made since, and each such correction
   caused the next one. Differences under 0.0001 are left out: they are float32 rounding, and a client
