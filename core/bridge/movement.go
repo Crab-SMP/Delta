@@ -86,6 +86,8 @@ type movement struct {
 	lastSaid          mgl64.Vec3 // the position in the last input
 	// tpReply: the next Pos+Rot is the client's answer to a relative teleport.
 	tpReply bool
+	// tpTick is the input the server's teleport came after (runOn).
+	tpTick uint64
 
 	lastInput   time.Time
 	corrections int
@@ -202,7 +204,8 @@ func init() {
 		x, y, z := r.Float64(), r.Float64(), r.Float64()
 		yaw, pitch := r.Float32(), r.Float32()
 		flags := r.Byte()
-		if p.mv.tpReply {
+		reply := p.mv.tpReply
+		if reply {
 			// The client answers a teleport with "not on the ground, no collision" whatever is
 			// the case, and says nothing more while it stands still: after a small shift what
 			// it said before still holds.
@@ -216,6 +219,9 @@ func init() {
 		}
 		if r.Err == nil {
 			p.clientMove(&mgl64.Vec3{x, y, z}, &[2]float32{yaw, pitch}, flags)
+			if reply {
+				p.mv.airPlace()
+			}
 		}
 		return r.Err
 	})
@@ -318,6 +324,7 @@ func init() {
 			return
 		}
 		p.self.yaw, p.self.pitch = pk.Yaw, pk.Pitch
+		p.mv.tpTick = pk.Tick
 		p.teleportTo(pos, pk.Yaw, pk.Pitch)
 	})
 	OnBedrock(packet.IDCorrectPlayerMovePrediction, (*Player).correction)
@@ -384,6 +391,8 @@ func mfloor(v float64) float64 { return math.Floor(v) }
 func (p *Player) teleportTo(pos mgl64.Vec3, yaw, pitch float32) {
 	m := &p.mv
 	m.teleported, m.waking = true, false
+	t := m.tpTick
+	m.tpTick = 0
 	if p.world != nil && !p.shown(pos) {
 		m.held = &heldTeleport{pos: pos, yaw: yaw, pitch: pitch, since: time.Now()}
 		m.barrierTick, m.barrierPos = m.tick, pos
@@ -394,7 +403,9 @@ func (p *Player) teleportTo(pos mgl64.Vec3, yaw, pitch float32) {
 		return
 	}
 	m.held = nil
-	p.placeAt(pos, mgl64.Vec3{}, yaw, pitch)
+	a := p.runOn(pos, t)
+	p.placeAt(a.pos, a.vel, yaw, pitch)
+	m.ahead.ground = a.ground
 }
 
 // heldTimeout is how long a teleport waits for its chunks at most.
@@ -410,7 +421,7 @@ func (p *Player) releaseTeleport() {
 	if debugMove {
 		p.log.Info("MV held teleport released", "pos", h.pos, "waited", time.Since(h.since).Round(time.Millisecond))
 	}
-	p.placeAt(h.pos, mgl64.Vec3{}, h.yaw, h.pitch)
+	p.placeAt(h.pos, p.runOn(h.pos, 0).vel, h.yaw, h.pitch)
 }
 
 // placeAt puts the client at an absolute position (velocity reset); its positions until it
@@ -494,6 +505,7 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 	}
 	if off.Len() > bigCorrection || !ok {
 		p.placeAt(srv, vec64(pk.Delta), m.yaw, m.pitch)
+		m.ahead.ground = pk.OnGround
 		return
 	}
 	for i := range off {
