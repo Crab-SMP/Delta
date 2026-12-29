@@ -401,6 +401,9 @@ func (b *builder) drawScreens() {
 		// nobody could tell are asked for by forms (Input.PicWants) and made the next time.
 		pickable := dynamicTexture(key) && t.game
 		buttonPic := len(seen[seenPic]) > 0 && pickable || len(dynamic) > 0 && pickable
+		// Made at the shape's sizes (below) unless a screen or a control names its sizes; what
+		// forms wanted adds to them.
+		shaped := !used && !t.isNine && !t.game && len(dynamic) > 0 && staticDirs[textureDir2(key)]
 		wanted := map[[2]int]bool{}
 		for sz := range picWants[key] {
 			wanted[sz] = true
@@ -426,7 +429,6 @@ func (b *builder) drawScreens() {
 			}
 			used = true
 		}
-		shaped := !used && !t.isNine && !t.game && len(dynamic) > 0 && staticDirs[textureDir2(key)]
 		if !used && !t.isNine && !buttonPic && !shaped {
 			return nil
 		}

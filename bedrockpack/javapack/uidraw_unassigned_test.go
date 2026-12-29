@@ -76,3 +76,38 @@ func TestBoundPicturesFirstOpen(t *testing.T) {
 		t.Errorf("pictures missing on the first open: %v", c.Missing)
 	}
 }
+
+// A picture a button is given is made at the button's size; a size a form wanted on top (a
+// smaller screen) does not take that one away.
+func TestWantedSizeKeepsTheShapeSizes(t *testing.T) {
+	pic := image.NewNRGBA(image.Rect(0, 0, 16, 16))
+	for i := range pic.Pix {
+		pic.Pix[i] = byte(i)
+	}
+	var buf bytes.Buffer
+	png.Encode(&buf, pic)
+	ui := `{"namespace":"server_form","custom_form":{"type":"panel","size":[200,100],"controls":[
+	 {"mark":{"type":"image","texture":"pk/ic/mark","size":[9,9]}},
+	 {"icon":{"type":"image","texture":"#texture","size":[16,16],"bindings":[{"binding_name":"#form_button_texture","binding_name_override":"#texture"}]}}]}}`
+	files := map[string][]byte{"ui/server_form.json": []byte(ui), "pk/ic/mark.png": buf.Bytes(), "pk/ic/named.png": buf.Bytes()}
+	sizes := func(wants []string) map[[2]int]bool {
+		res, err := Convert(&Input{Packs: []*Source{{files: files}}, DrawScreens: true, FormIcons: true, PicWants: wants})
+		if err != nil || res.Draw == nil {
+			t.Fatal("no drawn screens", err)
+		}
+		out := map[[2]int]bool{}
+		if pi := res.Draw.plain["pk/ic/named"]; pi != nil {
+			for k := range pi.sizes {
+				out[k] = true
+			}
+		}
+		return out
+	}
+	first := sizes(nil)
+	if !first[[2]int{16, 16}] {
+		t.Fatalf("first conversion: sizes %v", first)
+	}
+	if second := sizes([]string{"pk/ic/named|12|12|0"}); !second[[2]int{16, 16}] || !second[[2]int{12, 12}] {
+		t.Errorf("with a wanted size: %v", second)
+	}
+}
