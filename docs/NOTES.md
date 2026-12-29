@@ -157,6 +157,14 @@ where the code is, and how to test it.
   - What the client has no room for is dropped at some point, and the place told to BDS goes back by it.
     That is not motion of the client: as its speed it made the next correction push the client away
     again (`settleLift`; at a pillar 0.49 blocks a tick for 0.08).
+  - After four tries on the server's arc the rest is left to BDS, but only under 0.7 blocks: above that
+    it corrects at once, and the tries begin anew.
+  - A correction that causes the next one shows as corrections about 6 ticks apart (BDS waits 5) with
+    growing distances and a client thrown up. A test build that tells BDS of a jump the client did not
+    make shows it at once: 22 such jumps gave 79 corrections, now 22 of 0.78 blocks. That one is left:
+    the client cannot know of the jump before.
+  - Left: about 0.16 blocks after some teleports of a running player with ping. It fits BDS keeping one
+    tick of its speed through the teleport (not proven).
 - A correction's speed goes to the client as a difference to its speed at that tick. As an absolute
   speed it came some ticks late (ping) and took away a jump made since, and each such correction
   caused the next one. Differences under 0.0001 are left out: they are float32 rounding, and a client
