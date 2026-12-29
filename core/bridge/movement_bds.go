@@ -158,6 +158,7 @@ func (p *Player) javaAttributes() javaphys.Attributes {
 	if p.self.flySpeed > 0 {
 		at.FlySpeed = float64(p.self.flySpeed)
 	}
+	at.HopKey = p.ver().Protocol >= 778
 	g := p.mv.gear
 	at.SneakSpeed, at.WaterEfficiency, at.SoulSpeed, at.Boots = g.sneakSpeed(), g.waterEfficiency(), g.soulSpeed > 0, g.leather
 	at.JumpBoost, at.Levitation, at.SlowFalling = p.effectLevel(effectJumpBoost), p.effectLevel(effectLevitation), p.effectLevel(effectSlowFalling)

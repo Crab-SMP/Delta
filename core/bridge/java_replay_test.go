@@ -56,6 +56,9 @@ func TestJavaReplay(t *testing.T) {
 		at := javaphys.Default()
 		at.Creative = !strings.HasPrefix(name, "flsv")
 		s := javaphys.State{Pos: javaphys.Vec3(in[0].pos), Vel: javaphys.Vec3{0, -0.0784, 0}, OnGround: true}
+		if show {
+			fmt.Println("==", name)
+		}
 		jump := false
 		for i := 1; i < len(in); i++ {
 			r := &in[i]

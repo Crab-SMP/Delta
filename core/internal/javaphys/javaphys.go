@@ -42,6 +42,7 @@ type Attributes struct {
 	SneakSpeed, WaterEfficiency              float64
 	JumpBoost, Levitation, SlowFalling       int
 	Creative, DolphinBoost, SoulSpeed, Boots bool
+	HopKey                                   bool // 26.4: only a player that jumps or swims hops out of a liquid
 }
 
 // Default are those of a plain player.
@@ -61,6 +62,9 @@ type State struct {
 	Stuck            Vec3    // the slowing of a web and the like for the next move; zero for none
 	BoostTicks       int     // a firework's
 	Support          *[3]int // the block stood on
+	Pose             Pose    // how tall it is: the move of a tick is made with the box of the tick before
+	InSnow           bool    // was in powder snow
+	Fall             float64 // blocks fallen
 }
 
 const (
@@ -70,15 +74,20 @@ const (
 	inputF = 0.98
 )
 
-func (s *State) height() float64 {
-	switch {
-	case s.Swimming || s.Gliding:
-		return 0.6
-	case s.Crouch:
-		return 1.5
-	}
-	return 1.8
-}
+// Pose is how tall the player is.
+type Pose uint8
+
+const (
+	Standing Pose = iota
+	Crouching
+	Lying
+)
+
+func (p Pose) height() float64 { return [...]float64{1.8, 1.5, 0.6}[p] }
+
+func (p Pose) eyes() float64 { return [...]float64{1.62, 1.27, 0.4}[p] }
+
+func (s *State) height() float64 { return s.Pose.height() }
 
 func (s *State) box() Box {
 	p := s.Pos
@@ -118,13 +127,19 @@ func (t *tick) block(x, y, z float64) Block {
 func (t *tick) run() {
 	s, in := t.s, t.in
 	water, flow := t.liquid(bdsphys.LiquidWater, s.Pos)
-	lava, _ := t.liquid(bdsphys.LiquidLava, s.Pos)
+	lava, burn := t.liquid(bdsphys.LiquidLava, s.Pos)
 	if water > 0 && !s.Flying {
 		s.Vel = s.Vel.add(flow)
 	}
-	s.Swimming = water > 0 && in.Sprint && !s.Flying && (s.Swimming || t.eyesInWater())
-	// The client crouches by the shift key of the tick before.
-	s.Crouch, s.LastShift = s.LastShift && !s.Flying && !s.Swimming, in.Shift
+	if lava > 0 && !s.Flying {
+		s.Vel = s.Vel.add(burn)
+	}
+	s.Swimming = water > 0 && in.Sprint && !s.Flying && (s.Swimming || t.eyesInWater() && t.block(s.Pos[0], s.Pos[1], s.Pos[2]).Liquid == bdsphys.LiquidWater)
+	if water > 0 || lava > 0 {
+		s.Fall = 0
+	}
+	// The client crouches by the shift key of the tick before, and where it cannot stand.
+	s.Crouch, s.LastShift = !s.Flying && !s.Swimming && t.fits(Crouching) && (s.LastShift || !t.fits(Standing)), in.Shift
 	// Speeds too small to see are dropped.
 	if s.Vel[0]*s.Vel[0]+s.Vel[2]*s.Vel[2] < 9e-6 {
 		s.Vel[0], s.Vel[2] = 0, 0
@@ -163,7 +178,7 @@ func (t *tick) run() {
 	if in.Using {
 		f, l = f*0.2, l*0.2
 	}
-	if s.Crouch {
+	if s.Crouch || s.Pose == Lying && water <= 0 && !s.Gliding { // or crawls
 		f, l = f*t.at.SneakSpeed, l*t.at.SneakSpeed
 	}
 	if f != 0 && l != 0 { // a diagonal is stretched to the edge of the square again, up to 1
@@ -181,12 +196,42 @@ func (t *tick) run() {
 		t.travelWater(f, l)
 	case lava > 0:
 		t.travelLava(f, l, lava)
-	case s.Gliding:
+	case s.Gliding && !t.onLadder():
 		t.glide()
 	default:
+		s.Gliding = false
 		t.travelAir(f, l)
 	}
 	t.inside()
+	if s.OnGround || s.Flying {
+		s.Fall = 0
+	}
+	t.pose()
+}
+
+func (t *tick) fits(p Pose) bool {
+	o := *t.s
+	o.Pose = p
+	return len(t.boxes(o.box().grow(-eps))) == 0
+}
+
+// pose sets how tall the player is from now on: what it wants if it fits, else what does.
+func (t *tick) pose() {
+	s := t.s
+	want := Standing
+	switch {
+	case s.Swimming || s.Gliding:
+		want = Lying
+	case t.in.Shift && !s.Flying:
+		want = Crouching
+	}
+	if want == Lying || t.fits(want) {
+		s.Pose = want
+	} else if t.fits(Crouching) {
+		s.Pose = Crouching
+	} else if t.fits(Lying) {
+		s.Pose = Lying
+	}
 }
 
 func (v Vec3) add(o Vec3) Vec3 { return Vec3{v[0] + o[0], v[1] + o[1], v[2] + o[2]} }
@@ -199,8 +244,9 @@ func (t *tick) jump() {
 	}
 	s.Vel[1] = math.Max(0.42*k+0.1*float64(t.at.JumpBoost), s.Vel[1])
 	if t.in.Sprint {
-		s.Vel[0] -= math.Sin(float64(t.in.Yaw)*toRad) * 0.2
-		s.Vel[2] += math.Cos(float64(t.in.Yaw)*toRad) * 0.2
+		sin, cos := sincos(t.in.Yaw)
+		s.Vel[0] -= sin * 0.2
+		s.Vel[2] += cos * 0.2
 	}
 }
 
@@ -215,8 +261,9 @@ func (t *tick) below(d float64) Block {
 	return t.block(p[0], p[1]-d, p[2])
 }
 
-// support finds the block the player stands on: of those touched the one whose middle is nearest.
-func (t *tick) support() {
+// support finds the block the player stands on: of those touched the one whose middle is nearest. When none is
+// it looks again where the player came from.
+func (t *tick) support(moved Vec3) {
 	s := t.s
 	s.Support = nil
 	if !s.OnGround {
@@ -224,6 +271,13 @@ func (t *tick) support() {
 	}
 	b := s.box()
 	b[4], b[1] = b[1], b[1]-1e-6
+	if s.Support = t.standsOn(b); s.Support == nil {
+		s.Support = t.standsOn(b.move(Vec3{-moved[0], 0, -moved[2]}))
+	}
+}
+
+func (t *tick) standsOn(b Box) (on *[3]int) {
+	p := t.s.Pos
 	best := math.Inf(1)
 	low := b
 	low[1] -= 0.5
@@ -231,18 +285,25 @@ func (t *tick) support() {
 		at := Vec3{float64(x), float64(y), float64(z)}
 		for _, o := range t.shape(bl, y) {
 			if o = o.move(at); o[0] < b[3] && o[3] > b[0] && o[1] < b[4] && o[4] > b[1] && o[2] < b[5] && o[5] > b[2] {
-				dx, dy, dz := at[0]+0.5-s.Pos[0], at[1]+0.5-s.Pos[1], at[2]+0.5-s.Pos[2]
+				dx, dy, dz := at[0]+0.5-p[0], at[1]+0.5-p[1], at[2]+0.5-p[2]
 				if d := dx*dx + dy*dy + dz*dz; d < best {
-					best, s.Support = d, &[3]int{x, y, z}
+					best, on = d, &[3]int{x, y, z}
 				}
 				return
 			}
 		}
 	})
+	return on
+}
+
+// sincos is as coarse as the client's: a turn has 65536 steps.
+func sincos(deg float32) (sin, cos float64) {
+	const steps = 65536 / (2 * math.Pi)
+	return math.Sincos(math.Round(float64(deg)*toRad*steps) / steps)
 }
 
 func (t *tick) push(f, l, k float64) {
-	sin, cos := math.Sincos(float64(t.in.Yaw) * toRad)
+	sin, cos := sincos(t.in.Yaw)
 	t.s.Vel[0] += (l*cos - f*sin) * k
 	t.s.Vel[2] += (f*cos + l*sin) * k
 }
@@ -264,9 +325,9 @@ func (t *tick) travelAir(f, l float64) {
 			k *= 2
 		}
 	case s.OnGround:
-		k = t.at.Speed * 0.21600002 / (fr * fr * fr)
-		if t.in.Sprint {
-			k *= 1.3
+		k = t.speed()
+		if fr > 0.6 {
+			k *= 0.21600002 / (fr * fr * fr)
 		}
 	case t.in.Sprint:
 		k = 0.026
@@ -283,19 +344,27 @@ func (t *tick) travelAir(f, l float64) {
 	}
 	t.move()
 	at = t.block(s.Pos[0], s.Pos[1], s.Pos[2])
-	if (s.HorizontalHit || t.in.Jump) && !s.Flying && (climbs(at.Kind) || at.Kind == bdsphys.KindPowderSnow && t.at.Boots) {
+	if (s.HorizontalHit || t.in.Jump) && !s.Flying && (climbs(at.Kind) || s.InSnow && t.at.Boots) {
 		s.Vel[1] = 0.2
 	}
 	switch {
 	case t.at.Levitation > 0:
 		s.Vel[1] += (0.05*float64(t.at.Levitation) - s.Vel[1]) * 0.2
 	case t.at.SlowFalling > 0 && s.Vel[1] <= 0:
-		s.Vel[1] -= 0.01
+		s.Vel[1] -= math.Min(0.01, t.at.Gravity)
 	default:
 		s.Vel[1] -= t.at.Gravity
 	}
 	fr *= 0.91
 	s.Vel = Vec3{s.Vel[0] * fr, s.Vel[1] * 0.98, s.Vel[2] * fr}
+}
+
+// speed is the walking speed.
+func (t *tick) speed() float64 {
+	if t.in.Sprint {
+		return t.at.Speed * 1.3
+	}
+	return t.at.Speed
 }
 
 func climbs(k bdsphys.Kind) bool {
@@ -327,11 +396,7 @@ func (t *tick) travelWater(f, l float64) {
 		if !s.OnGround {
 			e *= 0.5
 		}
-		land := t.at.Speed
-		if t.in.Sprint {
-			land *= 1.3
-		}
-		h, speed = h+(0.546-h)*e, speed+(land-speed)*e
+		h, speed = h+(0.546-h)*e, speed+(t.speed()-speed)*e
 	}
 	if t.at.DolphinBoost {
 		h = 0.96
@@ -361,7 +426,7 @@ func (t *tick) sink(falling bool) {
 // climbOut: at a wall with room above the liquid the player hops.
 func (t *tick) climbOut(y float64) {
 	s := t.s
-	if !s.HorizontalHit {
+	if !s.HorizontalHit || t.at.HopKey && !t.in.Jump && !s.Swimming {
 		return
 	}
 	b := s.box().move(Vec3{s.Vel[0], s.Vel[1] + 0.6 - s.Pos[1] + y, s.Vel[2]})
@@ -384,6 +449,13 @@ func (t *tick) travelLava(f, l, depth float64) {
 	}
 	s.Vel[1] -= t.at.Gravity / 4
 	t.climbOut(y)
+}
+
+// onLadder: vines do not stop a glide, ladders do.
+func (t *tick) onLadder() bool {
+	p := t.s.Pos
+	k := t.block(p[0], p[1], p[2]).Kind
+	return k == bdsphys.KindLadder || k == bdsphys.KindScaffolding
 }
 
 func (t *tick) glide() {

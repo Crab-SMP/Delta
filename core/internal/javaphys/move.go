@@ -48,6 +48,9 @@ func (t *tick) shape(b Block, y int) []Box {
 		}
 		return nil
 	case bdsphys.KindPowderSnow:
+		if t.s.Fall > 2.5 {
+			return []Box{{0, 0, 0, 1, 0.9, 1}}
+		}
 		if t.at.Boots && feet > float64(y)+1-1e-5 && !t.in.Shift {
 			return []Box{{0, 0, 0, 1, 1, 1}}
 		}
@@ -113,7 +116,7 @@ func (t *tick) move() {
 		s.Vel, s.Stuck = Vec3{}, Vec3{}
 	}
 	b := s.box()
-	if t.in.Shift && !s.Flying && v[1] <= 0 && (s.OnGround || len(t.boxes(b.move(Vec3{0, -t.at.StepHeight, 0}))) > 0) {
+	if t.in.Shift && !s.Flying && v[1] <= 0 && (s.OnGround || s.Fall < t.at.StepHeight && !t.free(b, 0, 0, t.at.StepHeight-s.Fall)) {
 		v = t.edge(b, v)
 	}
 	boxes := t.boxes(reach(b, v))
@@ -126,34 +129,37 @@ func (t *tick) move() {
 	hx, hy, hz := hit(0), hit(1), hit(2)
 	s.HorizontalHit = hx || hz
 	s.OnGround = hy && v[1] < 0
-	t.support()
+	t.support(got)
+	wanted := s.Vel
+	if got[1] < 0 {
+		s.Fall -= got[1]
+	}
 	if hx {
 		s.Vel[0] = 0
 	}
 	if hz {
 		s.Vel[2] = 0
 	}
-	under := t.under()
 	if hy {
-		on := t.below(0.2)
-		switch {
-		case s.Vel[1] < 0 && !t.in.Shift && on.Kind == bdsphys.KindSlime:
-			s.Vel[1] = -s.Vel[1]
-		case s.Vel[1] < 0 && !t.in.Shift && on.Kind == bdsphys.KindBed:
-			s.Vel[1] *= -0.66
-		default:
-			s.Vel[1] = 0
-		}
-		if on.Kind == bdsphys.KindSlime && math.Abs(s.Vel[1]) < 0.1 && !t.in.Shift && s.OnGround {
-			k := 0.4 + math.Abs(s.Vel[1])*0.2
-			s.Vel[0], s.Vel[2] = s.Vel[0]*k, s.Vel[2]*k
+		s.Vel[1] = 0
+		if s.OnGround && !t.in.Shift && -wanted[1] >= t.at.Gravity {
+			k := 0.0
+			switch t.below(0.2).Kind {
+			case bdsphys.KindSlime:
+				k = 1
+			case bdsphys.KindBed:
+				k = 0.75
+			}
+			// The part of the way that was left when it hit counts for the gravity and the drag of the tick.
+			part := got[1] / wanted[1]
+			s.Vel[1] = (part*t.at.Gravity - wanted[1]) * (1 - part*0.02) * k
 		}
 	}
 	// Soul sand and honey slow a player near them, in the air too.
 	in := t.block(s.Pos[0], s.Pos[1], s.Pos[2])
-	if !s.Flying && !s.Gliding && in.Liquid == bdsphys.LiquidNone && !t.at.SoulSpeed {
+	if !s.Flying && !s.Gliding && !t.at.SoulSpeed {
 		slows := func(k bdsphys.Kind) bool { return k == bdsphys.KindSoulSand || k == bdsphys.KindHoney }
-		if slows(in.Kind) || slows(under.Kind) {
+		if slows(in.Kind) || in.Liquid != bdsphys.LiquidWater && slows(t.under().Kind) {
 			s.Vel[0], s.Vel[2] = s.Vel[0]*0.4, s.Vel[2]*0.4
 		}
 	}
@@ -187,14 +193,17 @@ func (t *tick) step(b Box, v, got Vec3) Vec3 {
 	return got
 }
 
+// free: moved by x and z the player could fall by d.
+func (t *tick) free(b Box, x, z, d float64) bool {
+	o := b.move(Vec3{x, 0, z})
+	o[4] = o[1]
+	o[1] -= d + 1e-7
+	return len(t.boxes(o)) == 0
+}
+
 // edge keeps a sneaking player on its block.
 func (t *tick) edge(b Box, v Vec3) Vec3 {
-	free := func(x, z float64) bool {
-		o := b.move(Vec3{x, 0, z})
-		o[4] = o[1]
-		o[1] -= t.at.StepHeight + 1e-7
-		return len(t.boxes(o)) == 0
-	}
+	free := func(x, z float64) bool { return t.free(b, x, z, t.at.StepHeight) }
 	less := func(d float64) float64 {
 		if math.Abs(d) <= 0.05 {
 			return 0
@@ -230,7 +239,7 @@ func (t *tick) wet(b Box) (found bool) {
 
 func (t *tick) eyesInWater() bool {
 	p := t.s.Pos
-	y := p[1] + 1.62
+	y := p[1] + t.s.Pose.eyes()
 	b := t.block(p[0], y, p[2])
 	return b.Liquid == bdsphys.LiquidWater && y < math.Floor(y)+t.surface(int(math.Floor(p[0])), int(math.Floor(y)), int(math.Floor(p[2])), b)
 }
@@ -254,15 +263,19 @@ func (t *tick) liquid(kind bdsphys.Liquid, _ Vec3) (depth float64, push Vec3) {
 		}
 		push, n = push.add(f), n+1
 	})
-	if l := math.Sqrt(push[0]*push[0] + push[1]*push[1] + push[2]*push[2]); n > 0 && l > 0 {
-		for i := range push {
-			push[i] = push[i] / float64(n) * 0.014
-		}
-		if l = l / float64(n) * 0.014; math.Abs(t.s.Vel[0]) < 0.003 && math.Abs(t.s.Vel[2]) < 0.003 && l < 0.0045 {
-			for i := range push {
-				push[i] *= 0.0045 / l
-			}
-		}
+	l := math.Sqrt(push[0]*push[0] + push[1]*push[1] + push[2]*push[2])
+	if n == 0 || l*l < 1e-5 {
+		return depth, Vec3{}
+	}
+	k := 0.014
+	if kind == bdsphys.LiquidLava {
+		k = 0.007 / 3
+	}
+	if k /= float64(n); l*k < 0.0045 && math.Abs(t.s.Vel[0]) < 0.003 && math.Abs(t.s.Vel[2]) < 0.003 {
+		k = 0.0045 / l
+	}
+	for i := range push {
+		push[i] *= k
 	}
 	return depth, push
 }
@@ -315,19 +328,25 @@ func (t *tick) flow(x, y, z int, b Block) Vec3 {
 // inside: what the blocks touched do to the next tick.
 func (t *tick) inside() {
 	s := t.s
+	s.InSnow = false
+	if s.OnGround && !t.in.Shift && math.Abs(s.Vel[1]) < 0.1 && t.below(0.2).Kind == bdsphys.KindSlime {
+		k := 0.4 + math.Abs(s.Vel[1])*0.2
+		s.Vel[0], s.Vel[2] = s.Vel[0]*k, s.Vel[2]*k
+	}
 	b := s.box().grow(-1e-5)
 	t.each(b, func(x, y, z int, bl Block) {
 		switch bl.Kind {
 		case bdsphys.KindWeb:
-			if !s.Flying || !t.at.Creative {
+			if !s.Flying {
 				s.Stuck = Vec3{0.25, 0.05, 0.25}
 			}
 		case bdsphys.KindBerryBush:
-			if !s.Flying || !t.at.Creative {
+			if !s.Flying {
 				s.Stuck = Vec3{0.8, 0.75, 0.8}
 			}
 		case bdsphys.KindPowderSnow:
-			if s.Flying && t.at.Creative {
+			s.InSnow = true
+			if s.Flying {
 				return
 			}
 			if at := t.block(s.Pos[0], s.Pos[1], s.Pos[2]); at.Kind == bdsphys.KindPowderSnow {
@@ -335,12 +354,13 @@ func (t *tick) inside() {
 			}
 		case bdsphys.KindHoney:
 			dx, dz := math.Abs(float64(x)+0.5-s.Pos[0]), math.Abs(float64(z)+0.5-s.Pos[2])
-			if side := 0.4375 + half; !s.OnGround && s.Pos[1] <= float64(y)+0.9375-1e-7 && s.Vel[1] < -0.08 && (dx+1e-7 > side || dz+1e-7 > side) {
-				if s.Vel[1] < -0.13 {
-					k := -0.05 / s.Vel[1]
-					s.Vel[0], s.Vel[2] = s.Vel[0]*k, s.Vel[2]*k
+			// The rule is about the speed before gravity and drag.
+			was := s.Vel[1]/0.98 + 0.08
+			if side := 0.4375 + half; !s.OnGround && s.Pos[1] <= float64(y)+0.9375-1e-7 && was < -0.08 && (dx+1e-7 > side || dz+1e-7 > side) {
+				if was < -0.13 {
+					s.Vel[0], s.Vel[2] = s.Vel[0]*-0.05/was, s.Vel[2]*-0.05/was
 				}
-				s.Vel[1] = -0.05
+				s.Vel[1], s.Fall = (-0.05-0.08)*0.98, 0
 			}
 		case bdsphys.KindBubbleUp, bdsphys.KindBubbleDown:
 			if s.Flying {

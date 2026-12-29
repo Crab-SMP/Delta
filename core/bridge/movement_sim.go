@@ -104,6 +104,9 @@ func (p *Player) clientTick() mgl64.Vec3 {
 	m.sim.borne = m.onGround && !m.fresh && len(m.pending) == 0 && off[1] > 0.02
 	if off.Len() > 2e-3 {
 		// Something this run does not know moved it, or stopped it.
+		if debugMove {
+			p.log.Info("MV client", "tick", m.tick, "off", off, "said", said, "vel", next.Vel, "ground", next.OnGround, "pending", len(m.pending))
+		}
 		v := said.Sub(from)
 		drag := 0.91
 		if c.OnGround {
