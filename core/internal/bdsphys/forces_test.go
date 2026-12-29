@@ -124,3 +124,11 @@ func TestForcesFlyStop(t *testing.T) {
 	got := forcesRun(s, Default(), Input{Move: [2]float32{0.01, 0}}).Vel[2]
 	forcesNear(t, "a wish of 0.01", got, 0.4*0.91)
 }
+
+func TestForcesLongMove(t *testing.T) {
+	s := forcesStanding()
+	s.Vel, s.OnGround = Vec3{30, 0, 40}, false
+	got := forcesRun(s, Default(), Input{})
+	forcesNear(t, "x", got.Pos[0]-s.Pos[0], 9.6)
+	forcesNear(t, "z", got.Pos[2]-s.Pos[2], 12.8)
+}

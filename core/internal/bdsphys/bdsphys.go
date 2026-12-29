@@ -286,7 +286,13 @@ func Step(s State, in *Input, at *Attributes, w World) State {
 
 	t.start, t.wanted, t.move = s.Box(), s.Vel, s.Vel
 	t.slowMove() // blocks: webs and the like
-	t.gather()   // the boxes the move can meet, dynamicBoxes included
+	if l := t.move[0]*t.move[0] + t.move[1]*t.move[1] + t.move[2]*t.move[2]; l > 256 {
+		l = sqrt(l)
+		for a := range t.move {
+			t.move[a] = t.move[a] / l * 16
+		}
+	}
+	t.gather() // the boxes the move can meet, dynamicBoxes included
 	t.sneakEdge()
 	t.collide()
 	t.accept() // the client's own place, when it is close
