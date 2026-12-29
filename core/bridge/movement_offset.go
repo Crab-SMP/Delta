@@ -60,6 +60,7 @@ func (p *Player) takeLift() mgl64.Vec3 {
 	lift := m.lift
 	m.lift = mgl64.Vec3{}
 	var off mgl64.Vec3
+	room := p.clientRoom(lift)
 	move := m.pos.Sub(m.lastPos)
 	lag := max(1, min(m.tpLag, 10)) + 1
 	for i := range lift {
@@ -69,7 +70,7 @@ func (p *Player) takeLift() mgl64.Vec3 {
 		}
 		var probe mgl64.Vec3
 		probe[i] = d + math.Copysign(min(math.Abs(move[i])*lag, 1.5)+0.05, d)
-		if !p.blocked(probe) && (i != 1 || p.fallRoom(d) == d) {
+		if !p.blocked(probe) && room[i] == d {
 			off[i] = d
 			continue
 		}

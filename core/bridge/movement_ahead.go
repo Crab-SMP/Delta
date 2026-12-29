@@ -99,25 +99,25 @@ func (p *Player) pushClient(off, dv, extra mgl64.Vec3) {
 		v = mul(v, p.dragOf(m.onGround))
 	}
 	given, off = given.Add(extra), off.Add(extra)
-	given[1] = p.fallRoom(given[1])
+	given = p.clientRoom(given)
 	id := p.sendPositionVel(given, v, 0, 0, relX|relY|relZ|relYaw|relPitch|relDX|relDY|relDZ)
 	m.pending = append(m.pending, pendingTeleport{id: id, offset: off, given: given, pushed: true, drift: dv, tick: m.tick})
 	m.pos = m.pos.Add(off)
 	p.self.pos = m.pos
 }
 
-// fallRoom is how much of a step down the client has room for when it gets it: it lands meanwhile, and
-// a client a hair inside its floor sinks through it.
-func (p *Player) fallRoom(d float64) float64 {
+// clientRoom is how much of a step the client has room for when it gets it: it lands or reaches a wall
+// meanwhile, and a client a hair inside a block sinks or walks on through it.
+func (p *Player) clientRoom(d mgl64.Vec3) mgl64.Vec3 {
 	m := &p.mv
-	if d >= 0 || p.world == nil || p.self.flying {
+	if p.world == nil || p.self.flying {
 		return d
 	}
 	a := ahead{pos: m.pos, vel: m.history[m.tick%historyLen].vel, ground: m.onGround}
 	in := moveInput{accel: m.inputAccel(), yaw: m.yaw, sprint: m.sprinting}
 	for i := 0; i <= m.lagTicks()+3; i++ {
-		if p.boxesNear(a.pos, mgl64.Vec3{0, d, 0}) {
-			d = clip(m.col.near[1], a.pos, 1, d)
+		if p.boxesNear(a.pos, d) {
+			d = sweep(m.col.near[1], a.pos, d, [3]int{1, 0, 2})
 		}
 		p.stepAhead(&a, in)
 	}

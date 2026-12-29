@@ -130,8 +130,9 @@ where the code is, and how to test it.
     (it cannot jump in its second tick there). With no input under way the dropped one is the Java
     client's first tick there: it is given the speed that ends that tick where it began.
   - BDS's player is moved against the real block boxes (`collideBedrock`), so floors can be at any height.
-  - A step down, however small, reaches a falling client some ticks later: by then it may have landed,
-    and a client a hair inside its floor sinks through it. It gets only what its floor leaves (`fallRoom`).
+  - A step, however small, reaches the client some ticks later: by then it may have landed or be at a
+    wall, and a client a hair inside a block sinks or walks on through it. It gets only what there is
+    room for along its way (`clientRoom`); BDS is told the rest.
 - A correction's speed goes to the client as a difference to its speed at that tick. As an absolute
   speed it came some ticks late (ping) and took away a jump made since, and each such correction
   caused the next one. Differences under 0.0001 are left out: they are float32 rounding, and a client

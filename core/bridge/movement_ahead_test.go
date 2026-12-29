@@ -197,4 +197,17 @@ func TestSmallStepDownWhileLanding(t *testing.T) {
 	if off := m.pending[0].offset; off[1] != -0.002 {
 		t.Errorf("BDS is told %v", off)
 	}
+	// Beside a wall at x 10, walking into it: 0.05 away now, there when the step comes.
+	stone := p.rem.pal.ServerToIndex(uint32(rid(t, p, "minecraft:stone")))
+	for z := uint8(0); z < 16; z++ {
+		p.world.cols[ChunkPos{0, 0}].c.SetBlock(10, 64, z, 0, stone)
+		p.world.cols[ChunkPos{0, 0}].c.SetBlock(10, 65, z, 0, stone)
+	}
+	m.reset(mgl64.Vec3{9.65, 64, 8.5}, 0, 0)
+	m.tick, m.onGround, m.tpLag, m.pending = 5, true, 3, nil
+	m.history[5] = sentTick{tick: 5, pos: m.pos, vel: mgl64.Vec3{0.1, -0.0784, 0}, ground: true}
+	p.pushClient(mgl64.Vec3{0.003, 0, 0.004}, mgl64.Vec3{}, mgl64.Vec3{})
+	if d := m.pending[0].given; d[0] != 0 || d[2] != 0.004 {
+		t.Errorf("at the wall: given %v", d)
+	}
 }
