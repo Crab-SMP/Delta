@@ -64,7 +64,7 @@ type movement struct {
 	flyRequested        time.Time // when the client last asked to fly (RequestAbility)
 	swungAtAir          bool
 	lastDig             time.Time // the last input with a block being mined (swingair.go)
-	swingDidSomething   bool // a dig, use or hit since the last input (swingair.go)
+	swingDidSomething   bool      // a dig, use or hit since the last input (swingair.go)
 
 	// shiftKey is the shift key of the last input sent: the Java client crouches by the key of
 	// the tick before, the sprint ends then (sendInput).
@@ -73,14 +73,17 @@ type movement struct {
 	srvSprint bool
 
 	// climb and lastDY: movement_climb.go.
-	climb climbState
-	water waterState // movement_water.go
-	slowBlk slowState // movement_blocks.go
+	climb   climbState
+	water   waterState // movement_water.go
+	slowBlk slowState  // movement_blocks.go
 	// lift, stand, edge: how far the position told to BDS is from the client's (movement_offset.go).
 	lift, stand, edge mgl64.Vec3
 	liftNew           bool // lift is of this tick
 	edgeLate          bool // the player began to sneak further out over an edge than BDS can hold it
-	lastDY float64
+	lastDY            float64
+	ahead             ahead // movement_ahead.go
+	air               airState
+	lastSaid          mgl64.Vec3 // the position in the last input
 	// tpReply: the next Pos+Rot is the client's answer to a relative teleport.
 	tpReply bool
 
@@ -89,6 +92,11 @@ type movement struct {
 	// tpLag is how many ticks the client takes to apply a teleport (measured on the timed ones).
 	tpLag    float64
 	unboosts int
+	// speedSent is the input tick the client was last sent its speed after (sprintToggled).
+	speedSent uint64
+	// landY is the floor the server's player stands on already, for landTicks more (runLanding).
+	landY     float64
+	landTicks int
 	// sjTick is the input tick of a jump made when the sprint started, waiting for the server's
 	// sprint attribute (sprintJumpVerdict); sjYaw the look then.
 	sjTick uint64
@@ -103,9 +111,11 @@ type movement struct {
 }
 
 type sentTick struct {
-	tick uint64
-	pos  mgl64.Vec3
-	vel  mgl64.Vec3 // the speed left after the tick's drag and gravity
+	tick   uint64
+	pos    mgl64.Vec3
+	vel    mgl64.Vec3 // the speed left after the tick's drag and gravity
+	ground bool       // the client was on the ground after it
+	in     moveInput
 }
 
 type heldTeleport struct {
@@ -119,6 +129,9 @@ type pendingTeleport struct {
 	absolute bool
 	offset   mgl64.Vec3
 	tick     uint64 // input tick it was sent after (0: not timed)
+	// drift: the server's player still moves away from the client by this much a tick (startDrift);
+	// given: the offset the client was sent, for the tick it was expected to have it in.
+	drift, given mgl64.Vec3
 }
 
 // Java player_input flags.
@@ -154,13 +167,26 @@ func init() {
 	OnJava(latest.ServerboundPlayAcceptTeleportation, func(p *Player, r *wireReader) error {
 		id := r.VarInt()
 		m := &p.mv
+		airDone := false
 		for len(m.pending) > 0 && m.pending[0].id <= id {
 			if t := m.pending[0]; t.id == id && t.tick != 0 && m.tick >= t.tick {
 				// The client applied it before the movement of the tick after this one.
 				m.tpLag = 0.7*m.tpLag + 0.3*float64(m.tick-t.tick+1)
 			}
 			m.tpReply = !m.pending[0].absolute
+			if t := m.pending[0]; t.given != (mgl64.Vec3{}) {
+				if d := t.offset.Sub(t.given); d.Len() > 1e-4 { // it came some ticks sooner or later
+					m.lift, m.liftNew = m.lift.Add(d), true
+				}
+			}
+			if m.pending[0].id == m.ahead.id {
+				m.ahead.gone = true
+			}
+			airDone = airDone || m.air.on && m.pending[0].id == m.air.id
 			m.pending = m.pending[1:]
+		}
+		if airDone {
+			p.airApplied()
 		}
 		return r.Err
 	})
@@ -219,8 +245,10 @@ func init() {
 			p.leaveBed()
 		case latest.PlayerCommandStartSprinting:
 			p.mv.sprinting = true
+			p.sprintToggled()
 		case latest.PlayerCommandStopSprinting:
 			p.mv.sprinting = false
+			p.sprintToggled()
 		case latest.PlayerCommandStartFallFlying: // the client opened its elytra
 			p.mv.glideStart = true
 		}
@@ -298,7 +326,10 @@ func init() {
 			return false // another entity (entities, milestone 2)
 		}
 		// Knockback, explosions, launch pads: the client moves itself with the server's velocity.
-		if p.catchUpMotion(vec64(pk.Velocity), pk.Tick) {
+		if debugMove {
+			p.log.Info("MV motion", "vel", pk.Velocity, "tick", pk.Tick, "ourTick", p.mv.tick)
+		}
+		if p.startAhead(vec64(pk.Velocity), pk.Tick) {
 			return true
 		}
 		w := p.pk()
@@ -390,6 +421,8 @@ func (p *Player) placeAt(pos, vel mgl64.Vec3, yaw, pitch float32) {
 	// Corrections of the ticks sent before this one name the old position: they are stale.
 	m.barrierTick, m.barrierPos = m.tick, pos
 	m.pending = append(m.pending, pendingTeleport{id: id, absolute: true})
+	m.landTicks = 0
+	p.startPlaced(pos, vel, id)
 	m.pos, m.lastPos = pos, pos
 	m.yaw, m.pitch = yaw, pitch
 	p.self.pos = pos
@@ -412,82 +445,6 @@ func (p *Player) nudge(off, vel mgl64.Vec3) {
 	m.pending = append(m.pending, pendingTeleport{id: id, offset: off, tick: m.tick})
 	m.pos = m.pos.Add(off)
 	p.self.pos = m.pos
-}
-
-// maxMotionCatchUp is how many input ticks a motion may name before the current one and still be
-// caught up (catchUpMotion); one further back is left to the server's correction.
-const maxMotionCatchUp = 4
-
-// catchUpMotion gives the Java client a velocity the server set (SetActorMotion: knockback) as
-// of the tick the server set it, not as of when it arrives. The motion names input tick t: BDS
-// moves the player with it from input t+1 on, but by the time it arrives the bridge has sent the
-// inputs up to its own tick, made without it. The Java client then started the arc a tick or two
-// late from where its old velocity had taken it, and the two arcs drifted apart as they curved:
-// small at first (under BDS's tolerance), half a block lower on the server by the fall, where it
-// corrected the player in mid-air; when the old velocity was a fall, at once (0.7-1.2 blocks).
-// A motion that names the current tick came in time and was never corrected.
-//
-// So the missed ticks are made up for: the client is moved by what the motion would have moved
-// it in those ticks less what its own velocity did, and gets the velocity the motion has after
-// them (drag and gravity as both games have them in the air, ground friction on a first tick on
-// the ground). The positions sent for those ticks are moved by as much, so a correction already
-// on its way finds them where the server has them. false: nothing to catch up (send the velocity
-// as it is).
-func (p *Player) catchUpMotion(vel mgl64.Vec3, t uint64) bool {
-	m := &p.mv
-	if t == 0 || t >= m.tick || m.tick-t > maxMotionCatchUp || p.self.flying || p.self.dead || m.held != nil || len(m.pending) > 0 {
-		if debugMove {
-			p.log.Info("MV motion", "vel", vel, "tick", t, "ourTick", m.tick, "caughtUp", false)
-		}
-		return false
-	}
-	from, ok1 := m.sentAt(t)
-	to, ok2 := m.sentAt(m.tick)
-	if !ok1 || !ok2 {
-		return false
-	}
-	// Where the server has the player at each missed tick, against what was sent for it: a
-	// correction may still come for one of them (BDS corrects a tick in between too), and has to
-	// find that tick's own share, not the whole.
-	var moved mgl64.Vec3
-	v := vel
-	share := map[uint64]mgl64.Vec3{}
-	for i := uint64(0); i < m.tick-t; i++ {
-		moved = moved.Add(v)
-		f := 0.91 // air
-		if i == 0 && m.onGround {
-			f = 0.6 * 0.91 // the block's slipperiness on a first tick on the ground
-		}
-		v = mgl64.Vec3{v[0] * f, (v[1] - 0.08) * 0.98, v[2] * f}
-		if at, ok := m.sentAt(t + i + 1); ok {
-			share[t+i+1] = moved.Sub(at.Sub(from))
-		}
-	}
-	off := moved.Sub(to.Sub(from))
-	if m.onGround {
-		// The Java client takes its next tick as one on the ground still (its on-ground flag is
-		// the last move's: the nudge does not change it), so it slows the horizontal velocity
-		// by the ground's 0.6*0.91 instead of the air's 0.91, and fell 0.35 blocks short of the
-		// server on landing. It gets a velocity that comes out right after that slowing, and
-		// the step that is longer by as much is taken off the nudge.
-		u := mgl64.Vec3{v[0] / 0.6, v[1], v[2] / 0.6}
-		off = off.Sub(mgl64.Vec3{u[0] - v[0], 0, u[2] - v[2]})
-		v = u
-	}
-	if off.Len() > 2 {
-		return false // not a plain knockback arc: the server's correction settles it
-	}
-	if debugMove || off.Len() > 0.05 {
-		p.log.Debug("own motion caught up", "vel", vel, "tick", t, "ourTick", m.tick, "off", off, "velNow", v)
-	}
-	p.nudge(off, v)
-	for i := range m.history {
-		if e := &m.history[i]; e.tick > t {
-			e.pos = e.pos.Add(share[e.tick])
-		}
-	}
-	m.lastPos = m.lastPos.Add(off)
-	return true
 }
 
 // correction applies a CorrectPlayerMovePrediction.
@@ -522,6 +479,16 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 		p.log.Debug("server corrected our movement", "n", m.corrections, "to", srv, "sent", sent, "off", off.Len(),
 			"tick", pk.Tick, "ourTick", m.tick, "known", ok, "onGround", pk.OnGround, "delta", pk.Delta)
 	}
+	if m.ahead.on && off.Len() < 2 {
+		// The client is still behind on its arc: only the server's player was not where we thought.
+		p.replayAhead(pk.Tick, srv, vec64(pk.Delta), pk.OnGround)
+		return
+	}
+	if off.Len() < 1e-3 && m.air.on {
+		return
+	}
+	inAir := m.air.on
+	m.ahead, m.air = ahead{}, airState{}
 	if off.Len() < 1e-3 {
 		return // the positions sent since already have it
 	}
@@ -538,20 +505,40 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 	m.climb, m.water, m.slowBlk = climbState{}, waterState{}, slowState{}
 	// The client itself stands lift and edge away from what BDS was told: it goes to the server's
 	// place (next to an edge the difference alone would push it off).
-	to := off.Add(m.lift).Add(m.edge)
-	if e := m.history[pk.Tick%historyLen]; e.tick == pk.Tick && !p.self.flying && !m.gliding {
-		// The speed as a difference: the client gets this some ticks later and may have jumped or
-		// landed since. The server's speed of back then would take the jump away.
-		dv := vec64(pk.Delta).Sub(e.vel)
-		k := math.Max(0, float64(m.tick)-float64(pk.Tick)+m.tpLag-1)
-		h := math.Pow(airDrag, k)
-		p.moveClient(to, mgl64.Vec3{dv[0] * h, dv[1] * math.Pow(0.98, k), dv[2] * h}, relDX|relDY|relDZ)
-	} else {
-		p.nudge(to, vec64(pk.Delta))
+	extra := m.lift.Add(m.edge)
+	m.lift, m.edge, m.landTicks = mgl64.Vec3{}, mgl64.Vec3{}, 0
+	e := m.history[pk.Tick%historyLen]
+	if e.tick != pk.Tick || m.gliding {
+		p.nudge(off.Add(extra), vec64(pk.Delta))
+		m.shiftHistory(pk.Tick, off)
+		m.lastPos = m.lastPos.Add(off)
+		return
 	}
-	m.lift, m.edge = mgl64.Vec3{}, mgl64.Vec3{}
-	m.shiftHistory(pk.Tick, off)
-	m.lastPos = m.lastPos.Add(off)
+	// The speed as a difference: the client gets this some ticks later and may have moved otherwise since.
+	dv := vec64(pk.Delta).Sub(e.vel)
+	if !p.self.flying && p.world != nil && !p.javaWet(srv) && !p.javaWet(m.pos) && !p.climbable(srv) {
+		same := pk.OnGround && e.ground || pk.OnGround == e.ground && math.Abs(off[1]) < 0.02 && math.Abs(dv[1]) < 0.02
+		switch {
+		case same && !inAir:
+			if pk.OnGround {
+				dv[1] = 0
+			}
+		case !inAir && pk.OnGround && !m.onGround && off[1] < 0 && off[1] > -1.5 && e.vel[1] < -0.1:
+			// The client is about to land on the same floor.
+			m.landY, m.landTicks = srv[1], 20
+			off[1], dv[1] = 0, 0
+		default:
+			p.startAir(pk.Tick, srv, vec64(pk.Delta), pk.OnGround)
+			return
+		}
+	}
+	p.startDrift(pk.Tick, off, dv, extra)
+}
+
+// climbable reports whether a player there is on a ladder or the like.
+func (p *Player) climbable(pos mgl64.Vec3) bool {
+	up, _ := p.climbSpeed(pos)
+	return up > 0
 }
 
 // vehicleCorrectionHooks get vehicle corrections (riding: milestone 2).
@@ -607,9 +594,15 @@ func (p *Player) sendInput() {
 		m.keys, m.sprinting, m.onGround, m.hCollision = 0, false, true, false
 		defer func() { m.keys, m.sprinting = keys, sprinting }()
 	}
+	if m.ahead.on && m.ahead.placed && !m.ahead.gone {
+		keys, sprinting := m.keys, m.sprinting
+		m.keys, m.sprinting = 0, false
+		defer func() { m.keys, m.sprinting = keys, sprinting }()
+	}
 	r := p.rem
 	m.lastInput = time.Now()
 	flags := protocol.NewInputFlags(packet.InputFlagCount)
+	p.runDrift()
 	p.standOffset()
 	p.assistClimb()
 	p.assistWater()
@@ -635,7 +628,7 @@ func (p *Player) sendInput() {
 	}
 	m.lastPos = pos
 	m.tick++
-	m.history[m.tick%historyLen] = sentTick{tick: m.tick, pos: pos, vel: p.speedAfter(delta)}
+	vel := p.speedAfter(delta)
 
 	var mv mgl32.Vec2
 	if m.keys&keyForward != 0 {
@@ -694,6 +687,15 @@ func (p *Player) sendInput() {
 	// says it is in the air while it stands on the ground.
 	still := !m.onGround && delta[1] == 0 && m.waterGrav == waterOut
 	heldOnGround := jumpKey && !p.self.flying && (still || m.wasOnGround && (m.onGround || delta[1] <= 0))
+	// The client is to be put where the server's player is first: until then its jumps do not count.
+	noJump := m.air.on && !(m.air.there && m.air.srv.ground)
+	if noJump {
+		heldOnGround = true
+	}
+	if m.ahead.on && !(jumpKey && m.wasOnGround && !m.onGround && delta[1] > 0) {
+		// The server's player lands some ticks before the client: it is to jump again with it.
+		heldOnGround = true
+	}
 	if jumpKey && !heldOnGround {
 		// BDS toggles the flight of a player that may fly itself when JumpDown comes on twice
 		// within a few ticks (Bedrock's double tap), without saying so in its abilities. The Java
@@ -718,7 +720,7 @@ func (p *Player) sendInput() {
 	// jumps in the tick it starts flying (a double tap whose second press is on the ground: under
 	// a low ceiling, after a short fall); BDS does not jump once it flies, so that take-off is
 	// told one input later (below) and BDS gets the jump and its sprint boost first.
-	jumped := jumpKey && m.wasOnGround && !m.onGround && delta[1] > 0
+	jumped := jumpKey && m.wasOnGround && !m.onGround && delta[1] > 0 && !noJump
 	// In water the Java client does no ground jump (it swims up), so BDS must not get one either:
 	// a StartJump from the pool floor made it jump 0.42 and land 0.4 blocks above the client.
 	if jumped && m.waterGrav == waterOut && (!p.self.flying || m.flyChange == 1) {
@@ -732,6 +734,7 @@ func (p *Player) sendInput() {
 		flags.Set(packet.InputFlagSneakCurrentRaw)
 		flags.Set(packet.InputFlagWantDown)
 	}
+	stopDead := false
 	if sneaking && !m.wasSneaking {
 		flags.Set(packet.InputFlagStartSneaking)
 		flags.Set(packet.InputFlagSneakPressedRaw)
@@ -740,10 +743,7 @@ func (p *Player) sendInput() {
 			// goes, then it builds up the sneak speed), while the Java client slides on with
 			// its momentum: a sprinting player was 0.6 blocks ahead some ticks later and
 			// corrected. The Java client's speed goes too.
-			w := p.pk()
-			w.VarInt(SelfEntityID)
-			w.LpVec3(0, 0, 0)
-			p.send(latest.ClientboundPlaySetEntityMotion, w)
+			stopDead = true
 		}
 	} else if !sneaking && m.wasSneaking {
 		flags.Set(packet.InputFlagStopSneaking)
@@ -836,6 +836,27 @@ func (p *Player) sendInput() {
 			m.glideSign = 1
 		}
 		inMv = mgl32.Vec2{0.0101 * m.glideSign, 0}
+	}
+	in := moveInput{accel: m.inputAccel(), yaw: m.yaw, sprint: sprinting, jump: flags.Load(packet.InputFlagJumping)}
+	if sneaking != (m.keys&keyShift != 0) {
+		in.accel = in.accel.Mul(1 / 0.3)
+	}
+	inAir := m.air.on || m.ahead.on
+	said := p.runAhead(pos, vel, in)
+	ground := m.onGround
+	if m.ahead.on {
+		vel, ground = m.ahead.vel, m.ahead.ground
+	} else if m.air.on {
+		vel, ground = m.air.srv.vel, m.air.srv.ground
+	}
+	if m.ahead.on || inAir {
+		delta = said.Sub(m.lastSaid)
+	}
+	m.lastSaid = said
+	m.history[m.tick%historyLen] = sentTick{tick: m.tick, pos: said, vel: vel, ground: ground, in: in}
+	pos = said
+	if stopDead && !m.ahead.on {
+		p.startDrift(m.tick, mgl64.Vec3{}, mgl64.Vec3{-vel[0], 0, -vel[2]}, mgl64.Vec3{})
 	}
 	yaw, pitch := m.yaw, m.pitch
 	look := lookVec(yaw, pitch)

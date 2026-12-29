@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/df-mc/dragonfly/server/world/chunk"
 	"github.com/ezchr/go-mcjava/latest"
 	"github.com/ezchr/go-mcjava/version"
 	"github.com/ezchr/go-mcjava/wire"
@@ -197,7 +198,7 @@ func TestTeleportWaitsForChunks(t *testing.T) {
 	}
 	// The columns under the player arrive in a batch the client acknowledges.
 	p.batchSeq, p.batchAcked = 1, 1
-	p.world.cols[ChunkPos{1001 >> 4, 1000 >> 4}] = &column{sent: true, batch: 1}
+	p.world.cols[ChunkPos{1001 >> 4, 1000 >> 4}] = &column{c: chunk.New(p.world.reg, p.world.r), sent: true, batch: 1}
 	p.releaseTeleport()
 	if p.mv.held != nil || len(p.mv.pending) != 1 || !p.mv.pending[0].absolute {
 		t.Fatalf("after the chunks: held %v pending %v", p.mv.held, p.mv.pending)

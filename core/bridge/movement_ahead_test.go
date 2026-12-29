@@ -1,0 +1,87 @@
+package bridge
+
+import (
+	"math"
+	"testing"
+
+	"github.com/df-mc/dragonfly/server/world/chunk"
+	"github.com/ezchr/go-mcjava/latest"
+	"github.com/ezchr/go-mcjava/wire"
+	"github.com/go-gl/mathgl/mgl32"
+	"github.com/go-gl/mathgl/mgl64"
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
+)
+
+// TestCorrectionWhileInAir: BDS jumped, the standing client did not. The inputs follow the server's jump,
+// the client is put on it, and when it jumps again from there (it still thinks it stands) it is put back
+// on it, with no sum of the two jumps.
+func TestCorrectionWhileInAir(t *testing.T) {
+	p, take := movePlayer(t)
+	stone := p.rem.pal.ServerToIndex(uint32(rid(t, p, "minecraft:stone")))
+	c := chunk.New(p.world.reg, p.world.r)
+	for x := uint8(0); x < 16; x++ {
+		for z := uint8(0); z < 16; z++ {
+			c.SetBlock(x, 63, z, 0, stone)
+		}
+	}
+	p.world.cols[ChunkPos{0, 0}] = &column{c: c}
+	at := mgl64.Vec3{8.5, 64, 8.5}
+	p.mv.reset(at, 0, 0)
+	for i := 0; i < 5; i++ {
+		tick(t, p, 0, at, 0, 0, true)
+	}
+	take()
+
+	// The server's jump: 0.42 up in the last input, 0.3332 to go.
+	y, vy := at[1]+0.42, 0.3332
+	p.dispatchBedrock(&packet.CorrectPlayerMovePrediction{
+		Position: mgl32.Vec3{8.5, float32(y + eyeHeight), 8.5}, Delta: mgl32.Vec3{0, float32(vy), 0}, Tick: p.mv.tick})
+	if !p.mv.air.on || len(p.mv.pending) != 1 {
+		t.Fatalf("not on the server's arc: %+v, %d teleports", p.mv.air, len(p.mv.pending))
+	}
+	cy, cvy, ground := at[1], -0.0784, true
+	accept := func() {
+		id := p.mv.air.id
+		cy, cvy = p.mv.air.given[1], vy
+		javaIn(t, p, latest.ServerboundPlayAcceptTeleportation, func(w *wire.Writer) { w.VarInt(id) })
+		// The client answers with where it is now, before its tick.
+		javaIn(t, p, latest.ServerboundPlayMovePlayerPosRot, func(w *wire.Writer) {
+			w.Float64(8.5)
+			w.Float64(cy)
+			w.Float64(8.5)
+			w.Float32(0)
+			w.Float32(0)
+			w.Byte(0)
+		})
+	}
+	tries := 0
+	for i := 0; i < 20 && y > at[1]; i++ {
+		if p.mv.air.on && !p.mv.air.there {
+			accept()
+			tries++
+			if ground { // the client jumps from where it was put
+				cvy = 0.42
+			}
+			ground = false
+		}
+		cy += cvy
+		cvy = (cvy - 0.08) * 0.98
+		y += vy
+		vy = (vy - 0.08) * 0.98
+		if y <= at[1] {
+			break
+		}
+		tick(t, p, keyJump, mgl64.Vec3{8.5, cy, 8.5}, 0, 0, false)
+		for _, in := range take() {
+			if d := float64(in.Position[1]) - eyeHeight - y; math.Abs(d) > 0.06 {
+				t.Fatalf("input %d: told %.3f, the server is at %.3f", i, float64(in.Position[1])-eyeHeight, y)
+			}
+			if in.InputData.Load(packet.InputFlagStartJumping) {
+				t.Fatalf("input %d: a jump in the air was told (tries %d, air %+v)", i, tries, p.mv.air)
+			}
+		}
+	}
+	if tries != 2 || p.mv.air.on {
+		t.Fatalf("%d teleports (want 2), still following %v", tries, p.mv.air.on)
+	}
+}

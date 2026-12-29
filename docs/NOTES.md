@@ -97,6 +97,17 @@ where the code is, and how to test it.
   edges and steps, a block above the client.
 - For small differences BDS takes the client's position but keeps its own speed. A missed impulse
   therefore shows up 4 to 7 ticks later, as a sudden jump: look for the cause that far back.
+- **What the server does reaches the client a ping late, and the difference grows until then**
+  (`movement_ahead.go`). The inputs already under way were made without it, so the bridge says in each
+  input where the server's player is by then, and gives the client what it is missing, reckoned for the
+  tick it arrives in:
+  - A correction: place and speed as a difference; the speed difference runs on (`startDrift`).
+  - A hit or launch: the client flies the same arc some ticks later and is not moved (`startAhead`),
+    unless the hit met the two at different points of a jump: those arcs end up to 2 blocks apart, so the
+    client is put on the server's as soon as it has the hit.
+  - One of the two in the air, the other on the ground: the client gets the server's own place and speed
+    (`startAir`). The Java client keeps "on the ground" through a teleport, so in the tick after it
+    brakes as on the ground, and jumps if the key is down: compared after that tick and given again.
 - A correction's speed goes to the client as a difference to its speed at that tick. As an absolute
   speed it came some ticks late (ping) and took away a jump made since, and each such correction
   caused the next one. Differences under 0.0001 are left out: they are float32 rounding, and a client
@@ -931,9 +942,9 @@ PropertiesSettings (`player-position-acceptance-threshold` is the first threshol
 | history size | 40 |
 
 Per input, d2 = squared distance between the input's position and the server's own simulated one:
-- no correction within min delay of the last one, nor within 21 ticks of an external correction
-  (server-made motion: knockback, teleport);
-- d2 > threshold: corrected at once;
+- no correction within min delay of the last one;
+- d2 > threshold: corrected at once, also just after a server-made motion;
+- within 21 ticks of a server-made motion (knockback, teleport) nothing smaller is counted;
 - d2 <= 1e-7 (an exact match): fine, the divergence counter goes back to 0;
 - otherwise (acceptance is 0, so never "accepted"): not strict, the server moves its position at most
   0.005 blocks toward the client's and counts; when the counter reaches the max delay (10 ticks)

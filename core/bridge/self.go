@@ -18,22 +18,23 @@ type selfState struct {
 	// selfTeam: the own no-collision team is on the Java client (sendSelfTeam).
 	selfTeam bool
 
-	pos        mgl64.Vec3 // feet
-	yaw, pitch float32
-	baseMode   int32 // Bedrock game type
-	mode       int32 // Java game mode
-	mayFly     bool
-	flying     bool
-	flySpeed   float32
-	health     float32
-	maxHealth  float32
-	absorption float32
-	food       int32
-	saturation float32
-	xpLevel    int32
-	xpProgress float32
-	speed      float64 // Bedrock movement attribute without the sprint modifier
-	dead       bool
+	pos           mgl64.Vec3 // feet
+	yaw, pitch    float32
+	baseMode      int32 // Bedrock game type
+	mode          int32 // Java game mode
+	mayFly        bool
+	flying        bool
+	flySpeed      float32
+	health        float32
+	maxHealth     float32
+	sentMaxHealth float32
+	absorption    float32
+	food          int32
+	saturation    float32
+	xpLevel       int32
+	xpProgress    float32
+	speed         float64 // Bedrock movement attribute without the sprint modifier
+	dead          bool
 	// searching: the server put the player above the world or inside blocks (BDS spawn search);
 	// the first column there moves them to where they stand.
 	searching bool
@@ -173,6 +174,27 @@ const (
 	bedrockCreativeRange       = 5.7  // 12 is only touch input in creative; Java plays with a mouse
 )
 
+// sendMaxHealth gives the client its max health alone. The health changes all the time (hits, healing),
+// and sendMovementAttributes with it would set the sprint modifier to what the client did a ping ago.
+func (p *Player) sendMaxHealth() {
+	s := &p.self
+	s.sentMaxHealth = s.maxHealth
+	v := float64(s.maxHealth)
+	if v <= 0 {
+		v = 20
+	}
+	p.sendAttributes([]string{"minecraft:max_health"}, []float64{v})
+}
+
+// sprintToggled gives the client its speed again when it started or stopped sprinting while the last
+// one was on its way: that one had the sprint modifier of before, and the client keeps it.
+func (p *Player) sprintToggled() {
+	m := &p.mv
+	if m.speedSent != 0 && m.tick <= m.speedSent+uint64(m.tpLag)+3 {
+		p.sendMovementAttributes()
+	}
+}
+
 // sendMovementAttributes sends the Java client Bedrock's movement attributes.
 func (p *Player) sendMovementAttributes() {
 	s := &p.self
@@ -191,6 +213,7 @@ func (p *Player) sendMovementAttributes() {
 	if p.mv.sprinting {
 		speedMods = sprintModifierAttr
 	}
+	s.sentMaxHealth, p.mv.speedSent = s.maxHealth, p.mv.tick
 	p.sendAttributesMod("minecraft:movement_speed", speedMods,
 		[]string{"minecraft:step_height", "minecraft:jump_strength", "minecraft:gravity", "minecraft:movement_speed",
 			"minecraft:sneaking_speed", "minecraft:safe_fall_distance", "minecraft:block_interaction_range",
@@ -394,8 +417,10 @@ func (p *Player) updateSelfAttributes(attrs []protocol.Attribute) {
 	if xp {
 		p.sendExperience(s.xpProgress, s.xpLevel)
 	}
-	if move || health {
+	if move {
 		p.sendMovementAttributes()
+	} else if health && s.maxHealth != s.sentMaxHealth {
+		p.sendMaxHealth()
 	}
 }
 

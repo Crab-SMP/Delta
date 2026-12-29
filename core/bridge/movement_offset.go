@@ -267,12 +267,26 @@ func m1(pos mgl64.Vec3, dy float64) mgl64.Vec3 { return mgl64.Vec3{pos[0], pos[1
 // is asked before the ground flags of the tick before are gone.
 func (p *Player) speedAfter(delta mgl64.Vec3) mgl64.Vec3 {
 	m := &p.mv
+	if p.self.flying {
+		return mul(delta, p.dragOf(false))
+	}
 	if p.waterGravityAt(m.lastPos) != waterOut {
 		return m.slow(delta, true)
 	}
 	v := m.slow(delta, false)
+	if m.onGround {
+		v[1] = -0.08 * 0.98 // landed: what it fell this tick is no speed any more
+	}
 	if m.wasOnGround {
 		v[0], v[2] = delta[0]*groundDrag, delta[2]*groundDrag
+	}
+	if m.hCollision {
+		for _, i := range []int{0, 2} {
+			to := m.pos
+			if to[i] += math.Copysign(0.01, delta[i]); delta[i] != 0 && p.fits(m.pos) && !p.fits(to) {
+				v[i] = 0 // stopped at a block
+			}
+		}
 	}
 	return v
 }
