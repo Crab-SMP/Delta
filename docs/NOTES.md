@@ -189,6 +189,9 @@ where the code is, and how to test it.
 - Java stretches a diagonal input to length 1 after its 0.98 (`modifyInputSpeedForSquareMovement`): a
   diagonal accelerates with 1.0, everything else with 0.98 (`javaAccel`). A model with 0.98 never meets
   the client again and stays switched on.
+- The Java client sends its position only when it differs from the one it last sent by itself; its answer to
+  a teleport does not count (`LocalPlayer.sendPosition`). Moved back a little at a wall it walks up to it
+  again in the same tick and says nothing for up to 20 ticks (`movement_quiet.go`).
 - A step the client has no room for must not be forced on it by pulling it back round the corner first:
   what it walks until it hears of it has to be guessed, and the next tick pushes the rest back.
 - Known to be left: a double tap of forward with the sneak key in between starts a sprint on BDS, not on
