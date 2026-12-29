@@ -67,7 +67,7 @@ func (t *tick) wish() {
 	}
 	// The slowing starts with the key and ends a tick after it: it looks at the sneaking of the tick before
 	// and at the keys.
-	if (t.sneaked || t.in.Sneak || t.in.Descend || s.Crawling) && !s.Swimming && !s.Flying {
+	if (t.sneaked || t.in.Sneak || t.in.Descend || s.Crawling) && !s.Swimming && !s.Flying && !s.InWater {
 		k := min(0.3+0.15*float32(t.at.SwiftSneak), 1)
 		m[0], m[1] = m[0]*k, m[1]*k
 	}

@@ -180,3 +180,17 @@ func TestWaterClimbOut(t *testing.T) {
 		t.Errorf("under water: %v", tk.s.Vel[1])
 	}
 }
+
+// Sneaking does not slow the wish to move in water.
+func TestWaterSneakKeepsPace(t *testing.T) {
+	w := pool{below: 10}
+	run := func(sneak bool) float32 {
+		s := player(0.5, 2, 0.5)
+		s.InWater, s.Sneaking = true, sneak
+		at := Default()
+		return Step(s, &Input{Move: [2]float32{0, 1}}, &at, w).Pos[2] - 0.5
+	}
+	if a, b := run(true), run(false); a != b || a <= 0 {
+		t.Errorf("sneaking %v, not sneaking %v", a, b)
+	}
+}
