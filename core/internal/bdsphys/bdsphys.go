@@ -319,6 +319,17 @@ func Step(s State, in *Input, at *Attributes, w World) State {
 	return s
 }
 
+// The game takes some sines from a table of 65536 steps to the turn.
+var sines = func() (t [65536]float32) {
+	for i := range t {
+		t[i] = float32(math.Sin(float64(i) * 2 * math.Pi / 65536))
+	}
+	return
+}()
+
+func tableSin(rad float32) float32 { return sines[uint16(int32(rad*10430.378))] }
+func tableCos(rad float32) float32 { return sines[uint16(int32(rad*10430.378+16384))] }
+
 func floor(v float32) int       { return int(math.Floor(float64(v))) }
 func sin32(deg float32) float32 { return float32(math.Sin(float64(deg) * math.Pi / 180)) }
 func cos32(deg float32) float32 { return float32(math.Cos(float64(deg) * math.Pi / 180)) }

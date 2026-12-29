@@ -165,7 +165,7 @@ func (t *tick) swimControl() {
 	s := t.s
 	// A held jump key takes the look's part away: the player swims straight up.
 	if s.Swimming && s.InWater && !t.in.Jump {
-		look := -sin32(t.in.Pitch)
+		look := tableSin(t.in.Pitch * -0.017453292)
 		k := float32(0.06)
 		switch {
 		case s.Flying:

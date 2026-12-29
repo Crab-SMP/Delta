@@ -34,8 +34,9 @@ func (t *tick) jump() {
 		s.Vel[1] = v
 	}
 	if s.Sprinting {
-		s.Vel[0] -= sin32(t.in.Yaw) * 0.2
-		s.Vel[2] += cos32(t.in.Yaw) * 0.2
+		rad := t.in.Yaw * 0.017453292
+		s.Vel[0] -= tableSin(rad) * 0.2
+		s.Vel[2] += tableCos(rad) * 0.2
 	}
 }
 
