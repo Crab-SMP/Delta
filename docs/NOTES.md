@@ -129,6 +129,10 @@ where the code is, and how to test it.
   water, lava, powder snow, climbing and flying do get the key.
 - BDS answers each RequestAbility with two UpdateAbilities. They are not passed back to the client
   that asked: with ping it may have changed its mind since.
+- BDS seems to carry out a RequestAbility when it arrives, but the inputs in its tick. When it takes two
+  inputs in one tick, the flight starts or ends an input early; at a take-off from the ground it then
+  leaves out the jump before it (0.3 to 1.2 blocks, one correction). Not worked around.
+- A gamemode change that ends a flight reaches the client a ping late, so it is corrected once.
 - For small differences BDS takes the client's position but keeps its own speed. A missed impulse
   therefore shows up 4 to 7 ticks later, as a sudden jump: look for the cause that far back.
 - **What the server does reaches the client a ping late, and the difference grows until then**
