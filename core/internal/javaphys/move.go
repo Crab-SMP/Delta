@@ -396,9 +396,6 @@ func Clear(pos Vec3, s *State, in *Input, at *Attributes, w World) Vec3 {
 // FromPalette gives what the client needs of a block of the palette. known is false when its boxes are not known.
 func FromPalette(p *blocks.Palette, i uint32) (b Block, known bool) {
 	b.Block, known = bdsphys.FromPalette(p, i)
-	if b.Kind == bdsphys.KindHoney {
-		b.Friction = 0
-	}
 	_, java, _ := p.Boxes(i)
 	for _, o := range java {
 		var f Box

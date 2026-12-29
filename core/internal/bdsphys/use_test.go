@@ -86,3 +86,22 @@ func TestUseRespawn(t *testing.T) {
 		t.Errorf("%+v", s)
 	}
 }
+
+// A sprint stops with the use, a jump then gets no push, and the sprint is back when the use ends.
+func TestUseSprint(t *testing.T) {
+	w := blocksWorld{}.fill(-1, -1, -1, 1, -1, 30, Block{Solid: true, Boxes: blocksFull})
+	at := Default()
+	s := State{Pos: Vec3{0.5, 0, 0.5}, Vel: Vec3{0, 0, 0.1532}, OnGround: true, Sprinting: true, Width: 0.6, Height: 1.8}
+	for i, c := range []struct {
+		jump   bool
+		use    float32
+		step   float32
+		sprint bool
+	}{{false, UseDefault, 0.1652, false}, {true, UseDefault, 0.1022, false}, {false, 0, 0.0813, true}} {
+		z := s.Pos[2]
+		s = Step(s, &Input{Move: [2]float32{0, 1}, SprintDown: true, Jump: c.jump, UseModifier: c.use}, &at, w)
+		if d := s.Pos[2] - z; abs(d-c.step) > 1e-3 || s.Sprinting != c.sprint {
+			t.Errorf("tick %d: moved %.4f sprinting %v, want %.4f %v", i, d, s.Sprinting, c.step, c.sprint)
+		}
+	}
+}

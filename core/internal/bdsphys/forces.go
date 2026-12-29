@@ -39,7 +39,8 @@ func (t *tick) toggles() {
 	set(&s.Crawling, in.StartCrawl, in.StopCrawl)
 	// In water with jump held the server ends a sprint; with the head under, swimming starts first. Out of it
 	// the sprint starts again by itself.
-	if s.InWater && !s.HeadInWater && in.Jump && !s.Swimming {
+	// Using an item ends a sprint too, and none starts until its end.
+	if in.UseModifier != 0 || s.InWater && !s.HeadInWater && in.Jump && !s.Swimming {
 		s.Sprinting = false
 	} else if in.SprintDown && !s.Sprinting && !in.StopSprint && !in.Sneak && in.Move[1] >= 0.7071 {
 		s.Sprinting = true

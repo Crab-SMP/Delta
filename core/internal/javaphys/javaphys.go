@@ -252,8 +252,8 @@ func (t *tick) travelAir(f, l float64) {
 	fr := 1.0
 	if s.OnGround {
 		fr = 0.6
-		if v := t.under().Friction; v != 0 {
-			fr = math.Round(float64(v)*1000) / 1000
+		if b := t.under(); b.Friction != 0 && b.Kind != bdsphys.KindHoney { // honey is as rough as stone there
+			fr = math.Round(float64(b.Friction)*1000) / 1000
 		}
 	}
 	k := 0.02
