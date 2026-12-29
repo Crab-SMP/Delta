@@ -101,6 +101,7 @@ type movement struct {
 	corrections int
 	// tpLag is how many ticks the client takes to apply a teleport (measured on the timed ones).
 	tpLag    float64
+	tpTimed  bool // one was timed; until then tpLag is a guess from the ping (guessLag)
 	unboosts int
 	// speedSent is the input tick the client was last sent its speed after (sprintToggled).
 	speedSent uint64
@@ -159,7 +160,15 @@ const (
 // reset starts movement afresh at pos (a new connection or dimension).
 func (m *movement) reset(pos mgl64.Vec3, yaw, pitch float32) {
 	tick := m.tick
-	*m = movement{pos: pos, lastPos: pos, yaw: yaw, pitch: pitch, tick: tick, tpLag: max(m.tpLag, 1)}
+	*m = movement{pos: pos, lastPos: pos, yaw: yaw, pitch: pitch, tick: tick, tpLag: max(m.tpLag, 1), tpTimed: m.tpTimed}
+}
+
+// guessLag takes the client's round trip for the ticks a teleport needs, until one was timed: the first
+// one after a join would come as a surprise otherwise. A client that is busy loading answers late.
+func (m *movement) guessLag(rtt time.Duration) {
+	if !m.tpTimed && rtt < time.Second/2 {
+		m.tpLag = 1 + rtt.Seconds()*20
+	}
 }
 
 // InputHook adds to a PlayerAuthInput before it is sent (block actions, item interactions, item
@@ -182,7 +191,7 @@ func init() {
 		for len(m.pending) > 0 && m.pending[0].id <= id {
 			if t := m.pending[0]; t.id == id && t.tick != 0 && m.tick >= t.tick {
 				// The client applied it before the movement of the tick after this one.
-				m.tpLag = 0.7*m.tpLag + 0.3*float64(m.tick-t.tick+1)
+				m.tpLag, m.tpTimed = 0.7*m.tpLag+0.3*float64(m.tick-t.tick+1), true
 			}
 			m.tpReply = !m.pending[0].absolute
 			if t := m.pending[0]; t.pushed {

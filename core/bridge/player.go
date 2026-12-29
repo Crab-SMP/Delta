@@ -437,6 +437,7 @@ func (p *Player) keepAliveAnswered(body []byte) {
 	if id == p.keepAlive {
 		p.keepAlive = 0
 		p.ping.java = time.Since(p.keepAliveAt) // the Java leg of /ping (ping.go)
+		p.mv.guessLag(p.ping.java)
 	}
 	p.mu.Unlock()
 }

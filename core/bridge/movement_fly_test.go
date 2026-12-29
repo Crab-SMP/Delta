@@ -3,6 +3,7 @@ package bridge
 import (
 	"math"
 	"testing"
+	"time"
 
 	"github.com/ezchr/go-mcjava/latest"
 	"github.com/ezchr/go-mcjava/wire"
@@ -228,5 +229,25 @@ func TestFlightTeleportBeforeUnknownBlock(t *testing.T) {
 		if sent != 1 {
 			t.Errorf("lag %d: %d teleports", lag, sent)
 		}
+	}
+}
+
+// The ping is the guess for the first teleport after a join; one that was timed counts from then on.
+func TestFirstTeleportLag(t *testing.T) {
+	p, _ := movePlayer(t)
+	m := &p.mv
+	m.guessLag(2 * time.Second) // still loading
+	if m.lagTicks() != 0 {
+		t.Errorf("a client that is loading: %d ticks", m.lagTicks())
+	}
+	m.guessLag(100 * time.Millisecond)
+	m.reset(m.pos, 0, 0)
+	if m.lagTicks() != 2 {
+		t.Errorf("100 ms: %d more inputs before the client has it, want 2", m.lagTicks())
+	}
+	m.tpTimed = true
+	m.guessLag(300 * time.Millisecond)
+	if m.lagTicks() != 2 {
+		t.Errorf("a timed lag was replaced: %d", m.lagTicks())
 	}
 }

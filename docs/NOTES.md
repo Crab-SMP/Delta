@@ -129,6 +129,7 @@ where the code is, and how to test it.
     step puts it back to the place it last sent. That input says nothing about where the client is.
 - In powder snow, cobwebs and berry bushes both games drop the speed after each tick: a correction there
   gives the client the place only, no speed and no fall reckoned ahead (`sinksIn`).
+- Until a teleport was timed after a join, the ticks it needs are guessed from the keep-alive (`guessLag`).
 - The jump key held down is only told to BDS while the client goes up (`Jumping`): BDS jumps in any
   input with it that finds the player on the ground, and its player may be down before the client is
   (or stand right after a teleport into the air). Falling and landing with the key held say nothing;
