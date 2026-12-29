@@ -408,8 +408,13 @@ func (p *Player) teleportTo(pos mgl64.Vec3, yaw, pitch float32) {
 	}
 	m.held = nil
 	a := p.runOn(pos, t)
-	p.placeAt(a.pos, a.vel, yaw, pitch)
-	m.ahead.ground = a.ground
+	vel := a.vel
+	if a.skip == m.tick+1 && a.ground && m.lagTicks() == 0 {
+		// The input BDS drops is the client's first tick there: it is to end that one where it began.
+		vel = vel.Sub(p.accelOf(m.history[m.tick%historyLen].in, true))
+	}
+	p.placeAt(a.pos, vel, yaw, pitch)
+	m.ahead.vel, m.ahead.ground, m.ahead.skip = a.vel, a.ground, a.skip
 }
 
 // heldTimeout is how long a teleport waits for its chunks at most.
