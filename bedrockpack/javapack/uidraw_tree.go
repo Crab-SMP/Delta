@@ -34,6 +34,7 @@ import (
 // uiLib is every control definition of the packs' ui files, by "namespace.name".
 type uiLib struct {
 	letters, ten int // the packs' own letters and the MinecraftTen letters (uidraw_face.go), 0: none
+	uni          int // the letters of wide labels (uidraw_uni.go)
 	places map[string]map[[3]int]bool // where the laid-out screens have each picture (place)
 	defs map[string]map[string]any
 	keys map[string]string // "namespace.name" -> its key in the file ("name@base"), for the base
@@ -238,7 +239,7 @@ func loadUILibOn(game *Source, packs []*Source) *uiLib {
 	lib.npc = npcScreen(lib)
 	lib.root, lib.croot = lib.formRoot("long_form"), lib.formRoot("custom_form")
 	lib.side = lib.sideControls()
-	lib.letters, lib.ten = facesOf(game, packs)
+	lib.letters, lib.ten, lib.uni = facesOf(game, packs)
 	return lib
 }
 
@@ -1586,7 +1587,7 @@ func (b *uiBuild) size(n *uiInst, pw, ph float64) {
 	}
 	tw, th := 0.0, 0.0
 	if n.typ == "label" {
-		tw, th = labelSize(b.labelText(n), -1, withFace(b.small(), b.lib.letters))
+		tw, th = labelSize(b.labelText(n), -1, b.labelFace(b.small(), b.labelText(n)))
 	}
 	kidsW := func() float64 { return b.sideExtent(n, 0, sx, pw, ph) }
 	kidsH := func() float64 { return b.sideExtent(n, 1, sy, pw, ph) }
@@ -1609,7 +1610,7 @@ func (b *uiBuild) size(n *uiInst, pw, ph float64) {
 	n.w = w
 	if n.typ == "label" {
 		if s, ok := sy.(string); ok && (s == "default" || strings.HasSuffix(s, "%c")) {
-			_, th = labelSize(b.labelText(n), w, withFace(b.small(), b.lib.letters))
+			_, th = labelSize(b.labelText(n), w, b.labelFace(b.small(), b.labelText(n)))
 			defH = th
 		}
 	}
@@ -2063,7 +2064,7 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 					size = textNormal
 				}
 			}
-			size = withFace(size, b.lib.letters)
+			size = b.labelFace(size, t)
 			lines := wrapText(t, n.w, size)
 			lh := float64(sizedLineHeight(size))
 			if n.lines != nil {

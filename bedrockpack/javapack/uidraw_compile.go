@@ -417,8 +417,8 @@ func textEmits(t DrawText, order int) []*uiEmit {
 			}
 		}
 		for _, r := range run.Text {
-			u := uniGlyph(r)
-			if !u && !glyphKnown(r) {
+			u := uniGlyph(r) && !inSheet(t.Size, r)
+			if !u && !glyphKnown(r) && !inSheet(t.Size, r) {
 				r = '?'
 			}
 			if u != uni {
@@ -674,6 +674,8 @@ func (a *DrawAtlas) line(row, width int, es []*uiEmit, hits []DrawHit) []DrawRun
 		switch f := faceOf(e.small); {
 		case f != nil && f.ten:
 			font = tenFont(e.small, min(dy, uiMaxDY))
+		case f != nil && f.uni:
+			font = uniFont(min(max(dy, 0), uiMaxDY))
 		case sizeOf(e.small) == textSmall:
 			font = SmallFont(min(dy, uiMaxDY))
 		case sizeOf(e.small) == textLarge:

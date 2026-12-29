@@ -30,7 +30,7 @@ func TestGameLetters(t *testing.T) {
 		"font/default8.json": []byte(`{"ascii_character_height":12,"ascii_character_y_offset":-3}`),
 		"font/default8.png":  inkSheet(default8Rows[:], 8, 12, map[rune]int{'é': 5, '·': 2, 'A': 7}),
 	}}
-	id, _ := facesOf(game, nil)
+	id, _, _ := facesOf(game, nil)
 	f := faceOf(withFace(0, id))
 	if f == nil || !f.tall || f.adv[textNormal]['é'] != 6 || f.adv[textNormal]['·'] != 3 || f.adv[textLarge]['é'] != 9 {
 		t.Fatalf("the game's letters: %+v", f)
@@ -45,7 +45,7 @@ func TestGameLetters(t *testing.T) {
 
 	// A pack's letters stand over them.
 	pack := &Source{files: map[string][]byte{"font/default8.png": inkSheet(uiFontRows[0], 8, 8, map[rune]int{'A': 3})}}
-	both, _ := facesOf(game, []*Source{pack})
+	both, _, _ := facesOf(game, []*Source{pack})
 	g := faceOf(withFace(0, both))
 	if g == nil || g.more != f || g.adv[textNormal]['A'] != 4 || g.adv[textNormal]['é'] != 6 {
 		t.Fatalf("a pack's letters over the game's: %+v", g)

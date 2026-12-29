@@ -26,6 +26,7 @@ import (
 type letterFace struct {
 	adv  [3]map[rune]int
 	ten  bool
+	uni  bool      // the game's Unicode pages, for wide labels (uidraw_uni.go)
 	tall bool      // the game's own, in cells taller than the letters (uidraw_default8.go)
 	png  []byte    // a pack's letters, or the game's
 	pngs [3][]byte // MinecraftTen: drawn for each text size
@@ -75,14 +76,14 @@ func addFace(data []byte, read func([]byte) *letterFace) int {
 }
 
 // facesOf are the numbers of the packs' own letters (the game's, beyond ASCII, for what those
-// lack or without them) and of the MinecraftTen letters (0: none).
-func facesOf(game *Source, packs []*Source) (letters, ten int) {
+// lack or without them), of the MinecraftTen letters and of the Unicode pages' (0: none).
+func facesOf(game *Source, packs []*Source) (letters, ten, uni int) {
 	for i := len(packs) - 1; i >= 0 && letters == 0; i-- {
 		if data, ok := packs[i].File("font/default8.png"); ok {
 			letters = addFace(data, readLetters)
 		}
 	}
-	own := gameLetters(func(name string) ([]byte, bool) {
+	gameFile := func(name string) ([]byte, bool) {
 		if game != nil {
 			if data, ok := game.File("font/" + name); ok {
 				return data, true
@@ -94,6 +95,15 @@ func facesOf(game *Source, packs []*Source) (letters, ten int) {
 		}
 		data, err := os.ReadFile(filepath.Join(fonts, "font", name))
 		return data, err == nil
+	}
+	own := gameLetters(gameFile)
+	uni = uniLetters(func(name string) ([]byte, bool) {
+		for i := len(packs) - 1; i >= 0; i-- {
+			if data, ok := packs[i].File("font/" + name); ok {
+				return data, true
+			}
+		}
+		return gameFile(name)
 	})
 	if letters == 0 {
 		letters = own
@@ -118,7 +128,7 @@ func facesOf(game *Source, packs []*Source) (letters, ten int) {
 			}
 		}
 	}
-	return letters, ten
+	return letters, ten, uni
 }
 
 // readLetters reads a default8.png: 16 x 16 cells laid out as Java's ascii.png from the third row
@@ -575,8 +585,10 @@ func (b *builder) letterProviders(height, ascent int) []map[string]any {
 	return ps
 }
 
-// writeFaces writes the letters' pictures and the fonts of the MinecraftTen text.
+// writeFaces writes the letters' pictures and the fonts of the MinecraftTen text and of wide
+// labels.
 func (b *builder) writeFaces() {
+	b.writeUni()
 	if f := faceOf(withFace(0, b.lib().letters)); f != nil {
 		b.files["assets/"+Namespace+"/textures/font/letters.png"] = f.png
 		if f.more != nil {

@@ -64,7 +64,7 @@ func gameLetters(file func(name string) ([]byte, bool)) int {
 	return addFace(key, func([]byte) *letterFace { return readGameLetters(meta, sheets) })
 }
 
-// readGameLetters packs the letters beyond ASCII into a sheet of their own.
+// readGameLetters packs the Latin letters and signs beyond ASCII into a sheet of their own.
 func readGameLetters(meta []byte, sheets [][]byte) *letterFace {
 	var m struct {
 		Height int `json:"ascii_character_height"`
@@ -95,7 +95,9 @@ func readGameLetters(meta []byte, sheets [][]byte) *letterFace {
 		for y := 0; y+m.Height <= img.Bounds().Dy() && row < len(default8Rows); y, row = y+m.Height, row+1 {
 			for x, r := range []rune(default8Rows[row]) {
 				at := image.Rect(x*cw, y, (x+1)*cw, y+m.Height)
-				if r > 127 && inkWidth(img, at) > 0 {
+				// Latin letters, punctuation and currency signs: the boxes and Greek of the
+				// sheet are not worth their memory in every font (the client draws them).
+				if (r > 127 && r < 0x370 || r >= 0x2000 && r < 0x2150) && inkWidth(img, at) > 0 {
 					cells, runes = append(cells, img.SubImage(at).(*image.NRGBA)), append(runes, r)
 				}
 			}
