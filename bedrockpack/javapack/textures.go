@@ -71,6 +71,7 @@ var renames = map[string]string{
 	"item/door_iron": "iron_door", "item/minecart_normal": "minecart", "item/sign": "oak_sign",
 	"item/redstone_dust": "redstone", "item/dye_powder_black": "black_dye", "item/dye_powder_white": "white_dye",
 	"item/clock_item": "clock_00", "item/compass_item": "compass_16", "item/bed_red": "red_bed",
+	"item/chain": "iron_chain", "block/chain": "iron_chain", // renamed in Java 1.21.9
 }
 
 // colours are Bedrock colour names that differ.

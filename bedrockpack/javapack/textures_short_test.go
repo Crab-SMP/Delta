@@ -20,3 +20,12 @@ func TestJavaTextureForBedrockShortNames(t *testing.T) {
 		}
 	}
 }
+
+// A name Java has since changed: Bedrock still calls it the old way.
+func TestRenamedTexture(t *testing.T) {
+	for _, kind := range []string{"item", "block"} {
+		if got, ok := javaTextureFor(kind, "chain"); !ok || got != kind+"/iron_chain" {
+			t.Errorf("%s chain: %q %v", kind, got, ok)
+		}
+	}
+}
