@@ -835,10 +835,11 @@ type uiBand struct {
 // srcRow is the source row of row k of a nine-slice drawn h tall.
 func (ni *nineInfo) srcRow(k, h int) int {
 	if h < ni.t+ni.b {
-		if k < h/2 {
-			return min(k, ni.sh-1)
+		// Lower than its two borders: the bottom one is drawn over the top one, as the game does.
+		if k >= h-ni.b {
+			return max(0, ni.sh-(h-k))
 		}
-		return max(0, ni.sh-(h-k))
+		return min(k, ni.sh-1)
 	}
 	switch {
 	case k < ni.t:
