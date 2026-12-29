@@ -87,6 +87,9 @@ where the code is, and how to test it.
     client gets the step when there is room. Dropping that part lets the two drift apart unseen.
   - The step up also runs for a player that lands beside a low block in the same tick (a carpet): BDS
     then leaves it at its old height for that tick, and it lands one later than on Java. Not handled.
+  - BDS's positions are float32: a player at a wall at x 1000 is 0.000012 inside it. The boxes allow for
+    that rounding by the size of the coordinate (`slack`); with a fixed 0.000001 the model walked through
+    the wall and gave a correction every few ticks.
   - Left: whether a player just catches the edge of a block hangs on millimetres, and one that is up
     there on BDS and falls on Java ends up to a block apart.
 - `UpdateAttributes.Tick` is the input the attribute belongs to: the "no sprint" of an input before a
@@ -181,6 +184,7 @@ where the code is, and how to test it.
 - Measuring: on a loaded PC BDS skips ticks (its player's line in the log repeats the one before, up to a
   third of them) and that alone causes corrections. Compare two builds back to back, several runs each,
   and look at that share: the same build gave 0 to 3 blocks for one course.
+  The build that runs first often gets the slower server: run A B B A.
 - Java stretches a diagonal input to length 1 after its 0.98 (`modifyInputSpeedForSquareMovement`): a
   diagonal accelerates with 1.0, everything else with 0.98 (`javaAccel`). A model with 0.98 never meets
   the client again and stays switched on.
