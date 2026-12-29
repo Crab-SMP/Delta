@@ -653,7 +653,9 @@ func (p *Player) sendInput() {
 	// player without a jump (water, ladders, flight) it is told as it is.
 	jumped := jumpKey && m.wasOnGround && !m.onGround && delta[1] > 0
 	swims := !p.self.flying && w != nil && w.at(vec3d(m.sim.srv.Pos)).Liquid != bdsphys.LiquidNone
-	heldOnGround := !jumped && !p.self.flying && !p.keyLifts(&m.sim.srv, w)
+	// A rider never leaves the ground itself: the key is the horse's then, which charges its jump while it is held.
+	riding := p.ents.ride.uniq != 0
+	heldOnGround := !jumped && !p.self.flying && !riding && !p.keyLifts(&m.sim.srv, w)
 	if jumpKey && !heldOnGround {
 		// BDS toggles the flight of a player that may fly itself when JumpDown comes on twice
 		// within a few ticks (Bedrock's double tap), without saying so in its abilities. The Java
@@ -661,7 +663,7 @@ func (p *Player) sendInput() {
 		// both, a double-tap take-off turned flight on and off again and BDS simulated a fall
 		// under the flying client (and flew under a client that had landed). So a player that
 		// may fly sends no JumpDown; jumping and flying up need Jumping and WantUp only.
-		if !p.self.canFly() {
+		if riding || !p.self.canFly() {
 			flags.Set(packet.InputFlagJumpDown)
 		}
 		flags.Set(packet.InputFlagJumping)
@@ -680,7 +682,7 @@ func (p *Player) sendInput() {
 	// told one input later (below) and BDS gets the jump and its sprint boost first.
 	// In water the Java client does no ground jump (it swims up), so BDS must not get one either:
 	// a StartJump from the pool floor made it jump 0.42 and land 0.4 blocks above the client.
-	if jumped && !swims && (!p.self.flying || m.flyChange == 1) {
+	if jumped && !riding && !swims && (!p.self.flying || m.flyChange == 1) {
 		flags.Set(packet.InputFlagStartJumping)
 	}
 	m.wasJumpKey = jumpKey

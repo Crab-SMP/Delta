@@ -68,6 +68,32 @@ func TestHeldJumpOnlyWhenGoingUp(t *testing.T) {
 	}
 }
 
+// A rider's jump key is the horse's: it is told as long as it is held, and is no jump of the player.
+func TestRiderHoldsJump(t *testing.T) {
+	for _, mode := range []int32{GameSurvival, GameCreative} {
+		p, take := movePlayer(t)
+		p.self.mode = mode
+		tick(t, p, 0, mgl64.Vec3{0.5, 64, 0.5}, 0, 0, true)
+		p.ents.ride.uniq = 7
+		take()
+		for i, key := range []byte{keyJump, keyJump, keyJump, 0} {
+			tick(t, p, key, mgl64.Vec3{0.5, 64, 0.5}, 0, 0, true)
+			f := take()[0].InputData
+			for _, flag := range []int{packet.InputFlagJumping, packet.InputFlagJumpDown, packet.InputFlagJumpCurrentRaw} {
+				if f.Load(flag) != (key != 0) {
+					t.Errorf("mode %d, tick %d: flag %d is %v", mode, i, flag, f.Load(flag))
+				}
+			}
+			if f.Load(packet.InputFlagStartJumping) {
+				t.Errorf("mode %d, tick %d: the rider jumps", mode, i)
+			}
+			if f.Load(packet.InputFlagJumpPressedRaw) != (i == 0) || f.Load(packet.InputFlagJumpReleasedRaw) != (i == 3) {
+				t.Errorf("mode %d, tick %d: pressed or released at the wrong time", mode, i)
+			}
+		}
+	}
+}
+
 // The sneak key of a jump's own tick reaches BDS a tick later: it would stop the player.
 func TestSneakInJumpTick(t *testing.T) {
 	p, take := movePlayer(t)
