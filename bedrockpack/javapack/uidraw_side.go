@@ -725,8 +725,8 @@ func (b *builder) writeSideFonts(ab *atlasBuilder, sa *SideAtlas) {
 	space := map[string]any{"type": "space", "advances": adv}
 	for dy := 0; dy <= text; dy++ {
 		ps := []any{space}
-		for i, f := range []string{"minecraft:font/ascii.png", "minecraft:font/nonlatin_european.png"} {
-			ps = append(ps, map[string]any{"type": "bitmap", "file": f, "height": 8, "ascent": 7 - dy, "chars": uiFontRows[i]})
+		for _, l := range b.letterRows() {
+			ps = append(ps, l.provider(8, 7-dy))
 		}
 		if sa.span == 0 {
 			for _, s := range sheets {

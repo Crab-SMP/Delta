@@ -18,6 +18,10 @@ var uiWidths = sync.OnceValue(func() map[rune]int {
 	for i, r := range []rune(uiFontChars) {
 		m[r] = int(adv[i] - '0')
 	}
+	adv = []rune(uiAccentAdvances)
+	for i, r := range []rune(uiAccentChars) {
+		m[r] = int(adv[i] - '0')
+	}
 	return m
 })
 

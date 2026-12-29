@@ -368,7 +368,7 @@ func (ui *hudUI) lineFont(ascent int, chars []string, thin bool) []any {
 	for _, s := range ui.sheets {
 		provs = append(provs, map[string]any{"type": "bitmap", "file": s.file, "height": s.h, "ascent": ascent + (s.h-8)/2, "chars": s.rows})
 	}
-	if f := faceOf(withFace(0, ui.b.lib().letters)); f != nil {
+	if f := faceOf(withFace(0, ui.b.lib().letters)); f != nil && !f.tall {
 		provs = append(provs, map[string]any{"type": "bitmap", "file": Namespace + ":font/letters.png", "height": 8, "ascent": ascent, "chars": f.rows})
 	}
 	if thin {

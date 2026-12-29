@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -25,10 +26,13 @@ import (
 type letterFace struct {
 	adv  [3]map[rune]int
 	ten  bool
-	png  []byte    // a pack's letters
+	tall bool      // the game's own, in cells taller than the letters (uidraw_default8.go)
+	png  []byte    // a pack's letters, or the game's
 	pngs [3][]byte // MinecraftTen: drawn for each text size
 	rows []string
 	over float64 // MinecraftTen: the room over its capitals in the cell, GUI pixels
+	// more are the game's letters for what a pack's own lack (adv has them too).
+	more *letterFace
 }
 
 var faces struct {
@@ -70,12 +74,31 @@ func addFace(data []byte, read func([]byte) *letterFace) int {
 	return id
 }
 
-// facesOf are the numbers of the packs' own letters and of the MinecraftTen letters (0: none).
+// facesOf are the numbers of the packs' own letters (the game's, beyond ASCII, for what those
+// lack or without them) and of the MinecraftTen letters (0: none).
 func facesOf(game *Source, packs []*Source) (letters, ten int) {
 	for i := len(packs) - 1; i >= 0 && letters == 0; i-- {
 		if data, ok := packs[i].File("font/default8.png"); ok {
 			letters = addFace(data, readLetters)
 		}
+	}
+	own := gameLetters(func(name string) ([]byte, bool) {
+		if game != nil {
+			if data, ok := game.File("font/" + name); ok {
+				return data, true
+			}
+		}
+		_, fonts := perlinFind()
+		if fonts == "" {
+			return nil, false
+		}
+		data, err := os.ReadFile(filepath.Join(fonts, "font", name))
+		return data, err == nil
+	})
+	if letters == 0 {
+		letters = own
+	} else if own != 0 {
+		letters = withMore(letters, own)
 	}
 	all := packs
 	if game != nil {
@@ -476,21 +499,78 @@ func tenLabel(lines []string, size, id int) ([]string, int, float64) {
 type letterSheet struct {
 	file string
 	rows []string
+	// tall: cells half as high again as the letters, which sit at their bottom (accented.png).
+	tall bool
 }
 
-// letterRows are the pictures the text's letters are in: the pack's own over the client's.
-func (b *builder) letterRows() []letterSheet {
-	var out []letterSheet
-	if f := faceOf(withFace(0, b.lib().letters)); f != nil {
-		out = append(out, letterSheet{Namespace + ":font/letters.png", f.rows})
+// provider is the sheet's bitmap font provider for letters height pixels tall at ascent.
+func (l letterSheet) provider(height, ascent int) map[string]any {
+	if l.tall {
+		height, ascent = height*3/2, ascent+height*3/8
 	}
-	return append(out, letterSheet{"minecraft:font/ascii.png", uiFontRows[0]}, letterSheet{"minecraft:font/nonlatin_european.png", uiFontRows[1]})
+	return map[string]any{"type": "bitmap", "file": l.file, "height": height, "ascent": ascent, "chars": l.rows}
+}
+
+// clientLetterSheets are the client's own pictures of the letters the drawn text shifts.
+func clientLetterSheets() []letterSheet {
+	return []letterSheet{{file: "minecraft:font/ascii.png", rows: uiFontRows[0]},
+		{file: "minecraft:font/nonlatin_european.png", rows: uiFontRows[1]},
+		{file: "minecraft:font/accented.png", rows: uiAccentRows, tall: true}}
+}
+
+// letterRows are the pictures the text's letters are in: the pack's own and the game's over
+// the client's.
+func (b *builder) letterRows() []letterSheet {
+	sheets := clientLetterSheets()
+	f := faceOf(withFace(0, b.lib().letters))
+	if f == nil {
+		return sheets
+	}
+	own := []letterSheet{{file: Namespace + ":font/letters.png", rows: f.rows, tall: f.tall}}
+	if f.more != nil {
+		own = append(own, letterSheet{file: Namespace + ":font/letters2.png", rows: f.more.rows, tall: true})
+	}
+	if f.tall || f.more != nil {
+		sheets = sheets[:2] // the game's letters have the accented ones
+	}
+	return append(own, sheets...)
+}
+
+// withMore is the number of a pack's letters with the game's for what they lack.
+func withMore(pack, game int) int {
+	f, g := faceOf(withFace(0, pack)), faceOf(withFace(0, game))
+	key := append([]byte("more "+strconv.Itoa(game)+" "), f.png...)
+	return addFace(key, func([]byte) *letterFace {
+		out := *f
+		out.more = g
+		for ts := range out.adv {
+			out.adv[ts] = maps.Clone(g.adv[ts])
+			maps.Copy(out.adv[ts], f.adv[ts])
+		}
+		return &out
+	})
+}
+
+// ownAdvances are the advances of the letters in f's own picture at size ts.
+func (f *letterFace) ownAdvances(ts int) map[rune]int {
+	if f.more == nil {
+		return f.adv[ts]
+	}
+	m := map[rune]int{}
+	for _, row := range f.rows {
+		for _, r := range row {
+			if r != 0 {
+				m[r] = f.adv[ts][r]
+			}
+		}
+	}
+	return m
 }
 
 func (b *builder) letterProviders(height, ascent int) []map[string]any {
 	var ps []map[string]any
 	for _, l := range b.letterRows() {
-		ps = append(ps, map[string]any{"type": "bitmap", "file": l.file, "height": height, "ascent": ascent, "chars": l.rows})
+		ps = append(ps, l.provider(height, ascent))
 	}
 	return ps
 }
@@ -499,6 +579,9 @@ func (b *builder) letterProviders(height, ascent int) []map[string]any {
 func (b *builder) writeFaces() {
 	if f := faceOf(withFace(0, b.lib().letters)); f != nil {
 		b.files["assets/"+Namespace+"/textures/font/letters.png"] = f.png
+		if f.more != nil {
+			b.files["assets/"+Namespace+"/textures/font/letters2.png"] = f.more.png
+		}
 	}
 	f := faceOf(withFace(0, b.lib().ten))
 	if f == nil {

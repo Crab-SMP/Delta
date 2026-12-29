@@ -2063,9 +2063,7 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 					size = textNormal
 				}
 			}
-			if b.data.Side == nil {
-				size = withFace(size, b.lib.letters)
-			}
+			size = withFace(size, b.lib.letters)
 			lines := wrapText(t, n.w, size)
 			lh := float64(sizedLineHeight(size))
 			if n.lines != nil {

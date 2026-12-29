@@ -31,7 +31,7 @@ import (
 // The fonts hold:
 //
 //   - space glyphs, +-1 .. +-512 pixels;
-//   - the client's own text glyphs (its ascii and nonlatin_european sheets, pointed at, nothing
+//   - the client's own text glyphs (its ascii, nonlatin_european and accented sheets, pointed at, nothing
 //     copied), so text can be put at any height too;
 //   - nine-sliced textures, cut in bands of at most one line: for every band a texture can give
 //     (its rows from the top border, the middle, the bottom border), the left and the right
@@ -1381,9 +1381,17 @@ func (b *builder) writeUIFonts(ab *atlasBuilder, at *DrawAtlas) {
 	for dy := 0; dy <= uiMaxDY; dy++ {
 		ascent := func(v int) *int { return &v }
 		ps := []provider{{Type: "space", Advances: adv}}
-		for _, l := range b.letterRows() {
-			ps = append(ps, provider{Type: "bitmap", File: l.file, Height: 8, Ascent: ascent(7 - dy), Chars: l.rows})
+		letters := func(ps []provider, height, at int) []provider {
+			for _, l := range b.letterRows() {
+				h, a := height, at
+				if l.tall {
+					h, a = height*3/2, at+height*3/8
+				}
+				ps = append(ps, provider{Type: "bitmap", File: l.file, Height: h, Ascent: ascent(a), Chars: l.rows})
+			}
+			return ps
 		}
+		ps = letters(ps, 8, 7-dy)
 		// Every picture's piece is drawn from a line's top, on its own line or the one above
 		// (resolveLines): two fonts hold the sheets.
 		if dy%uiRow == 0 {
@@ -1396,9 +1404,7 @@ func (b *builder) writeUIFonts(ab *atlasBuilder, at *DrawAtlas) {
 		b.files["assets/"+Namespace+"/font/ui"+strconv.Itoa(dy)+".json"] = data
 
 		small := []provider{{Type: "space", Advances: map[string]float64{" ": float64(smallAdvance(4))}}}
-		for _, l := range b.letterRows() {
-			small = append(small, provider{Type: "bitmap", File: l.file, Height: 6, Ascent: ascent(6 - dy), Chars: l.rows})
-		}
+		small = letters(small, 6, 6-dy)
 		small = append(small, provider{Type: "reference", ID: "minecraft:include/unifont"})
 		data, _ = json.Marshal(map[string]any{"providers": small})
 		b.files["assets/"+Namespace+"/font/us"+strconv.Itoa(dy)+".json"] = data
@@ -1408,7 +1414,11 @@ func (b *builder) writeUIFonts(ab *atlasBuilder, at *DrawAtlas) {
 		ascent := func(v int) *int { return &v }
 		large := []provider{{Type: "space", Advances: map[string]float64{" ": float64(largeAdvance(4))}}}
 		for _, l := range b.letterRows() {
-			large = append(large, provider{Type: "bitmap", File: l.file, Height: 12, Ascent: ascent(7 - dy), Chars: l.rows})
+			h, a := 12, 7-dy
+			if l.tall {
+				h, a = 18, 11-dy
+			}
+			large = append(large, provider{Type: "bitmap", File: l.file, Height: h, Ascent: ascent(a), Chars: l.rows})
 		}
 		large = append(large, provider{Type: "reference", ID: "minecraft:include/unifont"})
 		data, _ := json.Marshal(map[string]any{"providers": large})

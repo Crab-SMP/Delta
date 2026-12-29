@@ -22,7 +22,7 @@ import (
 //	DELTA_UI_PACK    an unpacked Bedrock pack with form screens
 //	DELTA_UI_SAMPLES a folder of <screen>/sample.json ({"title", "body", "buttons": [{"text", "image"}]};
 //	                 a custom form: "elements" (FormElementIn's fields) and "open")
-//	DELTA_UI_ASCII   the client's assets/minecraft/textures/font folder (ascii.png, nonlatin_european.png)
+//	DELTA_UI_ASCII   the client's assets/minecraft/textures/font folder (ascii.png, nonlatin_european.png, accented.png)
 //	DELTA_UI_OUT     where to write <screen>.png
 //	DELTA_UI_SMALL   set: the small layout (screens wider than SmallWidth scaled down)
 func TestDrawScreensPreview(t *testing.T) {
@@ -88,7 +88,7 @@ func TestDrawScreensPreview(t *testing.T) {
 	}
 	files := unzipAll(t, res.Zip)
 	if fontDir != "" {
-		for _, n := range []string{"ascii.png", "nonlatin_european.png"} {
+		for _, n := range []string{"ascii.png", "nonlatin_european.png", "accented.png"} {
 			if b, err := os.ReadFile(filepath.Join(fontDir, n)); err == nil {
 				files["assets/minecraft/textures/font/"+n] = b
 			}

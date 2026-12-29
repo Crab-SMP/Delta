@@ -186,7 +186,7 @@ func TestSidebar(t *testing.T) {
 	}
 	files := unzipAll(t, res.Zip)
 	// Stand-ins for the client's text sheets: every letter a filled 5 x 7 box.
-	for _, n := range []string{"ascii.png", "nonlatin_european.png"} {
+	for _, n := range []string{"ascii.png", "nonlatin_european.png", "accented.png"} {
 		img := image.NewNRGBA(image.Rect(0, 0, 128, 128))
 		for y := 0; y < 128; y++ {
 			for x := 0; x < 128; x++ {
@@ -339,7 +339,7 @@ func TestSidebarPreview(t *testing.T) {
 		t.Fatalf("no sidebar: %v", res.Stats.Missing)
 	}
 	files := unzipAll(t, res.Zip)
-	for _, n := range []string{"ascii.png", "nonlatin_european.png"} {
+	for _, n := range []string{"ascii.png", "nonlatin_european.png", "accented.png"} {
 		if b, err := os.ReadFile(filepath.Join(os.Getenv("DELTA_UI_ASCII"), n)); err == nil {
 			files["assets/minecraft/textures/font/"+n] = b
 		}

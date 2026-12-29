@@ -462,8 +462,8 @@ func (ui *hudUI) finish() {
 	ui.ov.Elems = elems
 	ui.hudGlyphs()
 	ui.thinLetters()
-	if f := faceOf(withFace(0, b.lib().letters)); f != nil {
-		ui.ov.Letters = f.adv[textNormal]
+	if f := faceOf(withFace(0, b.lib().letters)); f != nil && !f.tall {
+		ui.ov.Letters = f.ownAdvances(textNormal)
 		b.files["assets/"+Namespace+"/textures/font/letters.png"] = f.png
 	}
 	for k := range elems {
