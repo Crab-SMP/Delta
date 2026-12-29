@@ -178,3 +178,23 @@ func TestBlocksBounce(t *testing.T) {
 		blocksNear(t, c.name+" velocity", s.Vel[1], (-before.Vel[1]*c.back-0.08)*0.98)
 	}
 }
+
+func TestBlocksWeaving(t *testing.T) {
+	at := Default()
+	at.Weaving = true
+	s := Step(blocksState(0.5, 0, 0.5, true), &Input{}, &at, blocksWorld{}.fill(0, 0, 0, 0, 0, 0, blocksWeb))
+	if s.Slow != (Vec3{0.5, 0.25, 0.5}) {
+		t.Errorf("in a web: %v", s.Slow)
+	}
+	// Without a web the effect changes nothing.
+	bush := Block{Kind: KindBerryBush}
+	s = Step(blocksState(0.5, 0, 0.5, true), &Input{}, &at, blocksWorld{}.fill(0, 0, 0, 0, 0, 0, bush))
+	if s.Slow != (Vec3{0.8, 0.75, 0.8}) {
+		t.Errorf("in a bush: %v", s.Slow)
+	}
+	w := blocksWorld{}.fill(0, 0, 0, 0, 0, 0, blocksWeb).fill(0, 1, 0, 0, 1, 0, bush)
+	s = Step(blocksState(0.5, 0, 0.5, true), &Input{}, &at, w)
+	if s.Slow != (Vec3{0.25, 0.05, 0.25}) {
+		t.Errorf("in a web and a bush: %v", s.Slow)
+	}
+}

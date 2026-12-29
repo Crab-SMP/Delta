@@ -290,7 +290,7 @@ type recInput struct {
 
 var (
 	inputLine = regexp.MustCompile(`MV input .*?tick=(\d+) pos="(\S+) (\S+) (\S+)" delta="\S+ \S+ \S+" yaw=(\S+) mv="\[(\S+) (\S+)\]" flags=(\S*)`)
-	rowLine   = regexp.MustCompile(`(?:MVS |;)(\d+) (\S+) (\S+) (\S+) (\S+) (\S+) (\S+) ([gG-])\S*`)
+	rowLine   = regexp.MustCompile(`(?:MVS |;)(\d+) (\S+) (\S+) (\S+) (\S+) (\S+) (\S+) ([gG-])[^;\s]*`)
 )
 
 func num(s string) float64 { v, _ := strconv.ParseFloat(s, 64); return v }
@@ -390,7 +390,7 @@ func match(rows []recRow, in []recInput, place func(int) mgl64.Vec3) []*recRow {
 						pen = 1e-4
 					}
 					if s == 0 && rows[i].pos != rows[i-1].pos {
-						continue
+						pen = 0.02 // no input came: the server moves the player on by itself
 					}
 					if s > 2 {
 						pen = 0.001 * float64(s)
@@ -411,9 +411,7 @@ func match(rows []recRow, in []recInput, place func(int) mgl64.Vec3) []*recRow {
 		}
 	}
 	for i := n - 1; i >= 0; i-- {
-		if i == n-1 || out[j] == nil {
-			out[j] = &rows[i]
-		}
+		out[j] = &rows[i] // of several the first: the others came without an input
 		j -= int(from[i][j])
 	}
 	return out

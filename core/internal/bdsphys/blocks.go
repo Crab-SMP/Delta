@@ -126,13 +126,17 @@ func (t *tick) insideBlocks() {
 		b[a] += insideBy
 		b[a+3] -= insideBy
 	}
+	web, other := false, false
 	t.around(b, func(x, y, z int, bl Block) bool {
 		switch bl.Kind {
 		case KindWeb:
+			web = true
 			t.slow(Vec3{0.25, 0.05, 0.25})
 		case KindPowderSnow:
+			other = true
 			t.slow(Vec3{0.9, 1.5, 0.9})
 		case KindBerryBush:
+			other = true
 			t.slow(Vec3{0.8, 0.75, 0.8})
 		case KindHoney:
 			t.honey(x, y, z)
@@ -141,6 +145,10 @@ func (t *tick) insideBlocks() {
 		}
 		return true
 	})
+	// Weaving only changes a web, and not when powder snow or a bush slows as well.
+	if web && !other && t.at.Weaving && s.Slowed {
+		s.Slow = Vec3{0.5, 0.25, 0.5}
+	}
 	if !s.OnGround || s.Sneaking || s.Vel[1] >= 0.1 {
 		return
 	}
