@@ -1,0 +1,155 @@
+package bdsphys
+
+import "testing"
+
+// pool is water below y (sources) on a floor at -1, with stone where the test puts it.
+type pool struct {
+	below int
+	set   map[[3]int]Block
+}
+
+func (p pool) Block(x, y, z int) Block {
+	if b, ok := p.set[[3]int{x, y, z}]; ok {
+		return b
+	}
+	switch {
+	case y < 0:
+		return Block{Boxes: []Box{{0, 0, 0, 1, 1, 1}}, Solid: true}
+	case y < p.below:
+		return Block{Liquid: LiquidWater}
+	}
+	return Block{Air: true}
+}
+
+func waterTick(s State, in Input, w World) *tick {
+	at := Default()
+	return &tick{s: &s, in: &in, at: &at, w: w}
+}
+
+func player(x, y, z float32) State {
+	return State{Pos: Vec3{x, y, z}, Width: 0.6, Height: 1.8}
+}
+
+func close32(a, b float32) bool { return abs(a-b) < 1e-5 }
+
+func TestWaterSensing(t *testing.T) {
+	w := pool{below: 10}
+	for _, c := range []struct {
+		y    float32
+		want bool
+	}{{9.59, true}, {9.61, false}, {9, true}} {
+		tk := waterTick(player(0.5, c.y, 0.5), Input{}, w)
+		tk.senseWater()
+		if tk.s.InWater != c.want {
+			t.Errorf("feet at %v: in water %v", c.y, tk.s.InWater)
+		}
+	}
+	// The head: eyes above the surface or below it.
+	tk := waterTick(player(0.5, 8.3, 0.5), Input{}, w)
+	tk.senseWater()
+	if !tk.s.HeadInWater {
+		t.Error("head at 9.92 is in the water")
+	}
+	tk = waterTick(player(0.5, 8.4, 0.5), Input{}, w)
+	tk.senseWater()
+	if tk.s.HeadInWater {
+		t.Error("head at 10.02 is out of the water")
+	}
+}
+
+func TestWaterSink(t *testing.T) {
+	w := pool{below: 100}
+	s := player(0.5, 50, 0.5)
+	for range 100 {
+		s = Step(s, &Input{}, &Attributes{Speed: 0.1, UnderwaterSpeed: 0.02, FrictionModifier: 1, AirDragModifier: 1}, w)
+	}
+	if !close32(s.Vel[1], -0.025) {
+		t.Errorf("sinking at %v", s.Vel[1])
+	}
+}
+
+func TestWaterJumpAndSneak(t *testing.T) {
+	w := pool{below: 10}
+	s := player(0.5, 5, 0.5)
+	s.InWater, s.HeadInWater = true, true
+	tk := waterTick(s, Input{Jump: true}, w)
+	if !tk.swimUp() || !close32(tk.s.Vel[1], 0.04) {
+		t.Errorf("jump in water: %v", tk.s.Vel[1])
+	}
+	tk = waterTick(s, Input{Sneak: true}, w)
+	tk.swimControl()
+	if !close32(tk.s.Vel[1], -0.04) {
+		t.Errorf("sneak in water: %v", tk.s.Vel[1])
+	}
+}
+
+func TestWaterSwim(t *testing.T) {
+	w := pool{below: 10}
+	s := player(0.5, 5, 0.5)
+	s.InWater, s.HeadInWater, s.Sprinting = true, true, true
+	tk := waterTick(s, Input{Move: [2]float32{0, 1}}, w)
+	tk.swimControl()
+	if !tk.s.Swimming {
+		t.Fatal("sprinting under water starts swimming")
+	}
+	tk.in.Pitch = 90 // looking down
+	tk.s.Height = 0.6
+	tk.swimControl()
+	if !close32(tk.s.Vel[1], -0.085) {
+		t.Errorf("swimming down: %v", tk.s.Vel[1])
+	}
+	tk.s.Sprinting = false
+	tk.in.Move = [2]float32{}
+	tk.swimControl()
+	if tk.s.Swimming {
+		t.Error("swimming goes on without sprint and input")
+	}
+}
+
+func TestWaterDepthStrider(t *testing.T) {
+	s := player(0.5, 0, 0.5)
+	s.OnGround = true
+	tk := waterTick(s, Input{}, pool{below: 10})
+	tk.at.DepthStrider = 3
+	tk.waterSpeed()
+	if !close32(tk.speed, 0.1) {
+		t.Errorf("speed %v", tk.speed)
+	}
+	tk.s.Vel = Vec3{1, 1, 1}
+	tk.waterDrag()
+	if !close32(tk.s.Vel[0], 0.546) || !close32(tk.s.Vel[1], 0.8) {
+		t.Errorf("drag %v", tk.s.Vel)
+	}
+}
+
+func TestWaterFlow(t *testing.T) {
+	w := pool{below: 0, set: map[[3]int]Block{
+		{0, 0, 0}: {Liquid: LiquidWater},
+		{1, 0, 0}: {Liquid: LiquidWater, Depth: 1},
+	}}
+	tk := waterTick(player(0.5, 0, 0.5), Input{}, w)
+	tk.senseWater()
+	if !close32(tk.s.Vel[0], 0.014) || tk.s.Vel[2] != 0 {
+		t.Errorf("push %v", tk.s.Vel)
+	}
+}
+
+func TestWaterClimbOut(t *testing.T) {
+	stone := Block{Boxes: []Box{{0, 0, 0, 1, 1, 1}}, Solid: true}
+	w := pool{below: 10, set: map[[3]int]Block{{1, 9, 0}: stone}}
+	s := player(0.7, 9.5, 0.5)
+	s.CollidedX = true
+	tk := waterTick(s, Input{}, w)
+	tk.how, tk.yBefore = travelWater, 9.5
+	tk.climbOut()
+	if tk.s.Vel[1] != 0.3 {
+		t.Errorf("at the edge: %v", tk.s.Vel[1])
+	}
+	tk = waterTick(player(0.7, 8, 0.5), Input{}, w)
+	tk.s.CollidedX = true
+	tk.how, tk.yBefore = travelWater, 8
+	tk.climbOut()
+	if tk.s.Vel[1] != 0 {
+		t.Errorf("under water: %v", tk.s.Vel[1])
+	}
+}

@@ -436,7 +436,12 @@ func (r *replay) run() {
 		return at.Add(d)
 	}
 	pull := func(s *bdsphys.State, a *ahead, client mgl64.Vec3) {
-		s.Pos, a.pos = f32(near(f64(s.Pos), client)), near(a.pos, client)
+		// It goes into the velocity, so blocks stop it.
+		d := near(f64(s.Pos), client).Sub(f64(s.Pos))
+		for k := range s.Vel {
+			s.Vel[k] += float32(d[k])
+		}
+		a.pos = near(a.pos, client)
 	}
 	type fork struct {
 		s    bdsphys.State
@@ -464,7 +469,7 @@ func (r *replay) run() {
 		}
 		srv := r.at[i]
 		if r.show {
-			line := fmt.Sprintf("%4d yaw %4.0f mv %5.2f %5.2f sim %9.4f %9.4f %9.4f v %7.4f %7.4f %7.4f %d", in.tick, in.in.Yaw, in.in.Move[0], in.in.Move[1], s.Pos[0], s.Pos[1], s.Pos[2], s.Vel[0], s.Vel[1], s.Vel[2], b2i(s.OnGround)) + fmt.Sprintf(" snt %.2f %.2f", in.mv[0], in.mv[1])
+			line := fmt.Sprintf("%4d yaw %4.0f mv %5.2f %5.2f sim %9.4f %9.4f %9.4f v %7.4f %7.4f %7.4f %d", in.tick, in.in.Yaw, in.in.Move[0], in.in.Move[1], s.Pos[0], s.Pos[1], s.Pos[2], s.Vel[0], s.Vel[1], s.Vel[2], b2i(s.OnGround)) + fmt.Sprintf(" snt %.2f %.2f cli %.4f %.4f %.4f", in.mv[0], in.mv[1], in.pos[0], in.pos[1], in.pos[2])
 			if srv != nil {
 				d := srv.pos.Sub(f64(s.Pos))
 				line += fmt.Sprintf(" srv %9.4f %9.4f %9.4f %d off %7.4f %7.4f %7.4f", srv.pos[0], srv.pos[1], srv.pos[2], b2i(srv.ground), d[0], d[1], d[2])

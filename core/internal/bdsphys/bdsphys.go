@@ -136,9 +136,13 @@ type State struct {
 	Slow   Vec3
 
 	// What the end of the last tick found around the player, for climbing.
-	InScaffolding, OnScaffolding   bool
-	InPowderSnow, OnPowderSnow     bool
+	InScaffolding, OnScaffolding bool
+	// CanAscend: the block the player is in lets it up; CanDescend: the one below lets it down.
+	CanAscend, CanDescend          bool
 	DescendScaffolding, WallClimbs bool
+
+	// BoostTicks is how long a firework still pushes a gliding player.
+	BoostTicks int
 
 	// Stuck counts the ticks the player has been inside of a block, up to 2.
 	Stuck uint8

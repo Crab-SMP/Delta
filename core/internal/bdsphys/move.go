@@ -22,6 +22,9 @@ func (t *tick) jump() {
 	if s.Flying {
 		return
 	}
+	if t.climbJump() {
+		return
+	}
 	if t.swimUp() || !s.OnGround || s.JumpDelay > 0 {
 		return
 	}
@@ -104,7 +107,7 @@ func (t *tick) accelerate() {
 
 func (t *tick) gravity() {
 	switch t.how {
-	case travelFly:
+	case travelFly, travelGlide: // they have their own
 	case travelWater:
 		t.waterGravity()
 	case travelLava:

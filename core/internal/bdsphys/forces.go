@@ -1,10 +1,18 @@
 package bdsphys
 
+// What changes a player's motion from outside the plain step: the server's own pushes and teleports, the
+// client's toggles, flying, levitation and the elytra.
+
 // receive takes a teleport and a velocity from the server.
+//
+// A teleport leaves no speed; whether the player is on the ground is kept. The server does not move its
+// player with the first input after it: the caller leaves Step out for that one.
 func (t *tick) receive() {
 	if t.in.Teleport != nil {
-		t.s.Pos = *t.in.Teleport
+		t.s.Pos, t.s.Vel = *t.in.Teleport, Vec3{}
+		t.s.FallDistance = 0
 	}
+	// Knockback, explosions and the like replace the velocity, and the tick then goes as any other.
 	if t.in.Motion != nil {
 		t.s.Vel = *t.in.Motion
 	}
@@ -38,27 +46,62 @@ func (t *tick) toggles() {
 
 // wish sets t.local.
 func (t *tick) wish() {
+	s := t.s
+	if s.Gliding && !s.InWater && !s.InLava && !s.Flying {
+		t.local = Vec3{} // the keys do nothing on an elytra
+		return
+	}
 	m := t.in.Move
 	if l := sqrt(m[0]*m[0] + m[1]*m[1]); l > 1 {
 		m[0], m[1] = m[0]/l, m[1]/l
 	}
-	if (t.sneaked || t.s.Crawling) && !t.s.Swimming && !t.s.Flying {
-		m[0], m[1] = m[0]*0.3, m[1]*0.3
+	// The slowing looks at the sneaking of the tick before: it starts and ends one tick late.
+	if (t.sneaked || s.Crawling) && !s.Swimming && !s.Flying {
+		k := min(0.3+0.15*float32(t.at.SwiftSneak), 1)
+		m[0], m[1] = m[0]*k, m[1]*k
 	}
 	t.local = Vec3{m[0], 0, m[1]}
 }
 
 // jumpSpeed is the velocity a jump from the ground starts with.
-func (t *tick) jumpSpeed() float32 { return 0.42 + 0.1*float32(t.at.JumpBoost) }
+func (t *tick) jumpSpeed() float32 {
+	v := 0.42 + 0.1*float32(t.at.JumpBoost)
+	p := t.s.Pos
+	x, y, z := floor(p[0]), floor(p[1]), floor(p[2])
+	if t.w.Block(x, y, z).Kind == KindHoney || float32(y) == p[1] && t.w.Block(x, y-1, z).Kind == KindHoney {
+		v *= 0.6
+	}
+	return v
+}
 
 // flyKeys: up and down while flying.
-func (t *tick) flyKeys() {}
+func (t *tick) flyKeys() {
+	if !t.s.Flying {
+		return
+	}
+	switch in := t.in; {
+	case in.Ascend && in.Descend:
+		t.s.Vel[1] = 0
+	case in.Ascend:
+		t.s.Vel[1] += 0.15 * t.at.VerticalFly
+	case in.Descend:
+		t.s.Vel[1] -= 0.15 * t.at.VerticalFly
+	}
+}
 
 // flySpeed sets t.speed while flying.
-func (t *tick) flySpeed() { t.speed = t.at.FlySpeed }
+func (t *tick) flySpeed() {
+	t.speed = t.at.FlySpeed
+	if t.s.Sprinting {
+		t.speed *= 2
+	}
+}
 
-// levitate is the levitation effect, before gravity.
-func (t *tick) levitate() {}
-
-// glide is the elytra, after everything else.
-func (t *tick) glide() {}
+// levitate is the levitation effect, in the place of gravity.
+func (t *tick) levitate() {
+	if t.at.Levitation == 0 {
+		return
+	}
+	t.s.Vel[1] = t.s.Vel[1]*0.8 + 0.01*float32(t.at.Levitation)
+	t.s.FallDistance = 0
+}
