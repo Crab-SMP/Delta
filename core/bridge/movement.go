@@ -546,7 +546,9 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 	}
 	// The speed as a difference: the client gets this some ticks later and may have moved otherwise since.
 	dv := vec64(pk.Delta).Sub(e.vel)
-	if !p.self.flying && p.world != nil && !p.javaWet(srv) && !p.javaWet(m.pos) && !p.climbable(srv) {
+	if p.world != nil && !p.self.flying && p.sinksIn(srv) {
+		dv = mgl64.Vec3{} // gone after each tick, for both
+	} else if !p.self.flying && p.world != nil && !p.javaWet(srv) && !p.javaWet(m.pos) && !p.climbable(srv) {
 		same := pk.OnGround && e.ground || pk.OnGround == e.ground && math.Abs(off[1]) < 0.02 && math.Abs(dv[1]) < 0.02
 		switch {
 		case same && !inAir:
@@ -569,6 +571,16 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 func (p *Player) climbable(pos mgl64.Vec3) bool {
 	up, _ := p.climbSpeed(pos)
 	return up > 0
+}
+
+// sinksIn reports whether a player there is in a block that takes its speed each tick: it sinks through at
+// a steady speed, on no arc.
+func (p *Player) sinksIn(pos mgl64.Vec3) bool {
+	switch p.blockName(pos) {
+	case "powder_snow", "web", "sweet_berry_bush":
+		return true
+	}
+	return false
 }
 
 // vehicleCorrectionHooks get vehicle corrections (riding: milestone 2).

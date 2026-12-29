@@ -123,6 +123,12 @@ where the code is, and how to test it.
     right on top of a block was pulled onto it now and then, and each time had the friction of the ground
     for a tick (0.7 blocks behind some ticks later). So it hears 0.0001 more there, and also just before a
     step, which else ends on the ground or not by rounding.
+  - Powder snow and scaffolding count as empty for a flyer that comes from the side, in both games; any
+    other block without known boxes ends the reckoning of the flight, for both players at once.
+  - A teleport that takes back exactly the client's last step is answered without a position: its own
+    step puts it back to the place it last sent. That input says nothing about where the client is.
+- In powder snow, cobwebs and berry bushes both games drop the speed after each tick: a correction there
+  gives the client the place only, no speed and no fall reckoned ahead (`sinksIn`).
 - The jump key held down is only told to BDS while the client goes up (`Jumping`): BDS jumps in any
   input with it that finds the player on the ground, and its player may be down before the client is
   (or stand right after a teleport into the air). Falling and landing with the key held say nothing;

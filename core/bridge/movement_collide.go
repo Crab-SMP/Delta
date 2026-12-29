@@ -322,6 +322,7 @@ func (p *Player) boxesNear(pos, v mgl64.Vec3) bool {
 	}
 	lo[1] -= 0.5 // a fence reaches into the block above it
 	hi[1] += bodyHeight + bdsStep
+	known := true
 	for x := int(math.Floor(lo[0])); x <= int(math.Floor(hi[0])); x++ {
 		for z := int(math.Floor(lo[2])); z <= int(math.Floor(hi[2])); z++ {
 			for y := int(math.Floor(lo[1])); y <= int(math.Floor(hi[1])); y++ {
@@ -331,14 +332,15 @@ func (p *Player) boxesNear(pos, v mgl64.Vec3) bool {
 				}
 				bds, java, ok := p.rem.pal.Boxes(i)
 				if !ok {
-					return false
+					known = known && p.fliesThrough(cube.Pos{x, y, z}, pos)
+					continue
 				}
 				at := mgl64.Vec3{float64(x), float64(y), float64(z)}
 				c.near[0], c.near[1] = addBoxes(c.near[0], bds, at), addBoxes(c.near[1], java, at)
 			}
 		}
 	}
-	return true
+	return known
 }
 
 func addBoxes(to []aabb, bs []blocks.Box, at mgl64.Vec3) []aabb {

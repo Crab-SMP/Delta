@@ -330,7 +330,7 @@ func (p *Player) startAhead(vel mgl64.Vec3, t uint64) bool {
 	m := &p.mv
 	e := m.history[t%historyLen]
 	if t == 0 || t > m.tick || e.tick != t || m.tick-t > aheadTicks || p.self.flying || p.self.dead || p.self.sleeping || m.gliding ||
-		m.held != nil || m.climb.active || m.water.active || p.world == nil || p.javaWet(e.pos) {
+		m.held != nil || m.climb.active || m.water.active || p.world == nil || p.javaWet(e.pos) || p.sinksIn(e.pos) {
 		return false
 	}
 	for _, q := range m.pending {

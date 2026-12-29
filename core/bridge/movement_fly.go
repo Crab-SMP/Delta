@@ -3,6 +3,7 @@ package bridge
 import (
 	"math"
 
+	"github.com/df-mc/dragonfly/server/block/cube"
 	"github.com/go-gl/mathgl/mgl64"
 )
 
@@ -63,19 +64,20 @@ func (p *Player) assistFlight() {
 	h := p.hoverRise(p.mv.at())
 	f.rise += h
 	f.off[1] += h
-	if f.wait != 0 || f.hold || f.settle > 0 {
-		return
-	}
 	// A step up made while sinking ends on the ground, with its friction. A hovering player's speed up
 	// or down is rounding noise for BDS, so that would be left to chance: it hears a little more height
 	// before a step, which gives it a speed up.
 	if next := *f; math.Abs(f.vel[1]) < flyEps {
 		if _, _, ok := p.stepFlight(p.mv.at(), &next, f.accel); ok && next.stepped {
-			f.rise += stepRise - min(f.vel[1], 0)
+			up := stepRise - min(f.vel[1], 0)
+			f.rise += up
+			f.off[1] += up
 			f.vel[1] = stepRise
 		}
 	}
-	f.off = mgl64.Vec3{0, f.rise, 0}
+	if f.wait == 0 && !f.hold && f.settle == 0 {
+		f.off = mgl64.Vec3{0, f.rise, 0}
+	}
 }
 
 // endFlight forgets the server's player. What the client has not got yet stays an offset of its teleport.
@@ -124,7 +126,8 @@ func (p *Player) followFlight() {
 		move = move.Sub(f.given)
 		f.wait = 0
 		if m.fresh {
-			// It has not moved since: a tick behind now, and the next input shows two of its steps.
+			// Its own step took it back to the place it last sent, so it said nothing: it looks a step
+			// behind now, and the next input shows two steps.
 			f.settle = 3
 		}
 	}
@@ -146,7 +149,7 @@ func (p *Player) followFlight() {
 		*f = next
 		return
 	}
-	if !ok || srv.off.Len() > 4*flyMaxOff || srv.waited > flyWait || srv.tries > flyTries {
+	if !ok && f.wait == 0 && f.settle == 0 || srv.off.Len() > 4*flyMaxOff || srv.waited > flyWait || srv.tries > flyTries {
 		p.endFlight()
 		return
 	}
@@ -202,11 +205,12 @@ func (p *Player) followFlight() {
 	// Both players at the tick the client gets it.
 	then, thenPos, clientPos := srv, to, client
 	for i := 0; i < m.lagTicks(); i++ {
-		next, _, ok := p.stepFlight(thenPos, &then, srv.accel)
+		next := then
+		at, _, ok := p.stepFlight(thenPos, &next, srv.accel)
 		if !ok {
 			break // an unknown block: as far apart as they are here
 		}
-		thenPos = next
+		then, thenPos = next, at
 		clientPos, own = p.stepJava(clientPos, own, srv.accel)
 	}
 	srv.given, srv.waited, srv.rise = thenPos.Sub(clientPos), 0, 0
@@ -257,16 +261,14 @@ func (p *Player) flightAccel() mgl64.Vec3 {
 }
 
 // stepFlight moves BDS's flying player on by a tick. hit: a block was in the way; ok is false when it met
-// a block whose boxes are not known.
+// a block whose boxes are not known, and it is moved as if that were not there.
 func (p *Player) stepFlight(pos mgl64.Vec3, f *flightState, accel mgl64.Vec3) (to mgl64.Vec3, hit, ok bool) {
 	v := f.vel.Add(accel)
 	drag := p.dragOf(false)
 	if f.ground {
 		drag[0], drag[2] = groundDrag, groundDrag
 	}
-	if !p.boxesNear(pos, v) {
-		return pos, false, false
-	}
+	known := p.boxesNear(pos, v)
 	boxes, order := p.mv.col.near[0], [3]int{1, 0, 2}
 	got := sweep(boxes, pos, v, order)
 	left, side, ground := stopped(got, v)
@@ -288,7 +290,17 @@ func (p *Player) stepFlight(pos mgl64.Vec3, f *flightState, accel mgl64.Vec3) (t
 		}
 	}
 	f.vel = mul(left, drag)
-	return pos.Add(got), left != v, true
+	return pos.Add(got), left != v, known
+}
+
+// fliesThrough: powder snow and scaffolding have no boxes in the table, as those depend on the player. A
+// flying one that comes from the side goes through them in both games; on top of them it is not that simple.
+func (p *Player) fliesThrough(at cube.Pos, pos mgl64.Vec3) bool {
+	if !p.self.flying || float64(at[1]+1) <= pos[1] {
+		return false
+	}
+	name := p.blockName(mgl64.Vec3{float64(at[0]) + 0.5, float64(at[1]) + 0.5, float64(at[2]) + 0.5})
+	return name == "powder_snow" || name == "scaffolding"
 }
 
 // stepJava moves the Java client's flying player on by a tick.

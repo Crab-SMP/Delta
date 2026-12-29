@@ -65,6 +65,23 @@ func TestFlightFollowsServer(t *testing.T) {
 			blocks[[3]int{x, 67, z}] = "stone"
 		}
 	}
+	// Powder snow right behind the step, which the player reaches with the teleport still on its way.
+	snow := map[[3]int]string{}
+	for z := 0; z < 16; z++ {
+		snow[[3]int{5, 66, z}] = "stone"
+		for x := 6; x < 9; x++ {
+			for y := 67; y < 71; y++ {
+				snow[[3]int{x, y, z}] = "powder_snow"
+			}
+		}
+	}
+	for _, lag := range []int{1, 2, 4} {
+		for _, sprint := range []bool{false, true} {
+			if worst, sent := flyAlong(t, snow, lag, -90, sprint, false); worst > 0.05 || sent > 5 {
+				t.Errorf("snow, lag %d sprint %v: %.3f blocks off, %d teleports", lag, sprint, worst, sent)
+			}
+		}
+	}
 	for _, lag := range []int{1, 2, 4} {
 		for _, yaw := range []float32{-90, -60, -120} {
 			for _, sprint := range []bool{false, true} {
@@ -169,13 +186,13 @@ func movePacket(o *wire.Writer, pos mgl64.Vec3, yaw float32, flags byte) {
 	o.Byte(flags)
 }
 
-// A teleport for a small difference right before powder snow, whose boxes are not known: the reckoning ends
+// A teleport for a small difference right before a block whose boxes are not known: the reckoning ends
 // there for both players. With only BDS's stopped, the client was put back by its own steps.
 func TestFlightTeleportBeforeUnknownBlock(t *testing.T) {
 	blocks := map[[3]int]string{}
 	for z := 0; z < 16; z++ {
 		for y := 66; y < 70; y++ {
-			blocks[[3]int{8, y, z}] = "powder_snow"
+			blocks[[3]int{8, y, z}] = "moving_block"
 		}
 	}
 	for _, lag := range []int{1, 2, 3, 5, 8} {

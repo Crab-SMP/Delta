@@ -306,3 +306,38 @@ func TestDroppedLiftIsNoMotion(t *testing.T) {
 		t.Errorf("lift %v, motion %v", m.lift, d)
 	}
 }
+
+// TestCorrectionInPowderSnow: the client stopped for a tick on top of powder snow, the server's player fell
+// into it. Both sink at the same steady speed from there, so the inputs must not fall ahead.
+func TestCorrectionInPowderSnow(t *testing.T) {
+	p, take := movePlayer(t)
+	stoneFloor(t, p)
+	snow := p.rem.pal.ServerToIndex(uint32(rid(t, p, "minecraft:powder_snow")))
+	for x := uint8(0); x < 16; x++ {
+		for z := uint8(0); z < 16; z++ {
+			for y := int16(64); y < 68; y++ {
+				p.world.cols[ChunkPos{0, 0}].c.SetBlock(x, y, z, 0, snow)
+			}
+		}
+	}
+	p.mv.reset(mgl64.Vec3{8.5, 69, 8.5}, 0, 0)
+	p.mv.tpLag = 5
+	for _, y := range []float64{68.5026, 67.9376, 67.9} {
+		tick(t, p, 0, mgl64.Vec3{8.5, y, 8.5}, 0, 0, y == 67.9)
+	}
+	at := p.mv.tick
+	y, srv := 67.9-0.1176, 66.9934-0.1176
+	tick(t, p, 0, mgl64.Vec3{8.5, y, 8.5}, 0, 0, false)
+	take()
+	p.dispatchBedrock(&packet.CorrectPlayerMovePrediction{
+		Position: mgl32.Vec3{8.5, float32(66.9934 + eyeHeight), 8.5}, Delta: mgl32.Vec3{0, -0.0784, 0}, Tick: at})
+	for i := 0; i < 5; i++ {
+		y, srv = y-0.1176, srv-0.1176
+		tick(t, p, 0, mgl64.Vec3{8.5, y, 8.5}, 0, 0, false)
+		for _, in := range take() {
+			if got := float64(in.Position[1]) - eyeHeight; math.Abs(got-srv) > 0.1 {
+				t.Fatalf("input %d: told %.3f, the server is at %.3f", i, got, srv)
+			}
+		}
+	}
+}
