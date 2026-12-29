@@ -91,6 +91,7 @@ type movement struct {
 	lastSaid          mgl64.Vec3 // the position in the last input
 	// tpReply: the next Pos+Rot is the client's answer to a relative teleport.
 	tpReply bool
+	quiet   quietMove
 	// fresh: the client has answered a teleport and not moved since. Its tick may end like that.
 	fresh bool
 	// tpTick is the input the server's teleport came after (runOn).
@@ -204,6 +205,7 @@ func init() {
 		x, y, z := r.Float64(), r.Float64(), r.Float64()
 		flags := r.Byte()
 		if r.Err == nil {
+			p.mv.quiet.moved(mgl64.Vec3{x, y, z}, false)
 			p.clientMove(&mgl64.Vec3{x, y, z}, nil, flags)
 		}
 		return r.Err
@@ -226,6 +228,7 @@ func init() {
 			}
 		}
 		if r.Err == nil {
+			p.mv.quiet.moved(mgl64.Vec3{x, y, z}, reply)
 			p.clientMove(&mgl64.Vec3{x, y, z}, &[2]float32{yaw, pitch}, flags)
 			if reply {
 				p.mv.fresh = true
@@ -271,6 +274,7 @@ func init() {
 	})
 	OnJava(latest.ServerboundPlayClientTickEnd, func(p *Player, r *wireReader) error {
 		if p.rem != nil && !p.inWaiting {
+			p.quietBack()
 			p.sendInput()
 		}
 		return nil
