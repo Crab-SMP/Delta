@@ -98,6 +98,11 @@ func (p *Player) assistCollide() bool {
 		own, miss = left, move.Sub(java)
 	}
 	srv, left, ground := collideBedrock(c.near[0], m.lastPos, v, c.ground)
+	for i := range miss {
+		if math.Abs(srv[i]-v[i]) > collideEps {
+			miss[i] = 0 // a block stopped BDS's player: a hair further and it would be inside, and through it next
+		}
+	}
 	d := srv.Add(m.lastPos).Sub(now).Add(miss)
 	f := airDrag
 	if m.wasOnGround {
