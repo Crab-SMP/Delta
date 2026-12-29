@@ -55,15 +55,20 @@ func (t *tick) travelType() travel {
 	return travelAir
 }
 
+// under is the block stood on and its friction.
+func (t *tick) under() (Block, float32) {
+	b := t.w.Block(floor(t.s.Pos[0]), floor(t.s.Pos[1]-0.1), floor(t.s.Pos[2]))
+	if b.Friction == 0 {
+		return b, 0.6
+	}
+	return b, b.Friction
+}
+
 func (t *tick) speedOf() {
 	t.friction = 1
 	switch t.how {
 	case travelGround:
-		b := t.w.Block(floor(t.s.Pos[0]), floor(t.s.Pos[1]-0.1), floor(t.s.Pos[2]))
-		f := b.Friction
-		if f == 0 {
-			f = 0.6
-		}
+		b, f := t.under()
 		t.friction = f
 		// Slower on a slippery block, so that the speed reached stays about the same.
 		if b.Kind == KindSoulSand && t.at.SoulSpeed == 0 {

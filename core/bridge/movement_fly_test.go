@@ -20,7 +20,8 @@ func TestStepWhileFlying(t *testing.T) {
 		}
 	}
 	p, _ := blockPlayer(t, blocks)
-	accel := mgl64.Vec3{2 * 0.05 * flyAccel}
+	p.self.flying = true
+	in := moveInput{move: [2]float64{0, 1}, yaw: -90, sprint: true}
 	for _, c := range []struct {
 		name string
 		y    float64
@@ -35,7 +36,7 @@ func TestStepWhileFlying(t *testing.T) {
 		pos := mgl64.Vec3{7.5, c.y, 8.5}
 		f := flightState{known: true, vel: mgl64.Vec3{0.7975 * airDrag, c.vy, 0}}
 		for i, want := range c.want {
-			to, _, ok := p.stepFlight(pos, &f, accel)
+			to, _, ok := p.stepFlight(pos, &f, in)
 			if !ok {
 				t.Fatal("blocks not known")
 			}
@@ -126,8 +127,8 @@ func flyAlong(t *testing.T, blocks map[[3]int]string, lag int, yaw float32, spri
 			javaIn(t, p, latest.ServerboundPlayMovePlayerPosRot, func(o *wire.Writer) { movePacket(o, pos, yaw, 0) })
 		}
 		p.mv.keys, p.mv.sprinting = keyForward, sprint
-		accel := p.flightAccel()
-		vel = vel.Add(accel)
+		in := p.flightInput()
+		vel = vel.Add(p.flightAccel(in))
 		p.boxesNear(pos, vel)
 		order := [3]int{1, 0, 2}
 		if math.Abs(vel[2]) > math.Abs(vel[0]) {
@@ -148,7 +149,7 @@ func flyAlong(t *testing.T, blocks map[[3]int]string, lag int, yaw float32, spri
 		if pos[0] > 14 || pos[2] < 1 || pos[2] > 15 {
 			break // the end of the chunk
 		}
-		srvPos, _, _ = p.stepFlight(srvPos, &srv, accel)
+		srvPos, _, _ = p.stepFlight(srvPos, &srv, in)
 		for _, in := range take() {
 			d := reported(in).Sub(srvPos)
 			worst = max(worst, d.Len())

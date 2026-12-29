@@ -57,6 +57,9 @@ func (p *Player) bdsAttributes() bdsphys.Attributes {
 	at := bdsphys.Default()
 	at.Speed = float32(p.self.speed)
 	at.Creative = p.self.mode == GameCreative
+	if p.self.flySpeed > 0 {
+		at.FlySpeed = p.self.flySpeed
+	}
 	level := func(id int32) uint8 { return uint8(min(p.effectLevel(id), 255)) }
 	at.JumpBoost, at.Levitation, at.SlowFalling = level(effectJumpBoost), level(effectLevitation), level(effectSlowFalling)
 	return at
@@ -75,31 +78,45 @@ type moveInput struct {
 	move                [2]float64 // left and forward, up to a length of 1, not slowed for sneaking
 	yaw, pitch          float32
 	sprint, sneak, jump bool
+	up, down            bool // the flying keys
 }
 
-// stepAhead moves the server's player by one input.
-func (p *Player) stepAhead(a *ahead, in moveInput) {
+// bdsBody is the server's player between two steps. The place, the speed and the ground are changed from
+// outside too; state has the rest.
+type bdsBody struct {
+	pos, vel *mgl64.Vec3
+	ground   *bool
+	state    *bdsphys.State
+}
+
+// stepBDS moves the server's player by one input.
+func (p *Player) stepBDS(b bdsBody, in moveInput) {
 	if p.world == nil || p.rem == nil {
 		return
 	}
 	if p.bds.known == nil || p.bds.w != p.world || p.bds.pal != p.rem.pal {
 		p.bds = bdsWorld{w: p.world, pal: p.rem.pal, known: map[uint32]bdsphys.Block{}}
 	}
-	s := &a.body
+	s := b.state
 	if s.Height == 0 {
 		*s = bdsphys.State{Width: 0.6, Height: 1.8, Sneaking: in.sneak}
 	}
-	// Somebody may have put it elsewhere since.
-	if vec3d(s.Pos) != a.pos {
-		s.Pos = vec3f(a.pos)
+	if vec3d(s.Pos) != *b.pos {
+		s.Pos = vec3f(*b.pos)
 	}
-	if vec3d(s.Vel) != a.vel {
-		s.Vel = vec3f(a.vel)
+	if vec3d(s.Vel) != *b.vel {
+		s.Vel = vec3f(*b.vel)
 	}
-	s.OnGround, s.Sprinting = a.ground, in.sprint
+	s.OnGround, s.Sprinting, s.Flying = *b.ground, in.sprint, p.self.flying
 	input := bdsphys.Input{Move: [2]float32{float32(in.move[0]), float32(in.move[1])}, Yaw: in.yaw, Pitch: in.pitch,
-		Jump: in.jump, Sneak: in.sneak, StartSneak: in.sneak && !s.Sneaking, StopSneak: !in.sneak && s.Sneaking}
+		Jump: in.jump, Sneak: in.sneak, StartSneak: in.sneak && !s.Sneaking, StopSneak: !in.sneak && s.Sneaking,
+		Ascend: in.up, DescendSlow: in.down}
 	at := p.bdsAttributes()
 	*s = bdsphys.Step(*s, &input, &at, &p.bds)
-	a.pos, a.vel, a.ground = vec3d(s.Pos), vec3d(s.Vel), s.OnGround
+	*b.pos, *b.vel, *b.ground = vec3d(s.Pos), vec3d(s.Vel), s.OnGround
+}
+
+// stepAhead moves the server's player on its arc by one input.
+func (p *Player) stepAhead(a *ahead, in moveInput) {
+	p.stepBDS(bdsBody{&a.pos, &a.vel, &a.ground, &a.body}, in)
 }

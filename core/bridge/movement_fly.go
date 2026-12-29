@@ -5,6 +5,8 @@ import (
 
 	"github.com/df-mc/dragonfly/server/block/cube"
 	"github.com/go-gl/mathgl/mgl64"
+
+	"delta/core/internal/bdsphys"
 )
 
 // Flying against blocks. In the open the two games fly the same. At a block they do not:
@@ -23,9 +25,11 @@ import (
 type flightState struct {
 	known   bool
 	vel     mgl64.Vec3 // its speed at the end of the last tick
-	accel   mgl64.Vec3 // what the keys added in the last tick
-	ground  bool       // the last tick pushed it down onto a block
-	stepped bool       // the last tick was a step up
+	in      moveInput  // the last tick's
+	sign    float64    // of the tiny move sent without keys
+	body    bdsphys.State
+	ground  bool // the last tick pushed it down onto a block
+	stepped bool // the last tick was a step up
 
 	client mgl64.Vec3 // the client's own position in the last tick
 	off    mgl64.Vec3 // from there to the position the server hears
@@ -68,7 +72,7 @@ func (p *Player) assistFlight() {
 	// or down is rounding noise for BDS, so that would be left to chance: it hears a little more height
 	// before a step, which gives it a speed up.
 	if next := *f; math.Abs(f.vel[1]) < flyEps {
-		if _, _, ok := p.stepFlight(p.mv.at(), &next, f.accel); ok && next.stepped {
+		if _, _, ok := p.stepFlight(p.mv.at(), &next, f.in); ok && next.stepped {
 			up := stepRise - min(f.vel[1], 0)
 			f.rise += up
 			f.off[1] += up
@@ -132,12 +136,13 @@ func (p *Player) followFlight() {
 		}
 	}
 	srv := *f
-	srv.accel = p.flightAccel()
-	to, hit, ok := p.stepFlight(m.lastPos, &srv, srv.accel)
+	srv.in, srv.sign = p.flightInput(), float64(m.glideSign)
+	accel := p.flightAccel(srv.in)
+	to, hit, ok := p.stepFlight(m.lastPos, &srv, srv.in)
 	srv.client, srv.off = client, to.Sub(client)
 	if !ok && f.wait == 0 && !f.hold && f.settle == 0 {
 		// An unknown block (scaffolding): flown past as if it were not there, at the same height as before.
-		next := flightState{known: true, client: client, vel: mul(move, p.dragOf(false)), accel: srv.accel, rise: f.rise}
+		next := flightState{known: true, client: client, vel: mul(move, p.dragOf(false)), in: srv.in, rise: f.rise}
 		if math.Abs(move[1]) < 1e-9 && math.Abs(f.vel[1]) < 2*flyEps {
 			next.rise += f.vel[1]
 			next.vel[1] = f.vel[1] * flyDrag
@@ -165,7 +170,7 @@ func (p *Player) followFlight() {
 	own := mul(move, p.dragOf(false)) // the client's speed
 	if m.hCollision {
 		for _, i := range []int{0, 2} { // at a block that speed is gone
-			if v := f.vel[i] + srv.accel[i]; math.Abs(move[i]) < math.Abs(v)-flyEps {
+			if v := f.vel[i] + accel[i]; math.Abs(move[i]) < math.Abs(v)-flyEps {
 				own[i] = 0
 			}
 		}
@@ -206,12 +211,12 @@ func (p *Player) followFlight() {
 	then, thenPos, clientPos := srv, to, client
 	for i := 0; i < m.lagTicks(); i++ {
 		next := then
-		at, _, ok := p.stepFlight(thenPos, &next, srv.accel)
+		at, _, ok := p.stepFlight(thenPos, &next, srv.in)
 		if !ok {
 			break // an unknown block: as far apart as they are here
 		}
 		then, thenPos = next, at
-		clientPos, own = p.stepJava(clientPos, own, srv.accel)
+		clientPos, own = p.stepJava(clientPos, own, accel)
 	}
 	srv.given, srv.waited, srv.rise = thenPos.Sub(clientPos), 0, 0
 	srv.tries++
@@ -234,63 +239,54 @@ func (p *Player) hoverRise(pos mgl64.Vec3) float64 {
 }
 
 // flightAccel is what the keys add to a flying player's speed in a tick.
-func (p *Player) flightAccel() mgl64.Vec3 {
-	m := &p.mv
+func (p *Player) flightAccel(in moveInput) mgl64.Vec3 {
 	speed := float64(p.self.flySpeed)
 	if speed <= 0 {
 		speed = 0.05
 	}
 	k := speed * flyAccel
-	if m.sprinting {
+	if in.sprint {
 		k *= 2
 	}
-	if !m.sprinting && m.wasSprinting && m.srvSprint {
-		k *= 0.70 // cutSprint, sendInput
-	}
-	keys := m.keys
-	m.keys &^= keyShift // flying does not slow down with it
-	a := m.inputAccel().Mul(k / moveAccel)
-	m.keys = keys
-	if m.keys&keyJump != 0 {
+	a := accelTo(in.move, in.yaw).Mul(k / moveAccel)
+	if in.up {
 		a[1] += 3 * speed
 	}
-	if m.keys&keyShift != 0 {
+	if in.down {
 		a[1] -= 3 * speed
 	}
 	return a
 }
 
+// flightInput is what the server's flying player is told in this tick.
+func (p *Player) flightInput() moveInput {
+	m := &p.mv
+	in := m.goesOn()
+	in.sneak = false // flying does not slow down with it
+	in.up, in.down = m.keys&keyJump != 0, m.keys&keyShift != 0
+	if !m.sprinting && m.wasSprinting && m.srvSprint {
+		in.move[0], in.move[1] = in.move[0]*cutInput, in.move[1]*cutInput // cutSprint, sendInput
+	}
+	return in
+}
+
 // stepFlight moves BDS's flying player on by a tick. hit: a block was in the way; ok is false when it met
-// a block whose boxes are not known, and it is moved as if that were not there.
-func (p *Player) stepFlight(pos mgl64.Vec3, f *flightState, accel mgl64.Vec3) (to mgl64.Vec3, hit, ok bool) {
-	v := f.vel.Add(accel)
-	drag := p.dragOf(false)
-	if f.ground {
-		drag[0], drag[2] = groundDrag, groundDrag
-	}
-	known := p.boxesNear(pos, v)
-	boxes, order := p.mv.col.near[0], [3]int{1, 0, 2}
-	got := sweep(boxes, pos, v, order)
-	left, side, ground := stopped(got, v)
-	f.stepped, f.ground = false, ground
-	if side {
-		var low []aabb // what begins above the head does not stop the step, only its end
-		for _, o := range boxes {
-			if o.min[1] < pos[1]+bodyHeight {
-				low = append(low, o)
-			}
+// a block whose boxes are not known.
+func (p *Player) stepFlight(pos mgl64.Vec3, f *flightState, in moveInput) (to mgl64.Vec3, hit, ok bool) {
+	if in.move == ([2]float64{}) {
+		// Not quite none, each time the other way (sendInput).
+		if f.sign >= 0 {
+			f.sign = -1
+		} else {
+			f.sign = 1
 		}
-		up := sweep(low, pos, mgl64.Vec3{v[0], bdsStep, v[2]}, order)
-		up[1] += clip(low, pos.Add(up), 1, -up[1])
-		if sideways(up) > sideways(got)+1e-9 && !inBox(boxes, pos.Add(up)) {
-			got = up
-			left, _, _ = stopped(up, v)
-			left[1] = 0
-			f.stepped, f.ground = true, v[1] < 0
-		}
+		in.move[0] = 0.0101 * f.sign
 	}
-	f.vel = mul(left, drag)
-	return pos.Add(got), left != v, known
+	ok = p.boxesNear(pos, f.vel.Add(p.flightAccel(in)))
+	p.stepBDS(bdsBody{&pos, &f.vel, &f.ground, &f.body}, in)
+	s := &f.body
+	f.stepped = s.Stepped
+	return pos, s.CollidedX || s.CollidedY || s.CollidedZ, ok
 }
 
 // fliesThrough: powder snow and scaffolding have no boxes in the table, as those depend on the player. A
@@ -315,22 +311,4 @@ func (p *Player) stepJava(pos, vel, accel mgl64.Vec3) (to, left mgl64.Vec3) {
 	left, _, _ = stopped(got, v)
 	left[1] = v[1] // Java keeps it in flight
 	return pos.Add(got), mul(left, p.dragOf(false))
-}
-
-// inBox reports whether a player there is inside one of the boxes.
-func inBox(boxes []aabb, pos mgl64.Vec3) bool {
-	for _, o := range boxes {
-		in := true
-		for i := range pos {
-			lo, hi := pos[i]-bodyHalf, pos[i]+bodyHalf
-			if i == 1 {
-				lo, hi = pos[1], pos[1]+bodyHeight
-			}
-			in = in && lo < o.max[i]-boxEps && hi > o.min[i]+boxEps
-		}
-		if in {
-			return true
-		}
-	}
-	return false
 }

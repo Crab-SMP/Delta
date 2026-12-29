@@ -451,6 +451,10 @@ func (r *replay) run() {
 	}
 	at := bdsphys.Default()
 	at.Creative = r.creative
+	r.p.self.mode = GameSurvival
+	if r.creative {
+		r.p.self.mode = GameCreative
+	}
 	// The speed is not recorded: what the last move leaves of it.
 	speed := func(o *recRow) mgl64.Vec3 {
 		k := 0.91
@@ -485,6 +489,12 @@ func (r *replay) run() {
 	var forks []fork
 	calm := 0 // ticks on the ground: the speed at the start is a guess
 	old := func(a *ahead, in *recInput, sprint bool) {
+		if r.p.self.flying = s.Flying; s.Flying {
+			f := flightState{known: true, vel: a.vel, ground: a.ground, body: a.body}
+			a.pos, _, _ = r.p.stepFlight(a.pos, &f, moveInput{move: [2]float64{float64(in.in.Move[0]), float64(in.in.Move[1])}, yaw: in.in.Yaw, sprint: sprint, up: in.in.Ascend, down: in.in.DescendSlow})
+			a.vel, a.ground, a.body = f.vel, f.ground, f.body
+			return
+		}
 		r.p.stepAhead(a, moveInput{move: [2]float64{float64(in.in.Move[0]), float64(in.in.Move[1])}, yaw: in.in.Yaw, pitch: in.in.Pitch, sprint: sprint, sneak: in.in.Sneak, jump: in.in.Jump})
 	}
 	for i := first + 1; i < len(r.in); i++ {

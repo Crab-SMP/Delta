@@ -1,5 +1,7 @@
 package bdsphys
 
+import "math"
+
 // What changes a player's motion from outside the plain step: the server's own pushes and teleports, the
 // client's toggles, flying, levitation and the elytra.
 
@@ -109,6 +111,9 @@ func (t *tick) flySpeed() {
 	if t.s.Sprinting {
 		t.speed *= 2
 	}
+	if t.s.OnGround { // after a step up made while sinking, or right on top of a block
+		_, t.friction = t.under()
+	}
 	// Without the move keys the speed dies faster.
 	if t.idle() {
 		t.friction = 0.75
@@ -117,6 +122,9 @@ func (t *tick) flySpeed() {
 		}
 	}
 }
+
+// lift takes a flying player that rests on a block off the ground: the smallest speed there is.
+const lift = math.SmallestNonzeroFloat32
 
 // idle: there is no wish to go anywhere sideways.
 func (t *tick) idle() bool { return abs(t.in.Move[0]) < 0.01 && abs(t.in.Move[1]) < 0.01 }

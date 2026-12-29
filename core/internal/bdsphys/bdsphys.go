@@ -140,6 +140,9 @@ type State struct {
 
 	InWater, HeadInWater, InLava bool
 
+	// Stepped: the last move went up a step.
+	Stepped bool
+
 	// Slowed: a block such as a web touched at the end of the last tick multiplies this tick's move.
 	Slowed bool
 	Slow   Vec3
@@ -239,6 +242,9 @@ func Step(s State, in *Input, at *Attributes, w World) State {
 	t.speedOf()
 	t.climbHold() // climb: the slowest fall and holding on before the move
 	t.accelerate()
+	if s.Flying && s.OnGround && s.Vel[1] == 0 {
+		s.Vel[1] = lift
+	}
 
 	t.start, t.wanted, t.move = s.Box(), s.Vel, s.Vel
 	t.slowMove() // blocks: webs and the like

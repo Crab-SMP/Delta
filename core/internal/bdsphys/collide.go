@@ -140,10 +140,11 @@ func (t *tick) collide() {
 	t.stuck = false
 	b, m := t.run(t.start, t.boxes, Vec3{0, want[1], 0}, Vec3{want[0], 0, 0}, Vec3{0, 0, want[2]})
 	stuck := t.stuck
+	t.s.Stepped = false
 	down := want[1] < 0 && m[1] != want[1]
 	if (m[0] != want[0] || m[2] != want[2]) && t.at.StepHeight > 0 && (t.s.Flying || t.s.OnGround || down) {
 		if up, by, ok := t.stepUp(want); ok && by[0]*by[0]+by[2]*by[2] > m[0]*m[0]+m[2]*m[2] {
-			b, m = up, by
+			b, m, t.s.Stepped = up, by, true
 		}
 	}
 	if !stuck {
