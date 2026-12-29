@@ -65,6 +65,12 @@ public final class DeltaPlugin extends Plugin {
                 getLogger().warn("Set online_mode: true in the proxy's config.yml. Delta switches it off itself once "
                         + "its login check is in place; left false, the proxy takes any name whenever Delta does not load.");
             }
+            // Outside of online mode the proxy does not check who signed the client data: over RakNet
+            // only the encryption still proves that a player holds the key of the login they sent.
+            if (proxy.getTransport().raknet() && !proxy.isUpstreamEncryption()) {
+                getLogger().warn("Set upstream_encryption: true in the proxy's config.yml: without it, a login "
+                        + "stolen from an Xbox player can be used on this proxy over RakNet.");
+            }
             this.core.start(settings(secret, listener));
         } catch (IOException e) {
             getLogger().error("Delta could not start: {}", e.getMessage());

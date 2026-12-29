@@ -160,6 +160,8 @@ carries a claim signed with a secret made at each start. Everyone else is refuse
 login whose check fails. If the plugin is missing or does not load, the proxy stays in online mode.
 **The one unsafe setup is `online_mode: false` in the proxy's `config.yml`**: then the proxy takes
 any name whenever Delta does not load (Delta says so in the log).
+Also leave `upstream_encryption` on (the proxy's default): without it, a stolen Xbox login works over
+RakNet.
 
 - A Java player has the same derived XUID and UUID as in Delta's other forms. Servers behind the
   proxy get them in the login the proxy sends, as for a Bedrock player.
