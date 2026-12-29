@@ -330,10 +330,16 @@ func (fs *fontSim) render(c *Compiled) *image.NRGBA {
 						tint.SetNRGBA(xx, yy, p)
 					}
 				}
-				scaleOver(img, image.Rect(x*z, y*z, (x+dw)*z, (y+dh)*z), tint)
-				if run.Bold {
-					scaleOver(img, image.Rect((x+1)*z, y*z, (x+1+dw)*z, (y+dh)*z), tint)
+				draw1 := func(x, y int, pic *image.NRGBA) {
+					scaleOver(img, image.Rect(x*z, y*z, (x+dw)*z, (y+dh)*z), pic)
+					if run.Bold {
+						scaleOver(img, image.Rect((x+1)*z, y*z, (x+1+dw)*z, (y+dh)*z), pic)
+					}
 				}
+				if run.Shadow {
+					draw1(x+1, y+1, shadowed(tint))
+				}
+				draw1(x, y, tint)
 				x += g.advance
 				if run.Bold {
 					x++
@@ -367,4 +373,16 @@ func scaleOver(dst *image.NRGBA, r image.Rectangle, src *image.NRGBA) {
 			dst.SetNRGBA(x, y, color.NRGBA{mix(p.R, q.R), mix(p.G, q.G), mix(p.B, q.B), 255})
 		}
 	}
+}
+
+// shadowed is a tinted glyph as its shadow is drawn, a quarter as bright.
+func shadowed(tint *image.NRGBA) *image.NRGBA {
+	out := image.NewNRGBA(tint.Bounds())
+	for i, v := range tint.Pix {
+		if i%4 != 3 {
+			v >>= 2
+		}
+		out.Pix[i] = v
+	}
+	return out
 }

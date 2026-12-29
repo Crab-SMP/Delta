@@ -26,8 +26,17 @@ type DrawRun struct {
 	Color  uint32
 	Bold   bool
 	Italic bool
-	Shadow bool // a label's shadow (the sidebar's lines only)
+	Shadow bool // a label's shadow (ShadowARGB)
 	Click  int  // index into the compiled screen's Hits, -1 for none
+}
+
+// ShadowARGB is the run's shadow_color: a quarter of its colour, as Bedrock and the client
+// shadow a letter, or nothing (the client would shadow a text that names no colour here).
+func (r DrawRun) ShadowARGB() uint32 {
+	if !r.Shadow {
+		return 0
+	}
+	return 0xFF000000 | r.Color>>2&0x3F3F3F
 }
 
 // Compiled is a screen as the body of a dialog.
@@ -597,7 +606,7 @@ func (a *DrawAtlas) line(row, width int, es []*uiEmit, hits []DrawHit) []DrawRun
 		}
 		if n := len(out); n > 0 {
 			p := &out[n-1]
-			if p.Font == r.Font && p.Color == r.Color && p.Bold == r.Bold && p.Italic == r.Italic && p.Click == r.Click {
+			if p.Font == r.Font && p.Color == r.Color && p.Bold == r.Bold && p.Italic == r.Italic && p.Shadow == r.Shadow && p.Click == r.Click {
 				p.Text += r.Text
 				return
 			}
@@ -652,7 +661,7 @@ func (a *DrawAtlas) line(row, width int, es []*uiEmit, hits []DrawHit) []DrawRun
 	for _, e := range es {
 		if e.font != "" {
 			move(e.x - cursor)
-			push(DrawRun{Text: e.text, Font: e.font, Color: e.color, Bold: e.bold, Italic: e.italic, Click: -1})
+			push(DrawRun{Text: e.text, Font: e.font, Color: e.color, Bold: e.bold, Italic: e.italic, Shadow: e.shadow, Click: -1})
 			cursor = e.x + e.advance
 			continue
 		}
@@ -670,7 +679,7 @@ func (a *DrawAtlas) line(row, width int, es []*uiEmit, hits []DrawHit) []DrawRun
 		case sizeOf(e.small) == textLarge:
 			font = LargeFont(min(dy, uiMaxDY))
 		}
-		push(DrawRun{Text: e.text, Font: font, Color: e.color, Bold: e.bold, Italic: e.italic, Click: -1})
+		push(DrawRun{Text: e.text, Font: font, Color: e.color, Bold: e.bold, Italic: e.italic, Shadow: e.shadow, Click: -1})
 		cursor = e.x + e.advance
 	}
 	move(lineWidth - cursor)

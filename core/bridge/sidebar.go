@@ -223,11 +223,7 @@ func runsBytes(runs []javapack.DrawRun) []byte {
 			if r.Italic {
 				text.ByteTag(w, "italic", 1)
 			}
-			shadow := uint32(0)
-			if r.Shadow { // Java's own sidebar has none: a quarter of the colour, as the client's
-				shadow = 0xFF000000 | r.Color>>2&0x3F3F3F
-			}
-			text.IntTag(w, "shadow_color", int32(shadow))
+			text.IntTag(w, "shadow_color", int32(r.ShadowARGB()))
 			w.Byte(text.TagEnd)
 		}
 	}
