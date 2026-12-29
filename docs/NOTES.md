@@ -1106,3 +1106,40 @@ rotation check) is ClientPredictedVehicle: riding only.
 - A vehicle the server moves (not one the Java player steers): the Java client sends no position while it sits
   in one, so `moveEntity` moves the player's own position and the chunk centre with the vehicle. Without that the
   chunks stayed those around the place they got on.
+
+## Drawn screens against Bedrock (2026-12-29)
+
+Every screen of one pack was drawn by the preview and laid next to captures of the real client
+and, where there was none, the layout helper's own rasterizer. What was learned:
+
+* The helper keeps a screen between requests. A new form must be asked for as a new screen
+  (`fresh`), or a shorter list keeps the earlier form's last tiles.
+* Text. Letters beyond ASCII are in the game's `font/default8.png` (from the game's UI files). A
+  label with a character that is not in that sheet and is no icon is written wholly with the glyph
+  pages (`font/glyph_XX.png`, half size), ASCII included. A label's shadow is a quarter of its
+  colour (`shadow_color`; without it Java draws none, as the run names no other). Bold and italic
+  carry over colour codes and line breaks; only `§r` ends them. A label keeps its last line when
+  the height is a little short of it.
+* A label sized to its text is 10 units a line with the 8 unit letters one unit down. The helper's
+  engine said 10n-2 with the letters at the top: top-anchored labels and the stacks built from
+  them were 1 to 2 px high. The helper now passes on where the engine puts letters (`rise`);
+  an engine without that reports 0.
+* The client gives a bold space its extra pixel. A preview that does not draws everything after it
+  on the line a pixel to the left, which looks like a fault of the line writer.
+* Scrolling panels. A picture running out of the view is a picture variant (the shown part), a
+  frame loses as much of its border as is hidden, and the pack's scroll track and box are drawn
+  with the box moved by the offset (the arrows stay: they are what a Java player clicks). These
+  variants are made once a form has asked for them. A line of text the view cuts is left out:
+  a glyph cannot be cut.
+* A size a form wants of a picture adds to the sizes it is made at. It used to replace the sizes
+  of the picture's shape, so icons stayed at the small screen's size from the second conversion on.
+* Java renamed `chain` to `iron_chain`. It has no flat picture of a chest's front (planks and
+  obsidian stand in); a pack picture named instead shows exactly.
+* Bedrock drops a lone `%` in form texts (`+5% x` reads `+5 x`). Not copied.
+* A capture of a window of odd height can be a pixel off the helper at the edges of a scrolling
+  view.
+
+Painting whole screens into pictures with the rasterizer would not help: a form's title, text and
+buttons arrive when it is opened, Java takes no new textures then, and a screen is about 0.4 MB of
+texture memory at GUI scale 1 (1.7 MB at 2) for every state it can be in. The parts that do not
+change are exact as glyphs already.
