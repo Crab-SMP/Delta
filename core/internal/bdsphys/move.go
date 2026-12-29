@@ -125,7 +125,24 @@ func (t *tick) gravity() {
 		if t.at.SlowFalling > 0 && t.s.Vel[1] < 0 {
 			g, t.s.FallDistance = 0.01, 0
 		}
-		t.s.Vel[1] -= g
+		t.fall(g)
+	}
+}
+
+// fall takes the tick's gravity. After a bounce only the part of the tick left after the contact counts.
+func (t *tick) fall(g float32) {
+	s, d := t.s, abs(t.move[1])
+	if abs(s.Bounced[1]) <= tiny || d <= tiny {
+		s.Vel[1] -= g
+		return
+	}
+	v := t.velIn[1]
+	part := 1 - abs((abs(v)-sqrt((g+g)*d+v*v))/g)
+	switch {
+	case v > 0:
+		s.Vel[1] += part * g
+	case v < 0:
+		s.Vel[1] -= part * g
 	}
 }
 

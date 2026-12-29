@@ -166,16 +166,17 @@ func TestBlocksBounce(t *testing.T) {
 		w     blocksWorld
 		sneak bool
 		back  float32
+		speed float32 // after gravity: only for the part of the tick after the contact
 	}{
-		{"slime", blocksWorld{}.fill(0, -1, 0, 0, -1, 0, blocksSlime), false, 1},
-		{"bed", blocksWorld{}.fill(0, 0, 0, 0, 0, 0, blocksBed), false, 0.75},
-		{"carpet on slime", blocksWorld{}.fill(0, -1, 0, 0, -1, 0, blocksSlime).fill(0, 0, 0, 0, 0, 0, blocksCarpet), false, 1},
-		{"slime, sneaking", blocksWorld{}.fill(0, -1, 0, 0, -1, 0, blocksSlime), true, 0},
-		{"stone", blocksWorld{}, false, 0},
+		{"slime", blocksWorld{}.fill(0, -1, 0, 0, -1, 0, blocksSlime), false, 1, 0.59601843},
+		{"bed", blocksWorld{}.fill(0, 0, 0, 0, 0, 0, blocksBed), false, 0.75, 0.39396486},
+		{"carpet on slime", blocksWorld{}.fill(0, -1, 0, 0, -1, 0, blocksSlime).fill(0, 0, 0, 0, 0, 0, blocksCarpet), false, 1, 0.5888602},
+		{"slime, sneaking", blocksWorld{}.fill(0, -1, 0, 0, -1, 0, blocksSlime), true, 0, -0.0784},
+		{"stone", blocksWorld{}, false, 0, -0.0784},
 	} {
 		before, s := blocksLand(t, c.w, &Input{Sneak: c.sneak, StartSneak: c.sneak})
 		blocksNear(t, c.name, s.Bounced[1], -before.Vel[1]*c.back)
-		blocksNear(t, c.name+" velocity", s.Vel[1], (-before.Vel[1]*c.back-0.08)*0.98)
+		blocksNear(t, c.name+" velocity", s.Vel[1], c.speed)
 	}
 }
 
@@ -210,5 +211,5 @@ func TestBlocksBounceOffEdge(t *testing.T) {
 	if after.Pos[2]-0.3 < 1 {
 		t.Fatal("still over the slime at", after.Pos)
 	}
-	blocksNear(t, "speed up", after.Vel[1], (0.5-0.08)*0.98)
+	blocksNear(t, "speed up", after.Vel[1], 0.42703688)
 }

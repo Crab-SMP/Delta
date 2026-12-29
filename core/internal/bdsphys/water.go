@@ -265,13 +265,13 @@ func (t *tick) lavaDrag() {
 // A swimming player has no gravity in water, sprinting or not makes no difference.
 func (t *tick) waterGravity() {
 	if !t.noGravity && !t.s.Swimming && t.at.Levitation == 0 {
-		t.s.Vel[1] -= 0.005
+		t.fall(0.005)
 	}
 }
 
 func (t *tick) lavaGravity() {
 	if !t.noGravity && t.at.Levitation == 0 {
-		t.s.Vel[1] -= 0.02
+		t.fall(0.02)
 	}
 }
 
