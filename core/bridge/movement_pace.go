@@ -87,7 +87,17 @@ func (p *Player) keepPace(w *moveWorld, ji javaphys.Input) {
 		}
 		return
 	}
-	if !s.srv.OnGround || !s.cli.OnGround || s.srv.InWater || s.srv.InLava || s.srv.Slowed || s.arc > 0 || ji.Move == [2]float64{} ||
+	if ji.Move == [2]float64{} {
+		return
+	}
+	// In the air nothing goes by the walking speed. One for other keys is taken back there, before the landing.
+	if was := &m.pace.made; (!s.srv.OnGround || !s.cli.OnGround) && m.pace.sent() != 1 &&
+		(was.move != ji.Move || was.sneak != ji.Shift || was.use != ji.Using || was.run != ji.Sprint) {
+		*was = paceKey{}
+		p.sendPace(1)
+		return
+	}
+	if !s.srv.OnGround || !s.cli.OnGround || s.srv.InWater || s.srv.InLava || s.srv.Slowed ||
 		s.srv.Sprinting != ji.Sprint || s.srv.Sneaking != ji.Shift || m.use.srv != m.use.cli || len(ji.Solids) > 0 {
 		return
 	}

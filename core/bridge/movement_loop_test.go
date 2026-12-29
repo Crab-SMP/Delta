@@ -662,6 +662,61 @@ func TestLoopPace(t *testing.T) {
 	}
 }
 
+// Hits right after a slowed walk, or during it: the pace of that walk does not go into the fight.
+func TestLoopComboPace(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		before     byte
+		eat, still bool // eats before the hits; stands between
+		eats       bool // and goes on during them
+	}{{"sneaked", keyForward | keyLeft | keyShift, false, true, false}, {"sneaked, no stop", keyForward | keyLeft | keyShift, false, false, false},
+		{"ate", keyForward, true, true, false}, {"ate, no stop", keyForward, true, false, false}, {"eating", keyForward, true, false, true}} {
+		for _, lag := range [][2]int{{0, 0}, {1, 1}, {2, 4}} {
+			worst, corrections := 0.0, 0
+			for every := 10; every <= 13; every++ {
+				m := map[[3]int]string{}
+				box(m, "stone", 0, 63, 0, 31, 63, 63)
+				l := newLoop(t, m, mgl64.Vec3{8.5, 64, 20.5}, lag[0], lag[1])
+				const from = 60
+				for i := range from + 8*every + 60 {
+					switch {
+					case i < 45:
+						l.keys = c.before
+					case i < from && c.still:
+						l.keys = 0
+					case i < from+8*every+30:
+						l.keys = keyForward
+					default:
+						l.keys = 0
+					}
+					if c.eat && i == 10 {
+						l.use("minecraft:apple", 0)
+					}
+					if i == 45 && c.eat && !c.eats {
+						l.use("", 0)
+					}
+					if i >= from && i < from+8*every && (i-from)%every == 0 {
+						l.hit(mgl32.Vec3{0, 0.4, -0.35})
+					}
+					if i == from {
+						l.worstMove = 0
+					}
+					l.step(i >= from && i < from+8*every+30 && !c.eats)
+					if loopShow {
+						fmt.Printf("%3d cli %.3f %.4f srv %.3f %.4f tp %d pace %.4f\n", l.n, l.cli.Pos, l.cli.Vel, l.srv.Pos, l.srv.Vel, l.teleports, p1(l))
+					}
+				}
+				worst, corrections = max(worst, l.worstMove), corrections+l.corrections
+			}
+			fmt.Printf("combo after %-17s lag %v: corrections %d, largest step %.3f\n", c.name, lag, corrections, worst)
+			// Farther away the first hit is there before the pace is back.
+			if most := 0.15 + 0.03*float64(lag[0]+lag[1]); worst > most || corrections > 0 {
+				t.Errorf("%s, lag %v: moved by %.2f, %d corrections", c.name, lag, worst, corrections)
+			}
+		}
+	}
+}
+
 func p1(l *loop) float64 { return 1 + l.p.mv.pace.off }
 
 // The pace goes to the client as its walking speed and, for the field of view, in the abilities. A player that may
