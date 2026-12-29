@@ -172,3 +172,29 @@ func TestTeleportFromAirAndGround(t *testing.T) {
 		t.Errorf("the dropped input moved to %v", said)
 	}
 }
+
+// TestSmallStepDownWhileLanding: a client that lands before it gets a step down is not put into the floor.
+func TestSmallStepDownWhileLanding(t *testing.T) {
+	p, _ := movePlayer(t)
+	stoneFloor(t, p)
+	m := &p.mv
+	fall := func(y, vy float64, lag int) float64 {
+		m.reset(mgl64.Vec3{8.5, y, 8.5}, 0, 0)
+		m.tick, m.onGround, m.tpLag, m.pending = 5, false, float64(lag), nil
+		m.history[5] = sentTick{tick: 5, pos: m.pos, vel: mgl64.Vec3{0, vy, 0}}
+		p.pushClient(mgl64.Vec3{0.01, -0.002, 0}, mgl64.Vec3{}, mgl64.Vec3{})
+		return m.pending[0].given[1]
+	}
+	if d := fall(64.6, -0.3, 3); d != 0 {
+		t.Errorf("about to land: given %v", d)
+	}
+	if d := fall(64.25, 0, 3); d != 0 { // slow at first
+		t.Errorf("at the top of a jump: given %v", d)
+	}
+	if d := fall(80, -0.3, 3); d != -0.002 {
+		t.Errorf("high up: given %v", d)
+	}
+	if off := m.pending[0].offset; off[1] != -0.002 {
+		t.Errorf("BDS is told %v", off)
+	}
+}
