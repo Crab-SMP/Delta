@@ -244,6 +244,7 @@ func init() {
 			return
 		}
 		s := &p.self
+		mayFly, wasFlying, flySpeed := s.mayFly, s.flying, s.flySpeed
 		if debugMove {
 			p.log.Info("MV abilities", "layers", fmt.Sprintf("%+v", pk.AbilityData.Layers), "tick", p.mv.tick)
 		}
@@ -253,16 +254,21 @@ func init() {
 			}
 			s.mayFly = l.Values&protocol.AbilityMayFly != 0
 			flying := l.Values&protocol.AbilityFlying != 0
-			// Abilities the server sent before it got our request to fly (movement.go) still say
-			// not flying: they must not end the flight the Java client just started.
-			if flying || !s.mayFly || time.Since(p.mv.flyRequested) > time.Second {
+			// Abilities the server sent before it got our request to fly or to stop (movement.go)
+			// still say the old state: they must not end the flight the Java client just started,
+			// nor start one it ended.
+			if !s.mayFly || time.Since(p.mv.flyRequested) > time.Second {
 				s.flying = flying
 			}
 			if l.FlySpeed > 0 {
 				s.flySpeed = l.FlySpeed
 			}
 		}
-		p.sendAbilities(s.mode, s.mayFly, s.flying, s.flySpeed)
+		// BDS answers each request to fly with the new abilities. The Java client has them already,
+		// and may have changed its mind since: sent back to it, they undid a quick second double tap.
+		if s.mayFly != mayFly || s.flying != wasFlying || s.flySpeed != flySpeed {
+			p.sendAbilities(s.mode, s.mayFly, s.flying, s.flySpeed)
+		}
 		op := pk.AbilityData.PlayerPermissions >= 2 || pk.AbilityData.CommandPermissions >= 1
 		if lvl := opLevelOf(op); lvl != s.opLevel {
 			s.opLevel = lvl

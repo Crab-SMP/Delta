@@ -70,8 +70,7 @@ where the code is, and how to test it.
   sprinting and BDS still sprints: BDS ends the sprint there (in the air that input changes the
   speed by under 0.01 blocks). Bot tests: wall-diagonal jumps 9 -> 0 corrections per 8 s, 2x2
   pillar corner 2-4 -> 0, flat, stairs, head-on and shallow walls 0.
-- Java 26.x keeps sprinting while crouching; BDS ends the sprint. When a player starts sneaking on
-  the ground BDS stops them dead: the bridge stops the Java client too.
+- Java 26.x keeps sprinting while crouching; BDS ends the sprint.
 - **Collisions** (`movement_collide.go`): BDS moves a player in the order Y, X, Z, Java does the larger
   horizontal axis first. At a block's corner one slides past and the other stops and loses its speed:
   up to a block apart, corrected some ticks later. The bridge does the tick both ways with the boxes
@@ -106,8 +105,12 @@ where the code is, and how to test it.
   - Chests are 0.95 high on BDS and 0.875 on Java; a sneaking player is held 0.275 out over an edge
     against 0.3 (`movement_offset.go`). One that starts to sneak further out than that cannot move at
     all on BDS, so BDS hears of the sneaking once there is ground under it.
-- The jump key held down is only told to BDS while the client goes up: BDS jumped again from slab
-  edges and steps, a block above the client.
+- The jump key held down is only told to BDS while the client goes up (`Jumping`): BDS jumps in any
+  input with it that finds the player on the ground, and its player may be down before the client is
+  (or stand right after a teleport into the air). Falling and landing with the key held say nothing;
+  water, lava, powder snow, climbing and flying do get the key.
+- BDS answers each RequestAbility with two UpdateAbilities. They are not passed back to the client
+  that asked: with ping it may have changed its mind since.
 - For small differences BDS takes the client's position but keeps its own speed. A missed impulse
   therefore shows up 4 to 7 ticks later, as a sudden jump: look for the cause that far back.
 - **What the server does reaches the client a ping late, and the difference grows until then**

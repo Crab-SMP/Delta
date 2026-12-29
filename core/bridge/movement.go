@@ -61,7 +61,7 @@ type movement struct {
 	// input tells BDS; gliding: BDS was told it glides. The Java client ends a glide by itself (on
 	// the ground, in water, flying) without a packet, so sendInput tells BDS then.
 	glideStart, gliding bool
-	flyRequested        time.Time // when the client last asked to fly (RequestAbility)
+	flyRequested        time.Time // when the client last asked to fly or to stop (RequestAbility)
 	swungAtAir          bool
 	lastDig             time.Time // the last input with a block being mined (swingair.go)
 	swingDidSomething   bool      // a dig, use or hit since the last input (swingair.go)
@@ -285,9 +285,7 @@ func init() {
 		}
 		// The next input tells the server (sendInput). Until then its abilities still say the
 		// old state.
-		if flying {
-			p.mv.flyRequested = time.Now()
-		}
+		p.mv.flyRequested = time.Now()
 		return r.Err
 	})
 	OnJava(latest.ServerboundPlayPunch, func(p *Player, r *wireReader) error {
@@ -716,7 +714,10 @@ func (p *Player) sendInput() {
 	// And when it did not move up or down at all outside water: right after a teleport the client
 	// says it is in the air while it stands on the ground.
 	still := !m.onGround && delta[1] == 0 && m.waterGrav == waterOut
-	heldOnGround := jumpKey && !p.self.flying && (still || m.wasOnGround && (m.onGround || delta[1] <= 0))
+	// The same in the air: a BDS player that is down already (it landed a tick before the client, or
+	// beside the block the client landed on) jumped again under or above the falling client.
+	falling := (m.onGround || delta[1] <= 0) && m.waterGrav == waterOut && !p.jumpKeyLifts(pos)
+	heldOnGround := jumpKey && !p.self.flying && (still || falling || m.wasOnGround && (m.onGround || delta[1] <= 0))
 	// The client is to be put where the server's player is first: until then its jumps do not count.
 	noJump := m.air.on && !(m.air.there && m.air.srv.ground)
 	if noJump {
@@ -765,17 +766,9 @@ func (p *Player) sendInput() {
 		flags.Set(packet.InputFlagSneakCurrentRaw)
 		flags.Set(packet.InputFlagWantDown)
 	}
-	stopDead := false
 	if sneaking && !m.wasSneaking {
 		flags.Set(packet.InputFlagStartSneaking)
 		flags.Set(packet.InputFlagSneakPressedRaw)
-		if m.onGround {
-			// BDS stops a player that starts sneaking on the ground dead (its horizontal speed
-			// goes, then it builds up the sneak speed), while the Java client slides on with
-			// its momentum: a sprinting player was 0.6 blocks ahead some ticks later and
-			// corrected. The Java client's speed goes too.
-			stopDead = true
-		}
 	} else if !sneaking && m.wasSneaking {
 		flags.Set(packet.InputFlagStopSneaking)
 		flags.Set(packet.InputFlagSneakReleasedRaw)
@@ -845,11 +838,11 @@ func (p *Player) sendInput() {
 	if m.flyChange != 0 && !(m.flyChange == 1 && jumped) {
 		if m.flyChange == 1 {
 			flags.Set(packet.InputFlagStartFlying)
-			m.flyRequested = time.Now()
 		} else {
 			flags.Set(packet.InputFlagStopFlying)
 		}
 		r.write(&packet.RequestAbility{Ability: packet.AbilityFlying, Value: m.flyChange == 1})
+		m.flyRequested = time.Now()
 		m.flyChange = 0
 	}
 
@@ -889,9 +882,6 @@ func (p *Player) sendInput() {
 	m.lastSaid = said
 	m.history[m.tick%historyLen] = sentTick{tick: m.tick, pos: said, vel: vel, ground: ground, in: in}
 	pos = said
-	if stopDead && !m.ahead.on {
-		p.startDrift(m.tick, mgl64.Vec3{}, mgl64.Vec3{-vel[0], 0, -vel[2]}, mgl64.Vec3{})
-	}
 	analogue := inMv
 	if sneaking {
 		// BDS moves the player by the analogue vector and slows it for sneaking itself
