@@ -345,7 +345,9 @@ func init() {
 // clientMove applies a movement packet of the Java client.
 func (p *Player) clientMove(pos *mgl64.Vec3, rot *[2]float32, flags byte) {
 	m := &p.mv
-	if rot != nil && valid(float64(rot[0])) && valid(float64(rot[1])) {
+	// Until it is where the server put it, it looks where it did before: after a change of worlds at -180, wherever
+	// the player looked.
+	if rot != nil && !m.away() && valid(float64(rot[0])) && valid(float64(rot[1])) {
 		m.yaw, m.pitch = rot[0], max(-90, min(90, rot[1]))
 	}
 	if m.held != nil {

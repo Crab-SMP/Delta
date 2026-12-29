@@ -195,6 +195,11 @@ func TestTeleportWaitsForChunks(t *testing.T) {
 	if !in.InputData.Load(packet.InputFlagHandledTeleport) {
 		t.Error("held: the first input does not confirm the teleport")
 	}
+	// A client that just changed worlds says it looks at -180: that is not the player's doing.
+	tick(t, p, 0, mgl64.Vec3{0.5, 63.9, 0.7}, -180, 0, false)
+	if in := take()[0]; in.Yaw != 0 || p.mv.yaw != 0 {
+		t.Errorf("held: the server is told yaw %v, kept is %v", in.Yaw, p.mv.yaw)
+	}
 	p.releaseTeleport()
 	if p.mv.held == nil {
 		t.Fatal("released without the chunks")
