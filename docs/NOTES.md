@@ -85,6 +85,10 @@ where the code is, and how to test it.
     not known, a teleport waits for its chunks, the player rides, sleeps, is dead or a spectator, or the
     client stands on something the bridge does not know (`borne`).
   - After a hit the client is left alone while it flies the same arc some ticks later.
+  - After a teleport to where no chunks are yet, the inputs sent meanwhile are run again once they are there
+    (`catchUp`): the server had the blocks all the time.
+  - While a teleport is on its way to the client no keys are told. The server takes a forward key that comes
+    back for a double tap and may start a sprint; in water Java does not sprint then (left).
   - A block a little higher or wider for one of the games (chests, honey) leaves both at it: a client
     pushed into a block falls or walks through it.
   - Most teleports to the client go out on ladders, honey and soul sand, and during item use, where the two
@@ -102,16 +106,27 @@ where the code is, and how to test it.
   - Then at most 0.005 a tick go into the speed. A missed impulse therefore shows 4 to 7 ticks later.
   - The input after a teleport is lost (measured, reason not known).
   - A sneaking player is slowed from the first input with the key and until one after the last.
-  - A player using an item is slowed to 0.1225, on Java to 0.2.
+  - A player using an item is slowed to 0.1225, on Java to 0.2. The use ends a sprint in its first tick and none
+    starts until it ends (measured eating and drawing a bow).
+  - A bounce asks for what was anywhere on the way of the move, not only under the player after it (read).
   - Swimming starts and ends by the server's own rule, and it ends a sprint in water when the jump key is
     held; neither may be taken from the client.
+- What `javaphys` does that is easy to get wrong:
+  - Sneaking does not end a sprint on Java (the bridge ends it, BDS does), and slows from the tick after the key.
+  - The box of a move is that of the pose at the end of the tick before; under a low ceiling the client stays down.
+  - A bounce gives back gravity and drag for the part of the tick after the hit: the speeds differ from BDS's.
+  - 26.4 hops out of water only with the jump key or swimming, up to 26.3 always.
+  - Not done: being pushed sideways out of blocks, scaffolding's lower half, open trapdoors over ladders.
+  - `JB_DEBUG_MOVE`'s "MV client" lines say how far the client was from where the package put it.
+- A rider's jump key is told as long as it is held: it charges the horse's jump. `bdsphys` has boats and horses
+  (`vehicle.go`), unused until there are recordings of them.
 - **A server tick without an input**: on land the server moves the player without keys, or not at all, and
   takes it back when the input comes. Measured on 29 such rows without any model: 24 are on the client's
   path exactly in the next row, 2 within 0.0005; kept, they would be 0.046 off. In water the recordings
   do not decide it. No packet tells of such a tick, so the bridge does nothing about it.
 - Not measured, from reading alone: lava, Depth Strider, Dolphin's Grace, Soul Speed, Swift Sneak, gliding,
-  players pushing each other, pistons, boats and shulkers, weaving, item use, Riptide, wind charges,
-  respawn, water out of waterlogged blocks. Shelves are not modelled.
+  players pushing each other, pistons, boats and shulkers, weaving, Riptide, wind charges,
+  respawn, sliding off slime, horses' jumps, water out of waterlogged blocks. Shelves are not modelled.
 - `PHYS_LANES`, `PHYS_LOGS` and `PHYS_ONLY` run recordings through the package (`TestPhysicsReplay`,
   `TestPhysicsPairing`). `TestLoop*` run the bridge against a server made of the same package: they test
   the bridge's reckoning, not the physics.
