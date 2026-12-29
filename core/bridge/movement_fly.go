@@ -16,37 +16,77 @@ import (
 //     slides past where the other one stops.
 //   - Some blocks have other boxes (chests, panes, walls, anvils).
 //
-// So the bridge moves the server's player itself (stepFlight) and, where a block was involved and the
-// client ended up elsewhere, takes its place and moves the client there. The client gets that some
-// ticks later; until it flies along again the server hears the place worked out here.
+// So the bridge moves the server's player itself (stepFlight). Where the client ended up elsewhere it gets
+// one teleport: the difference between the two games' players at the tick it arrives in. Until the client
+// has it the inputs say where the server's player is; then the two are compared again.
 
 // flightState is the server's player in flight.
 type flightState struct {
-	known  bool
-	vel    mgl64.Vec3 // its speed at the end of the last tick
-	ground bool       // the last tick pushed it down onto a block
-	active int        // for how many ticks the client has been somewhere else
-	// rise is added to the height the server hears. Java drops a speed up or down under 0.003, BDS glides
-	// on for some thousandths and then swings around the height it hears; whether it moved down last
-	// decides if a step up ends on the ground (its friction).
+	known   bool
+	vel     mgl64.Vec3 // its speed at the end of the last tick
+	accel   mgl64.Vec3 // what the keys added in the last tick
+	ground  bool       // the last tick pushed it down onto a block
+	stepped bool       // the last tick was a step up
+
+	client mgl64.Vec3 // the client's own position in the last tick
+	off    mgl64.Vec3 // from there to the position the server hears
+	// rise is the off of a client that flies along. Java drops a speed up or down under 0.003, BDS glides
+	// on for some thousandths and then swings around the height it hears.
 	rise float64
+
+	wait   int32      // the teleport on its way to the client
+	given  mgl64.Vec3 // what it moves the client by
+	waited int        // ticks since
+	tries  int        // teleports in a row
 }
 
 const (
-	flyAccel   = 0.98 // of the fly speed, a tick
-	flyEps     = 2e-3 // blocks; float32 positions and the speeds under 0.003 that Java drops stay below
-	flyMaxOff  = 1.2  // a difference larger than this is not one of these cases
-	flyMaxTick = 40
-	boxEps     = 1e-4 // BDS counts in float32
-	hoverRise  = 1e-4
+	flyAccel  = 0.98 // of the fly speed, a tick
+	flyEps    = 2e-3 // blocks; float32 positions and the speeds under 0.003 that Java drops stay below
+	flyVelEps = 5e-3
+	flyMaxOff = 1.2 // a difference larger than this is not one of these cases
+	flyTries  = 10
+	flyWait   = 40   // ticks
+	boxEps    = 1e-4 // BDS counts in float32
+	hoverRise = 1e-4
+	stepRise  = 2e-4
 )
 
 // assistFlight runs before the input is made.
 func (p *Player) assistFlight() {
 	p.followFlight()
-	if f := &p.mv.flight; f.known {
-		if h := p.hoverRise(); h != 0 {
-			f.rise = max(f.rise, h)
+	f := &p.mv.flight
+	if !f.known {
+		return
+	}
+	h := p.hoverRise(p.mv.at())
+	f.rise += h
+	f.off[1] += h
+	if f.wait != 0 {
+		return
+	}
+	// A step up made while sinking ends on the ground, with its friction. A hovering player's speed up
+	// or down is rounding noise for BDS, so that would be left to chance: it hears a little more height
+	// before a step, which gives it a speed up.
+	if next := *f; math.Abs(f.vel[1]) < flyEps {
+		if _, _, ok := p.stepFlight(p.mv.at(), &next, f.accel); ok && next.stepped {
+			f.rise += stepRise - min(f.vel[1], 0)
+			f.vel[1] = stepRise
+		}
+	}
+	f.off = mgl64.Vec3{0, f.rise, 0}
+}
+
+// endFlight forgets the server's player. What the client has not got yet stays an offset of its teleport.
+func (p *Player) endFlight() {
+	m := &p.mv
+	f := m.flight
+	m.flight = flightState{}
+	for i := range m.pending {
+		if t := &m.pending[i]; f.wait != 0 && t.id == f.wait && !m.pending[len(m.pending)-1].absolute {
+			t.offset, t.given = f.off, f.given
+			m.pos = m.pos.Add(f.off)
+			p.self.pos = m.pos
 		}
 	}
 }
@@ -55,79 +95,106 @@ func (p *Player) assistFlight() {
 func (p *Player) followFlight() {
 	m := &p.mv
 	f := &m.flight
-	move := m.at().Sub(m.lastPos) // the rise is the same in both
 	if !p.self.flying || m.flyChange != 0 || m.gliding || m.held != nil || m.teleported || p.self.sleeping || p.self.dead ||
 		p.world == nil || p.rem == nil || p.self.mode == GameSpectator {
-		*f = flightState{}
+		p.endFlight()
 		return
 	}
+	waiting := false
 	for _, t := range m.pending {
 		if t.absolute {
-			*f = flightState{}
+			p.endFlight()
 			return
 		}
+		waiting = waiting || t.id == f.wait
 	}
+	client := m.at().Sub(f.off)
 	if !f.known {
-		*f = flightState{known: true, vel: mgl64.Vec3{move[0] * airDrag, move[1] * flyDrag, move[2] * airDrag}}
+		*f = flightState{known: true, client: client, vel: mul(client.Sub(m.lastPos), p.dragOf(false))}
 		return
 	}
-	accel := p.flightAccel()
+	move := client.Sub(f.client)
+	if len(m.pending) == 0 {
+		// Another teleport that came sooner or later than reckoned (startDrift).
+		client = client.Sub(m.lift)
+	}
+	m.lift = mgl64.Vec3{}
+	if f.wait != 0 && !waiting { // the client has it
+		move = move.Sub(f.given)
+		f.wait = 0
+	}
 	srv := *f
-	to, hit, ok := p.stepFlight(m.lastPos, &srv, accel)
-	d := to.Sub(m.at())
-	if !ok || d.Len() > flyMaxOff || f.active > flyMaxTick {
-		*f = flightState{}
+	srv.accel = p.flightAccel()
+	to, hit, ok := p.stepFlight(m.lastPos, &srv, srv.accel)
+	srv.client, srv.off = client, to.Sub(client)
+	if !ok || srv.off.Len() > 4*flyMaxOff || srv.waited > flyWait || srv.tries > flyTries {
+		p.endFlight()
 		return
 	}
-	if d.Len() < flyEps || f.active == 0 && !hit && !m.hCollision {
-		// Together. The client's speed counts, but for what Java drops of a small one up or down.
-		if f.active > 0 && len(m.pending) > 0 {
-			f.vel, f.ground = srv.vel, srv.ground
-			f.active++
-			return
+	if f.wait != 0 {
+		srv.waited++
+		*f = srv
+		return
+	}
+	own := mul(move, p.dragOf(false)) // the client's speed
+	if m.hCollision {
+		for _, i := range []int{0, 2} { // at a block that speed is gone
+			if v := f.vel[i] + srv.accel[i]; math.Abs(move[i]) < math.Abs(v)-flyEps {
+				own[i] = 0
+			}
 		}
-		srv.active = 0
-		if d[0]*d[0]+d[2]*d[2] >= flyEps*flyEps {
-			srv.vel[0], srv.vel[2], srv.ground = move[0]*airDrag, move[2]*airDrag, false
+	}
+	d, dv := srv.off.Sub(mgl64.Vec3{0, f.rise, 0}), srv.vel.Sub(own)
+	for i := range dv {
+		if srv.vel[i] == 0 && math.Abs(d[i]) < flyEps || i == 1 && math.Abs(dv[i]) < flyVelEps {
+			dv[i] = 0 // both stopped at the block
+		}
+	}
+	if d.Len() < flyEps && dv.Len() < flyVelEps || f.tries == 0 && !hit && !m.hCollision {
+		// Together. The client's speed counts, but for what Java drops of a small one up or down.
+		srv.tries = 0
+		if d[0]*d[0]+d[2]*d[2] >= flyEps*flyEps || dv[0]*dv[0]+dv[2]*dv[2] >= flyVelEps*flyVelEps {
+			srv.vel[0], srv.vel[2], srv.ground = own[0], own[2], false
 		}
 		if srv.rise += d[1]; math.Abs(d[1]) >= 5*flyEps || math.Abs(srv.rise) > 0.03 {
 			srv.rise = 0
 			if math.Abs(d[1]) >= 5*flyEps {
-				srv.vel[1] = move[1] * flyDrag
+				srv.vel[1] = own[1]
 			}
 		}
+		srv.off = mgl64.Vec3{0, srv.rise, 0}
 		*f = srv
 		return
 	}
-	srv.active = f.active + 1
+	if d.Len() > flyMaxOff {
+		p.endFlight()
+		return
+	}
+	// Both players at the tick the client gets it.
+	then, thenPos, clientPos := srv, to, client
+	for i := 0; i < m.lagTicks(); i++ {
+		thenPos, _, _ = p.stepFlight(thenPos, &then, srv.accel)
+		clientPos, own = p.stepJava(clientPos, own, srv.accel)
+	}
+	srv.given, srv.waited, srv.rise = thenPos.Sub(clientPos), 0, 0
+	srv.tries++
+	srv.wait = p.sendPositionVel(srv.given, then.vel.Sub(own), 0, 0, relX|relY|relZ|relYaw|relPitch|relDX|relDY|relDZ)
+	m.pending = append(m.pending, pendingTeleport{id: srv.wait, tick: m.tick + 1})
 	*f = srv
-	// The speed the client has to have when it gets this: after the ticks until then.
-	pos, then := to, srv
-	for i := 1; i < int(math.Round(max(1, min(m.tpLag, 10)))); i++ {
-		if pos, _, ok = p.stepFlight(pos, &then, accel); !ok {
-			break
-		}
-	}
 	if debugMove {
-		p.rem.log.Debug("FLY moved", "tick", m.tick+1, "d", d, "vel", then.vel, "srvvel", srv.vel, "ground", srv.ground, "active", srv.active)
+		p.rem.log.Debug("MV flight moved", "tick", m.tick+1, "d", d, "dv", dv, "given", srv.given, "ground", srv.ground, "try", srv.tries)
 	}
-	p.moveClient(d, then.vel, 0)
-	m.hCollision = false
 }
 
 // hoverRise: BDS leaves a player 0.00001 above a block and pulls it towards the height it hears. Hearing
 // the exact top of the block it pulls the flying player onto it, and that tick has the friction of the
 // ground. So right above a block it hears a little more.
-func (p *Player) hoverRise() float64 {
-	m := &p.mv
-	if m.onGround {
+func (p *Player) hoverRise(pos mgl64.Vec3) float64 {
+	boxes, _, ok := p.boxesNear(pos, mgl64.Vec3{})
+	if !ok || p.mv.onGround {
 		return 0
 	}
-	boxes, ok := p.boxesNear(m.pos, mgl64.Vec3{})
-	if ok && sweep(playerBox(m.pos), mgl64.Vec3{0, -2 * hoverRise, 0}, boxes, 1)[1] > -hoverRise {
-		return hoverRise
-	}
-	return 0
+	return max(0, hoverRise+sweep(playerBox(pos), mgl64.Vec3{0, -2 * hoverRise, 0}, boxes, 1)[1])
 }
 
 // flightAccel is what the keys add to a flying player's speed in a tick.
@@ -165,11 +232,12 @@ func (p *Player) stepFlight(pos mgl64.Vec3, f *flightState, accel mgl64.Vec3) (t
 	if f.ground {
 		drag = groundDrag
 	}
-	boxes, ok := p.boxesNear(pos, v)
+	boxes, _, ok := p.boxesNear(pos, v)
 	if !ok {
 		return pos, false, false
 	}
 	at := playerBox(pos)
+	f.stepped = false
 	got := sweep(at, v, boxes, 1, 0, 2)
 	f.ground = v[1] < 0 && got[1] != v[1]
 	if got[0] != v[0] || got[2] != v[2] {
@@ -184,7 +252,7 @@ func (p *Player) stepFlight(pos mgl64.Vec3, f *flightState, accel mgl64.Vec3) (t
 		up[1] += down[1]
 		if up[0]*up[0]+up[2]*up[2] > got[0]*got[0]+got[2]*got[2]+1e-9 && !overlaps(moved(at, up), boxes) {
 			got = up
-			f.ground = v[1] < 0
+			f.stepped, f.ground = true, v[1] < 0
 		}
 	}
 	for i := range v {
@@ -194,6 +262,23 @@ func (p *Player) stepFlight(pos mgl64.Vec3, f *flightState, accel mgl64.Vec3) (t
 	}
 	f.vel = mgl64.Vec3{v[0] * drag, v[1] * flyDrag, v[2] * drag}
 	return pos.Add(got), hit, true
+}
+
+// stepJava moves the Java client's flying player on by a tick.
+func (p *Player) stepJava(pos, vel, accel mgl64.Vec3) (to, left mgl64.Vec3) {
+	v := vel.Add(accel)
+	_, boxes, _ := p.boxesNear(pos, v)
+	axes := []int{1, 0, 2}
+	if math.Abs(v[2]) > math.Abs(v[0]) {
+		axes = []int{1, 2, 0}
+	}
+	got := sweep(playerBox(pos), v, boxes, axes...)
+	for _, i := range []int{0, 2} {
+		if got[i] != v[i] {
+			v[i] = 0
+		}
+	}
+	return pos.Add(got), mul(v, p.dragOf(false))
 }
 
 // playerBox is a standing player's box at a feet position.
@@ -241,9 +326,9 @@ func overlaps(b blocks.Box, boxes []blocks.Box) bool {
 	return false
 }
 
-// boxesNear are BDS's collision boxes a player can meet when it moves by v or steps up. ok is false when
-// the boxes of a block there are not known.
-func (p *Player) boxesNear(pos, v mgl64.Vec3) (out []blocks.Box, ok bool) {
+// boxesNear are the collision boxes a player can meet when it moves by v or steps up, as BDS and as Java
+// have them. ok is false when the boxes of a block there are not known.
+func (p *Player) boxesNear(pos, v mgl64.Vec3) (bedrock, java []blocks.Box, ok bool) {
 	b := playerBox(pos)
 	for i := range v {
 		b[i] += min(v[i], 0) - boxEps
@@ -256,17 +341,20 @@ func (p *Player) boxesNear(pos, v mgl64.Vec3) (out []blocks.Box, ok bool) {
 			for z := math.Floor(b[2]); z <= b[5]; z++ {
 				i, known := p.world.Block(blockPosOf(mgl64.Vec3{x + 0.5, y + 0.5, z + 0.5}))
 				if !known {
-					return nil, false
+					return nil, nil, false
 				}
-				bs, _, known := p.rem.pal.Boxes(i)
+				bs, js, known := p.rem.pal.Boxes(i)
 				if !known {
-					return nil, false
+					return nil, nil, false
 				}
 				for _, o := range bs {
-					out = append(out, moved(o, mgl64.Vec3{x, y, z}))
+					bedrock = append(bedrock, moved(o, mgl64.Vec3{x, y, z}))
+				}
+				for _, o := range js {
+					java = append(java, moved(o, mgl64.Vec3{x, y, z}))
 				}
 			}
 		}
 	}
-	return out, true
+	return bedrock, java, true
 }

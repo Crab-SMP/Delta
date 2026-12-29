@@ -503,7 +503,8 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 			off[i] = 0
 		}
 	}
-	m.climb, m.water, m.slowBlk, m.flight = climbState{}, waterState{}, slowState{}, flightState{}
+	p.endFlight()
+	m.climb, m.water, m.slowBlk = climbState{}, waterState{}, slowState{}
 	// The client itself stands lift and edge away from what BDS was told: it goes to the server's
 	// place (next to an edge the difference alone would push it off).
 	extra := m.lift.Add(m.edge)

@@ -93,6 +93,15 @@ where the code is, and how to test it.
   - Chests are 0.95 high on BDS and 0.875 on Java; a sneaking player is held 0.275 out over an edge
     against 0.3 (`movement_offset.go`). One that starts to sneak further out than that cannot move at
     all on BDS, so BDS hears of the sneaking once there is ground under it.
+  - Flying (`movement_fly.go`): in the open the two are the same. At a block BDS steps up (0.5625) in
+    flight as well, from the height before the tick, and the speed up or down is gone; Java stays at the
+    wall. The client gets one teleport with the difference at the tick it arrives in, and until then the
+    inputs say where the server's player is. Several small ones instead add up when the client meets a
+    wall before it has them all.
+  - BDS puts a player 0.00001 above a block and pulls it towards the height it hears. A flying player
+    right on top of a block was pulled onto it now and then, and each time had the friction of the ground
+    for a tick (0.7 blocks behind some ticks later). So it hears 0.0001 more there, and also just before a
+    step, which else ends on the ground or not by rounding.
 - The jump key held down is only told to BDS while the client goes up: BDS jumped again from slab
   edges and steps, a block above the client.
 - For small differences BDS takes the client's position but keeps its own speed. A missed impulse
@@ -112,7 +121,8 @@ where the code is, and how to test it.
   speed it came some ticks late (ping) and took away a jump made since, and each such correction
   caused the next one. Differences under 0.0001 are left out: they are float32 rounding, and a client
   a hair inside the floor sinks through it.
-- Known to be left: honey blocks, anvils (BDS has a wider box), sprinting on and off while jumping in
+- Known to be left: a double tap of forward with the sneak key in between starts a sprint on BDS, not on
+  Java (0.5 blocks); honey blocks, anvils (BDS has a wider box), sprinting on and off while jumping in
   shallow water.
 - End gateways are solid on BDS but not on Java: walking into one gets corrected.
 - A teleport into chunks the Java client doesn't have yet makes it fall and get corrected: the

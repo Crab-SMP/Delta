@@ -19,7 +19,7 @@ import (
 
 // at is the feet position BDS is told.
 func (m *movement) at() mgl64.Vec3 {
-	return m.pos.Add(m.lift).Add(m.stand).Add(m.edge).Add(mgl64.Vec3{0, m.flight.rise, 0})
+	return m.pos.Add(m.lift).Add(m.stand).Add(m.edge).Add(m.flight.off)
 }
 
 // shiftClient moves the player by off for BDS, and the client with it as far as there is room. vel is
