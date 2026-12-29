@@ -341,3 +341,32 @@ func TestCorrectionInPowderSnow(t *testing.T) {
 		}
 	}
 }
+
+// TestCorrectionBackIntoWater: the client is on the edge of a pool, BDS's player fell back in. The client
+// is put there, and the inputs until then do not run ahead of it with the speed.
+func TestCorrectionBackIntoWater(t *testing.T) {
+	p, take := movePlayer(t)
+	stoneFloor(t, p)
+	water := p.rem.pal.ServerToIndex(uint32(rid(t, p, "minecraft:water")))
+	for x := uint8(0); x < 16; x++ {
+		for z := uint8(0); z < 8; z++ {
+			for y := int16(60); y < 64; y++ {
+				p.world.cols[ChunkPos{0, 0}].c.SetBlock(x, y, z, 0, water)
+			}
+		}
+	}
+	at := mgl64.Vec3{8.5, 64, 7.76}
+	p.mv.reset(at, 0, 0)
+	for i := 0; i < 5; i++ {
+		tick(t, p, 0, at, 0, 0, true)
+	}
+	take()
+	p.dispatchBedrock(&packet.CorrectPlayerMovePrediction{
+		Position: mgl32.Vec3{8.5, float32(63.17 + eyeHeight), 7.7}, Delta: mgl32.Vec3{0, -0.2835, 0}, Tick: p.mv.tick})
+	if len(p.mv.pending) != 1 || p.mv.pending[0].drift != (mgl64.Vec3{}) {
+		t.Fatalf("teleports under way: %+v", p.mv.pending)
+	}
+	if d := p.mv.pos.Sub(mgl64.Vec3{8.5, 63.17, 7.7}).Len(); d > 1e-3 || p.mv.air.on {
+		t.Fatalf("client taken to be at %v, on an arc %v", p.mv.pos, p.mv.air.on)
+	}
+}

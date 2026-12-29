@@ -144,6 +144,8 @@ where the code is, and how to test it.
   beside it; `assistWater` checks the walls only for the difference between the two, so the player told
   to BDS goes into the edge. Doing BDS's whole step against its boxes was tried: better at ping 0,
   worse at ping 100 in two runs, not kept.
+  A correction there is given at once instead of drifting (`correction`), as the speed is soon gone in water;
+  for a client that is still in the water itself that was worse at ping 100.
 - For small differences BDS takes the client's position but keeps its own speed. A missed impulse
   therefore shows up 4 to 7 ticks later, as a sudden jump: look for the cause that far back.
 - **What the server does reaches the client a ping late, and the difference grows until then**

@@ -573,6 +573,16 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 			return
 		}
 	}
+	if !p.self.flying && p.world != nil && p.javaWet(srv) && !p.javaWet(m.pos) {
+		// The client got out of the water, BDS's player did not. There its speed is soon gone, which the
+		// drift does not know: the client sank twice as fast, and that was corrected again.
+		k := math.Max(0, float64(m.tick)-float64(pk.Tick)+m.tpLag-1)
+		h := math.Pow(airDrag, k)
+		p.moveClient(off.Add(extra), mgl64.Vec3{dv[0] * h, dv[1] * math.Pow(0.98, k), dv[2] * h}, relDX|relDY|relDZ)
+		m.shiftHistory(pk.Tick, off)
+		m.lastPos = m.lastPos.Add(off)
+		return
+	}
 	p.startDrift(pk.Tick, off, dv, extra)
 }
 
