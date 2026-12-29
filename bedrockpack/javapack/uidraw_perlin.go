@@ -578,7 +578,11 @@ func (lib *uiLib) perlinRequest(d *DrawData, sc float64) map[string]any {
 			}
 		}
 	}
-	return map[string]any{"op": "layout", "ref": "server_form.third_party_server_screen",
+	// A form is a screen of its own, as in the game. The helper keeps the screen of the last form
+	// and only rebinds it, and a binding whose row is gone keeps what it last read: a list opened
+	// again with fewer buttons showed the earlier ones' tiles. The conversion's passes only look
+	// for pictures, which more of does not hurt, and are spared the time.
+	return map[string]any{"op": "layout", "ref": "server_form.third_party_server_screen", "fresh": !d.seenAll,
 		"w": uiCanvasW / sc, "h": uiCanvasH / sc, "scale": 1, "globals": globals, "factories": factories, "collections": collections, "radio": radio}
 }
 
