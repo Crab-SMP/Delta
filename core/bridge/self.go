@@ -217,10 +217,12 @@ func (p *Player) sendMovementAttributes() {
 	p.sendAttributesMod("minecraft:movement_speed", speedMods,
 		[]string{"minecraft:step_height", "minecraft:jump_strength", "minecraft:gravity", "minecraft:movement_speed",
 			"minecraft:sneaking_speed", "minecraft:safe_fall_distance", "minecraft:block_interaction_range",
-			"minecraft:entity_interaction_range", "minecraft:attack_speed", "minecraft:max_health"},
+			"minecraft:entity_interaction_range", "minecraft:attack_speed", "minecraft:max_health",
+			"minecraft:water_movement_efficiency", "minecraft:movement_efficiency"},
 		[]float64{bedrockStepHeight, bedrockJumpStrength, bedrockGravity, s.speed,
-			bedrockSneakSpeed, bedrockSafeFall, blockRange,
-			entityRange, noAttackCooldown, maxHealth},
+			p.mv.gear.sneakSpeed(), bedrockSafeFall, blockRange,
+			entityRange, noAttackCooldown, maxHealth,
+			p.mv.gear.waterEfficiency(), p.mv.gear.moveEfficiency()},
 	)
 }
 
@@ -230,6 +232,7 @@ func init() {
 	})
 	OnBedrock(packet.IDUpdateAttributes, func(p *Player, pk *packet.UpdateAttributes) {
 		if pk.EntityRuntimeID == p.rem.gd.EntityRuntimeID {
+			p.heardTick(pk.Tick)
 			p.updateSelfAttributes(pk.Attributes, pk.Tick)
 		}
 	})
@@ -344,6 +347,7 @@ func init() {
 	})
 	OnBedrock(packet.IDSetActorData, func(p *Player, pk *packet.SetActorData) {
 		if pk.EntityRuntimeID == p.rem.gd.EntityRuntimeID {
+			p.heardTick(pk.Tick)
 			p.selfMetadata(pk.EntityMetadata, pk.Tick)
 		}
 	})

@@ -15,6 +15,33 @@ var (
 // The sides a liquid flows to.
 var sides = [4][2]int{{-1, 0}, {1, 0}, {0, -1}, {0, 1}}
 
+// closedAs is Block.Closed of each of the sides. sides[i^1] is opposite of sides[i].
+var closedAs = [4]uint8{2, 1, 4, 3}
+
+// shut reports whether the block b at x, y, z lets no liquid through its side sides[i]. Only the back of
+// a stair does, and in an inner corner its second full side: a waterlogged slab, fence or leaf block lets
+// it through everywhere.
+func (t *tick) shut(x, y, z int, b Block, i int) bool {
+	if b.Closed == 0 {
+		return false
+	}
+	if b.Closed == closedAs[i] {
+		return true
+	}
+	if !b.Stair {
+		return false
+	}
+	for back := range sides {
+		if closedAs[back] == b.Closed && back/2 != i/2 {
+			// The stair in front turns this one into a corner.
+			front := sides[back^1]
+			n := t.w.Block(x+front[0], y, z+front[1])
+			return n.Stair && n.Closed == closedAs[i]
+		}
+	}
+	return false
+}
+
 // senseWater sets InWater, HeadInWater and InLava and adds the push of a flow to the velocity. It works
 // on the pose the last tick left.
 func (t *tick) senseWater() {
@@ -92,10 +119,10 @@ func (t *tick) flow(x, y, z int, b Block) Vec3 {
 		f[0] += float32(d[0] * by)
 		f[2] += float32(d[1] * by)
 	}
-	for _, d := range sides {
+	for i, d := range sides {
 		n := t.w.Block(x+d[0], y, z+d[1])
 		switch {
-		case n.Liquid == b.Liquid:
+		case n.Liquid == b.Liquid && !t.shut(x, y, z, b, i) && !t.shut(x+d[0], y, z+d[1], n, i^1):
 			add(d, level(n)-own)
 		case !n.Solid:
 			// Over an edge the liquid runs down into the one below.

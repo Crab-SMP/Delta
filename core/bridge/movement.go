@@ -45,13 +45,17 @@ type movement struct {
 	yaw, pitch float32
 	onGround   bool
 	hCollision bool
-	keys      byte // Java player_input flags
-	sprinting bool
+	keys       byte // Java player_input flags
+	sprinting  bool
 
 	tick    uint64
 	lastPos mgl64.Vec3 // position of the last input
 	history [historyLen]sentTick
 	use     itemUse
+	gear    moveGear
+	solids  solids
+	pistons []pistonRun
+	srvLag  uint64 // inputs under way to the server and back, by the last it named
 
 	// pending are teleports the client has not accepted yet. Client positions before an
 	// absolute one are ignored; before relative ones, their offsets are added.
@@ -76,7 +80,7 @@ type movement struct {
 	// shiftKey is the shift key of the last input sent: the Java client crouches by the key of
 	// the tick before, the sprint ends then (sendInput).
 	shiftKey bool
-	sim moveSim // both games' players (movement_sim.go)
+	sim      moveSim // both games' players (movement_sim.go)
 	// raw is where the client itself last said it is: without the teleports it has not got yet.
 	raw mgl64.Vec3
 	// rocket is the last rocket that pushes the gliding player (entities_meta.go).
@@ -92,8 +96,8 @@ type movement struct {
 	lastInput   time.Time
 	corrections int
 	// tpLag is how many ticks the client takes to apply a teleport (measured on the timed ones).
-	tpLag    float64
-	tpTimed  bool // one was timed; until then tpLag is a guess from the ping (guessLag)
+	tpLag   float64
+	tpTimed bool // one was timed; until then tpLag is a guess from the ping (guessLag)
 	// speedSent is the input tick the client was last sent its speed after (sprintToggled).
 	speedSent uint64
 	// sleepAt is the server's position of the player while asleep (eyes, Bedrock's: sleep.go);
@@ -111,6 +115,7 @@ type sentTick struct {
 	in     bdsphys.Input // and the rest of the input
 	srv    bdsphys.State // the server's player after it
 	follow bool
+	moving []bdsphys.Box // of the boxes in it those a piston moves
 }
 
 type heldTeleport struct {
@@ -314,6 +319,10 @@ func init() {
 			p.mv.sleepAt, p.mv.teleported = vec64(pk.Position), true
 			return
 		}
+		if e := p.mv.history[pk.Tick%historyLen]; pk.Mode != packet.MoveModeTeleport && p.pistonShoved() && pos.Sub(vec3d(e.srv.Pos)).Len() < 3 &&
+			p.serverSaid(pk.Tick, pos, vec3d(e.srv.Vel), pk.OnGround) {
+			return
+		}
 		p.self.yaw, p.self.pitch = pk.Yaw, pk.Pitch
 		p.teleportFrom(pk.Tick, pos, pk.Yaw, pk.Pitch)
 	})
@@ -514,6 +523,14 @@ func (p *Player) syncTick(t uint64) {
 	if t > p.mv.tick {
 		p.mv.tick = t
 	}
+	p.heardTick(t)
+}
+
+// heardTick takes from a packet of the server's that names an input how many are under way.
+func (p *Player) heardTick(t uint64) {
+	if m := &p.mv; t != 0 && t <= m.tick && m.tick-t < historyLen/2 {
+		m.srvLag = m.tick - t
+	}
 }
 
 // movementTick keeps inputs going while the client does not tick: on the loading screen, until it
@@ -550,6 +567,8 @@ func (p *Player) sendInput() {
 	r := p.rem
 	m.lastInput = time.Now()
 	flags := protocol.NewInputFlags(packet.InputFlagCount)
+	p.lookGear()
+	p.lookSolids()
 	delta := p.clientTick() // the client's own way
 	w := p.moves()
 	if m.teleported {

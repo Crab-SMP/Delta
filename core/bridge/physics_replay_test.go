@@ -313,6 +313,7 @@ func readInputs(file string) (out []recInput) {
 		}
 		in.Jump = has("Jumping")
 		in.Sneak = has("SneakDown")
+		in.SprintDown = has("SprintDown")
 		in.StartSneak, in.StopSneak = has("Sneaking"), !has("Sneaking")
 		in.StartSprint, in.StopSprint = has("StartSprint"), has("StopSprint")
 		in.StartFly, in.StopFly = has("StartFly"), has("StopFly")

@@ -45,6 +45,9 @@ func FromPalette(p *blocks.Palette, i uint32) (b Block, known bool) {
 	if v, ok := props["stability"].(int32); ok {
 		b.ScaffoldStability = uint8(v)
 	}
+	if v, ok := props["weirdo_direction"].(int32); ok {
+		b.Stair, b.Closed = true, uint8(v)+1
+	}
 	b.Solid = p.Solid(i)
 	bds, _, known := p.Boxes(i)
 	for _, o := range bds {

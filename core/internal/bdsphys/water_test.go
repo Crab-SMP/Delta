@@ -134,6 +134,33 @@ func TestWaterFlow(t *testing.T) {
 	}
 }
 
+func TestWaterWaterlogged(t *testing.T) {
+	// A waterlogged stair with its back to the west or north, and the one in front of an east stair.
+	west := Block{Liquid: LiquidWater, Depth: 1, Solid: true, Stair: true, Closed: 2}
+	north := Block{Liquid: LiquidWater, Depth: 1, Solid: true, Stair: true, Closed: 4}
+	slab := Block{Liquid: LiquidWater, Depth: 1, Solid: true}
+	east := Block{Liquid: LiquidWater, Solid: true, Stair: true, Closed: 1}
+	water, low := Block{Liquid: LiquidWater}, Block{Liquid: LiquidWater, Depth: 1}
+	for _, c := range []struct {
+		name string
+		set  map[[3]int]Block
+		x, z float32
+	}{
+		{"slab", map[[3]int]Block{{0, 0, 0}: water, {1, 0, 0}: slab}, 0.014, 0},
+		{"back towards the water", map[[3]int]Block{{0, 0, 0}: water, {1, 0, 0}: west}, 0, 0},
+		{"side towards the water", map[[3]int]Block{{0, 0, 0}: water, {1, 0, 0}: north}, 0.014, 0},
+		{"inside a stair, open side", map[[3]int]Block{{0, 0, 0}: east, {0, 0, -1}: low}, 0, -0.014},
+		{"inside a stair, back", map[[3]int]Block{{0, 0, 0}: east, {1, 0, 0}: low}, 0, 0},
+		{"inner corner", map[[3]int]Block{{0, 0, 0}: east, {0, 0, -1}: low, {-1, 0, 0}: {Stair: true, Closed: 4, Solid: true}}, 0, 0},
+	} {
+		tk := waterTick(player(0.5, 0, 0.5), Input{}, pool{below: 0, set: c.set})
+		tk.senseWater()
+		if !close32(tk.s.Vel[0], c.x) || !close32(tk.s.Vel[2], c.z) {
+			t.Errorf("%s: push %v", c.name, tk.s.Vel)
+		}
+	}
+}
+
 func TestWaterClimbOut(t *testing.T) {
 	stone := Block{Boxes: []Box{{0, 0, 0, 1, 1, 1}}, Solid: true}
 	w := pool{below: 10, set: map[[3]int]Block{{1, 9, 0}: stone}}

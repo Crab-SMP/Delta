@@ -10,6 +10,12 @@ const (
 	acceptUp   = 0.43 // only upwards
 	acceptSide = 0.1  // along x and z each
 	acceptWait = 20   // ticks without it after a teleport or a velocity from the server
+
+	// The same next to a boat, a shulker and the like.
+	nearGain = 0.1
+	nearMost = 1
+	nearUp   = 1
+	nearSide = 0.75
 )
 
 // accept moves the player on towards the client's place, after the collision and the step up.
@@ -22,8 +28,12 @@ func (t *tick) accept() {
 		s.NoAccept--
 		return
 	}
+	gain, most, up, side := float32(creditGain), float32(creditMost), float32(acceptUp), float32(acceptSide)
+	if in.NearSolid {
+		gain, most, up, side = nearGain, nearMost, nearUp, nearSide
+	}
 	left := s.Credit
-	defer func() { s.Credit = min(left+creditGain, creditMost) }()
+	defer func() { s.Credit = min(left+gain, most) }()
 	if in.Client == nil || left < acceptLow {
 		return
 	}
@@ -35,9 +45,9 @@ func (t *tick) accept() {
 			d[a], left = v, left-l
 		}
 	}
-	take(1, acceptUp)
-	take(0, acceptSide)
-	take(2, acceptSide)
+	take(1, up)
+	take(0, side)
+	take(2, side)
 	if d == (Vec3{}) {
 		return
 	}

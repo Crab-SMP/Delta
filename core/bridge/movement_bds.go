@@ -31,6 +31,9 @@ type moveBlock struct {
 
 func (b *moveWorld) of(i uint32) moveBlock {
 	o, ok := b.known[i]
+	if !ok && b.pal.Name(i) == "minecraft:moving_block" {
+		b.known[i], ok = o, true // its box moves: see pistonsAt
+	}
 	if !ok {
 		var shape bool
 		if o.Block, shape = javaphys.FromPalette(b.pal, i); !shape && o.Solid {
@@ -87,6 +90,7 @@ const (
 	effectJumpBoost   = 8
 	effectLevitation  = 24
 	effectSlowFalling = 27
+	effectWeaving     = 33
 )
 
 func (p *Player) bdsAttributes() bdsphys.Attributes {
@@ -98,7 +102,53 @@ func (p *Player) bdsAttributes() bdsphys.Attributes {
 	}
 	level := func(id int32) uint8 { return uint8(min(p.effectLevel(id), 255)) }
 	at.JumpBoost, at.Levitation, at.SlowFalling = level(effectJumpBoost), level(effectLevitation), level(effectSlowFalling)
+	g := p.mv.gear
+	at.DepthStrider, at.SwiftSneak, at.SoulSpeed, at.LeatherBoots = g.strider, g.swiftSneak, g.soulSpeed, g.leather
+	at.Weaving = level(effectWeaving) > 0
 	return at
+}
+
+// Bedrock's numbers of the enchantments that change the movement.
+const (
+	enchDepthStrider = 7
+	enchSoulSpeed    = 36
+	enchSwiftSneak   = 37
+)
+
+// moveGear is what the player wears that changes how it moves.
+type moveGear struct {
+	strider, soulSpeed, swiftSneak uint8
+	leather                        bool
+}
+
+// lookGear takes in what the player wears now. The Java client has the enchantments' effects as attributes.
+func (p *Player) lookGear() {
+	if p.win == nil {
+		return
+	}
+	legs, boots := p.win.auth[slotKey{protocol.ContainerArmor, 2}].Stack, p.win.auth[slotKey{protocol.ContainerArmor, 3}].Stack
+	var g moveGear
+	if legs.Count > 0 {
+		g.swiftSneak = uint8(enchantLevel(legs, enchSwiftSneak))
+	}
+	if boots.Count > 0 {
+		g.strider, g.soulSpeed = uint8(min(enchantLevel(boots, enchDepthStrider), 3)), uint8(enchantLevel(boots, enchSoulSpeed))
+		g.leather = p.itemName(boots.NetworkID) == "minecraft:leather_boots"
+	}
+	if g != p.mv.gear {
+		p.mv.gear = g
+		p.sendMovementAttributes()
+	}
+}
+
+// sneakSpeed, waterEfficiency and moveEfficiency are the Java attributes the gear makes.
+func (g moveGear) sneakSpeed() float64      { return min(bedrockSneakSpeed+0.15*float64(g.swiftSneak), 1) }
+func (g moveGear) waterEfficiency() float64 { return float64(g.strider) / 3 }
+func (g moveGear) moveEfficiency() float64 {
+	if g.soulSpeed > 0 {
+		return 1
+	}
+	return 0
 }
 
 func (p *Player) javaAttributes() javaphys.Attributes {
@@ -108,6 +158,8 @@ func (p *Player) javaAttributes() javaphys.Attributes {
 	if p.self.flySpeed > 0 {
 		at.FlySpeed = float64(p.self.flySpeed)
 	}
+	g := p.mv.gear
+	at.SneakSpeed, at.WaterEfficiency, at.SoulSpeed, at.Boots = g.sneakSpeed(), g.waterEfficiency(), g.soulSpeed > 0, g.leather
 	at.JumpBoost, at.Levitation, at.SlowFalling = p.effectLevel(effectJumpBoost), p.effectLevel(effectLevitation), p.effectLevel(effectSlowFalling)
 	return at
 }
@@ -125,7 +177,7 @@ func bdsInput(pk *packet.PlayerAuthInput, flags protocol.InputFlags) bdsphys.Inp
 	has := flags.Load
 	return bdsphys.Input{
 		Move: pk.AnalogueMoveVector, Yaw: pk.Yaw, Pitch: pk.Pitch,
-		Jump: has(packet.InputFlagJumping), Sneak: has(packet.InputFlagSneakDown),
+		Jump: has(packet.InputFlagJumping), Sneak: has(packet.InputFlagSneakDown), SprintDown: has(packet.InputFlagSprintDown),
 		StartSprint: has(packet.InputFlagStartSprinting), StopSprint: has(packet.InputFlagStopSprinting),
 		StartSneak: has(packet.InputFlagSneaking), StopSneak: !has(packet.InputFlagSneaking),
 		StartSwim: has(packet.InputFlagStartSwimming), StopSwim: has(packet.InputFlagStopSwimming),

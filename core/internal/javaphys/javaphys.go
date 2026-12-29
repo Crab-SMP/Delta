@@ -39,13 +39,14 @@ type Input struct {
 // Attributes change rarely.
 type Attributes struct {
 	Speed, FlySpeed, StepHeight, Gravity     float64
+	SneakSpeed, WaterEfficiency              float64
 	JumpBoost, Levitation, SlowFalling       int
 	Creative, DolphinBoost, SoulSpeed, Boots bool
 }
 
 // Default are those of a plain player.
 func Default() Attributes {
-	return Attributes{Speed: 0.1, FlySpeed: 0.05, StepHeight: 0.5625, Gravity: 0.08}
+	return Attributes{Speed: 0.1, FlySpeed: 0.05, StepHeight: 0.5625, Gravity: 0.08, SneakSpeed: 0.3}
 }
 
 // State is the client's player between two ticks.
@@ -163,7 +164,7 @@ func (t *tick) run() {
 		f, l = f*0.2, l*0.2
 	}
 	if s.Crouch {
-		f, l = f*0.3, l*0.3
+		f, l = f*t.at.SneakSpeed, l*t.at.SneakSpeed
 	}
 	if f != 0 && l != 0 { // a diagonal is stretched to the edge of the square again, up to 1
 		n := math.Hypot(f, l)
@@ -321,10 +322,21 @@ func (t *tick) travelWater(f, l float64) {
 	if t.in.Sprint {
 		h = 0.9
 	}
+	speed := 0.02
+	if e := t.at.WaterEfficiency; e > 0 {
+		if !s.OnGround {
+			e *= 0.5
+		}
+		land := t.at.Speed
+		if t.in.Sprint {
+			land *= 1.3
+		}
+		h, speed = h+(0.546-h)*e, speed+(land-speed)*e
+	}
 	if t.at.DolphinBoost {
 		h = 0.96
 	}
-	t.push(f, l, 0.02)
+	t.push(f, l, speed)
 	t.move()
 	if s.HorizontalHit && climbs(t.block(s.Pos[0], s.Pos[1], s.Pos[2]).Kind) {
 		s.Vel[1] = 0.2

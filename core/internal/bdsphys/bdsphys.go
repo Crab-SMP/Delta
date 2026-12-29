@@ -57,6 +57,10 @@ type Block struct {
 	Air bool
 	// ScaffoldStability is a scaffolding's distance to its support.
 	ScaffoldStability uint8
+	// Closed is the side of a stair or shelf no liquid passes: 1 east, 2 west, 3 south, 4 north, 0 none.
+	Closed uint8
+	// Stair blocks close one more side in an inner corner.
+	Stair bool
 }
 
 // World gives the blocks. A chunk that is not there gives Air.
@@ -71,6 +75,7 @@ type Input struct {
 	Yaw, Pitch float32 // degrees
 	Jump       bool    // the jump key is held
 	Sneak      bool    // the sneak key is held
+	SprintDown bool    // and the sprint key
 	// The changes the client announces, applied by the server before the movement.
 	StartSprint, StopSprint, StartSneak, StopSneak bool
 	StartSwim, StopSwim, StartFly, StopFly         bool
@@ -96,6 +101,8 @@ type Input struct {
 	Pistons []Piston
 	// Solids are boxes in the world that are no blocks: boats, shulkers, blocks on the move.
 	Solids []Box
+	// NearSolid: one of an entity is within two blocks of the player. The client's place counts for more then.
+	NearSolid bool
 
 	// Client is where the client says it is after this tick (feet), nil when it says nothing. The server
 	// walks there itself when it is close: see accept.

@@ -63,7 +63,7 @@ func (p *Player) javaInput() javaphys.Input {
 		return v
 	}
 	return javaphys.Input{Move: [2]float64{on(keyLeft, keyRight), on(keyForward, keyBackward)}, Yaw: m.yaw, Pitch: m.pitch,
-		Jump: m.keys&keyJump != 0, Shift: m.keys&keyShift != 0, Sprint: m.sprinting, Using: m.use.cli}
+		Jump: m.keys&keyJump != 0, Shift: m.keys&keyShift != 0, Sprint: m.sprinting, Using: m.use.cli, Solids: m.solids.java}
 }
 
 // start puts both players at a place, at rest.
@@ -160,6 +160,9 @@ func (p *Player) serverTick(in bdsphys.Input) mgl64.Vec3 {
 	if p.useTick(); m.use.srv {
 		in.UseModifier = bdsphys.UseDefault
 	}
+	in.NearSolid = m.solids.near
+	pistons, moving := p.pistonsAt(m.tick)
+	in.Pistons, in.Solids = pistons, append(m.solids.bds[:len(m.solids.bds):len(m.solids.bds)], moving...)
 	if in.Riptide > 0 {
 		s.arc = arcTicks // the client launches itself
 	}
@@ -176,7 +179,7 @@ func (p *Player) serverTick(in bdsphys.Input) mgl64.Vec3 {
 		s.srv = bdsphys.Step(s.srv, &in, &at, p.moves())
 	}
 	said := vec3d(s.srv.Pos)
-	m.history[m.tick%historyLen] = sentTick{tick: m.tick, pos: said, in: in, srv: s.srv, follow: s.follow}
+	m.history[m.tick%historyLen] = sentTick{tick: m.tick, pos: said, in: in, srv: s.srv, follow: s.follow, moving: moving}
 	s.last = in
 	l := &s.last
 	l.StartSprint, l.StopSprint, l.StartFly, l.StopFly, l.StartSwim, l.StopSwim = false, false, false, false, false, false
@@ -275,6 +278,8 @@ func (p *Player) runBoth(b *both, w *moveWorld, bat *bdsphys.Attributes, jat *ja
 	b.cli = javaphys.Step(b.cli, &ji, jat, w)
 	in := m.sim.last
 	in.Client = nil
+	in.Pistons, in.Solids = p.pistonsAt(m.tick + 1 + uint64(b.i))
+	in.Solids = append(in.Solids, m.solids.bds...)
 	if b.i == 0 {
 		in.Motion, in.Teleport = m.sim.motion, m.sim.teleport
 	}
