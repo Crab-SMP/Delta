@@ -217,10 +217,12 @@ func (p *Player) sendMovementAttributes() {
 	p.sendAttributesMod("minecraft:movement_speed", speedMods,
 		[]string{"minecraft:step_height", "minecraft:jump_strength", "minecraft:gravity", "minecraft:movement_speed",
 			"minecraft:sneaking_speed", "minecraft:safe_fall_distance", "minecraft:block_interaction_range",
-			"minecraft:entity_interaction_range", "minecraft:attack_speed", "minecraft:max_health"},
+			"minecraft:entity_interaction_range", "minecraft:attack_speed", "minecraft:max_health",
+			"minecraft:water_movement_efficiency", "minecraft:movement_efficiency"},
 		[]float64{bedrockStepHeight, bedrockJumpStrength, bedrockGravity, s.speed,
-			bedrockSneakSpeed, bedrockSafeFall, blockRange,
-			entityRange, noAttackCooldown, maxHealth},
+			p.mv.gear.sneakSpeed(), bedrockSafeFall, blockRange,
+			entityRange, noAttackCooldown, maxHealth,
+			p.mv.gear.waterEfficiency(), p.mv.gear.moveEfficiency()},
 	)
 }
 
@@ -230,6 +232,7 @@ func init() {
 	})
 	OnBedrock(packet.IDUpdateAttributes, func(p *Player, pk *packet.UpdateAttributes) {
 		if pk.EntityRuntimeID == p.rem.gd.EntityRuntimeID {
+			p.heardTick(pk.Tick)
 			p.updateSelfAttributes(pk.Attributes, pk.Tick)
 		}
 	})
@@ -344,7 +347,8 @@ func init() {
 	})
 	OnBedrock(packet.IDSetActorData, func(p *Player, pk *packet.SetActorData) {
 		if pk.EntityRuntimeID == p.rem.gd.EntityRuntimeID {
-			p.selfMetadata(pk.EntityMetadata)
+			p.heardTick(pk.Tick)
+			p.selfMetadata(pk.EntityMetadata, pk.Tick)
 		}
 	})
 	OnBedrock(packet.IDChangeDimension, (*Player).changeDimension)
@@ -405,8 +409,7 @@ func (p *Player) updateSelfAttributes(attrs []protocol.Attribute, tick uint64) {
 			s.xpProgress = a.Value
 			xp = true
 		case "minecraft:movement":
-			p.mv.srvSprint, p.mv.srvSprintAt = sprintModifier(a), tick
-			p.sprintJumpVerdict(p.mv.srvSprint, tick)
+			p.serverSprints(sprintModifier(a), tick)
 			speed := baseMovement(a)
 			if debugMove {
 				p.log.Info("MV movement attribute", "value", a.Value, "default", a.Default, "modifiers", a.Modifiers, "base", speed, "tick", tick, "ourTick", p.mv.tick)
@@ -481,7 +484,7 @@ func (p *Player) setGameType(t int32) {
 
 // selfMetadata applies the player's own entity data: immobile (a server freezing the player),
 // sleeping (sleep.go).
-func (p *Player) selfMetadata(meta protocol.EntityMetadata) {
+func (p *Player) selfMetadata(meta protocol.EntityMetadata, tick uint64) {
 	if bed, ok := meta[protocol.EntityDataKeyBedPosition].(protocol.BlockPos); ok {
 		p.self.bed = bed
 	}
@@ -500,7 +503,12 @@ func (p *Player) selfMetadata(meta protocol.EntityMetadata) {
 	}
 	p.self.bflags = flags
 	p.self.immobile = flags&(1<<protocol.EntityDataFlagNoAI) != 0
-	p.selfUsing(flags&(1<<protocol.EntityDataFlagUsingItem) != 0)
+	using := flags&(1<<protocol.EntityDataFlagUsingItem) != 0
+	p.serverUses(using, tick)
+	if flags&(1<<flagSpin) != 0 {
+		p.serverSpins()
+	}
+	p.selfUsing(using)
 }
 
 // changeDimension moves the player into a new, empty world of the dimension the server moved
@@ -618,28 +626,6 @@ func (p *Player) sendSelfTeam() {
 	w.VarInt(1)
 	w.String(p.name)
 	p.send(latest.ClientboundPlaySetPlayerTeam, w)
-}
-
-// Water gravity states (movement.go).
-const (
-	waterOut byte = iota
-	waterSurface
-	waterUnder
-)
-
-// waterGravityAt is the water state at a feet position as BDS's water gravity sees it
-// (MobMovementGravity::tickMobWaterGravity checks 0.9 below and 0.9 above): out (feet not in
-// water), under (both in water: no pull) or surface (one in water: 0.02 a tick down). The Java
-// client pulls gravity / 16 in all of them; matching it through the gravity attribute failed in
-// bot tests (the client gets it a tick late and overshoots each time it leaves the water).
-func (p *Player) waterGravityAt(pos mgl64.Vec3) byte {
-	if !p.isWater(pos.Add(mgl64.Vec3{0, 0.01, 0})) {
-		return waterOut
-	}
-	if p.isWater(pos.Add(mgl64.Vec3{0, -0.9, 0})) && p.isWater(pos.Add(mgl64.Vec3{0, 0.9, 0})) {
-		return waterUnder
-	}
-	return waterSurface
 }
 
 // isWater reports whether the block at a position is water.

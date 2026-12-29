@@ -390,6 +390,9 @@ func (p *Player) writeEntityData(d dataWriter, e *entity) {
 		// attached, the Java client did not boost at all and only BDS corrections pulled it along.
 		if id, ok := p.fireworkAttached(m); ok {
 			d.varVal(edFireworkAttached, id+1)
+			if id == SelfEntityID {
+				p.mv.rocket = e.rid
+			}
 		}
 	case e.bedrock == "minecraft:xp_orb":
 		d.intVal(edXPValue, max(1, metaInt(m, protocol.EntityDataKeyValue)))

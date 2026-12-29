@@ -36,8 +36,8 @@ var hungerFoods = func() map[string]bool {
 func init() {
 	// A new server, a dimension change (Java respawn) and a death start the client without an
 	// item in use.
-	OnReset(func(p *Player, newConn bool) { p.self.usingItem = false })
-	respawnHooks = append(respawnHooks, func(p *Player) { p.self.usingItem = false })
+	OnReset(func(p *Player, newConn bool) { p.self.usingItem, p.mv.use = false, itemUse{} })
+	respawnHooks = append(respawnHooks, func(p *Player) { p.self.usingItem, p.mv.use = false, itemUse{} })
 }
 
 // cannotEat reports whether the player cannot start eating item now: a food that needs hunger,

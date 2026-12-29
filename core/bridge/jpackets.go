@@ -145,6 +145,9 @@ func (p *Player) sendPosition(pos mgl64.Vec3, yaw, pitch float32, flags int32) i
 
 // sendPositionVel is sendPosition with a velocity (blocks per tick; relative with relDX..).
 func (p *Player) sendPositionVel(pos, vel mgl64.Vec3, yaw, pitch float32, flags int32) int32 {
+	if debugMove {
+		p.log.Info("MV teleport", "tick", p.mv.tick, "pos", pos, "vel", vel, "flags", flags, "from", p.mv.pos)
+	}
 	p.tpID++
 	w := p.pk()
 	w.VarInt(p.tpID)

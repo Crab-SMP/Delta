@@ -337,6 +337,7 @@ func (p *Player) playerAction(action int32, pos protocol.BlockPos, face int32) {
 			HeldItem:     p.HeldItem(),
 			HeadPosition: vec32(p.eyePos()),
 		}})
+		p.useReleased(enchantLevel(p.HeldItem().Stack, enchRiptide))
 	case swapHands:
 		hk, ok := slotKey{protocol.ContainerHotBar, byte(w.held)}, slotKey{protocol.ContainerOffhand, 0}
 		h, o := w.auth[hk], w.auth[ok]
@@ -503,6 +504,7 @@ func (p *Player) useItem() {
 		ClientPrediction: protocol.ClientPredictionSuccess,
 	}
 	p.Write(tr)
+	p.useSent(p.itemName(held.Stack.NetworkID))
 }
 
 // nextLegacyRequest is the next legacy request id: even, from -4 down, as the client numbers them.

@@ -163,7 +163,7 @@ func TestSprintStopInAir(t *testing.T) {
 	p, take := movePlayer(t)
 	javaIn(t, p, latest.ServerboundPlayPlayerCommand, func(w *wire.Writer) { w.VarInt(SelfEntityID); w.VarInt(1); w.VarInt(0) })
 	tick(t, p, keyForward|keyJump, mgl64.Vec3{0.5, 64.42, 0.8}, 0, 0, false)
-	p.mv.srvSprint = true // the server's attribute: sprinting
+	p.mv.sim.srv.Sprinting = true // the server's attribute: sprinting
 	take()
 	javaIn(t, p, latest.ServerboundPlayPlayerCommand, func(w *wire.Writer) { w.VarInt(SelfEntityID); w.VarInt(2); w.VarInt(0) })
 	tick(t, p, keyForward|keyJump, mgl64.Vec3{0.5, 64.6, 0.8}, 0, 0, false)
