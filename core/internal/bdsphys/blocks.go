@@ -74,7 +74,13 @@ func (t *tick) bounce() {
 		}
 	}
 	if fast && v[1] < 0 {
-		if b, ok := t.standingOn(); ok {
+		// Everything on the way of the move counts: a player that slid off the block it landed on bounces too.
+		way := t.start
+		for a := range 3 {
+			way[a] += min(t.asked[a], 0)
+			way[a+3] += max(t.asked[a], 0)
+		}
+		if b, ok := t.standingOn(way); ok {
 			switch k := bounceOf(b.Kind); {
 			case k == -1 && out[1] > 0:
 				out[1] = 0
@@ -89,18 +95,18 @@ func (t *tick) bounce() {
 	s.Bounced = out
 }
 
-// standingOn gives the block stood on: of the boxes under the player whose middle is at least 0.2 below
+// standingOn gives the block stood on: of the boxes sideways within area whose middle is at least 0.2 below
 // the feet the highest one, of equally high ones the nearest sideways. So a carpet does not count and the
 // block under it does.
-func (t *tick) standingOn() (found Block, ok bool) {
+func (t *tick) standingOn(area Box) (found Block, ok bool) {
 	b := t.s.Box()
 	at := b[1] - 0.2
 	mid := b.feet()
 	var gap, far float32
-	t.around(Box{b[0], at - 1.5, b[2], b[3], at, b[5]}, func(x, y, z int, bl Block) bool {
+	t.around(Box{area[0], at - 1.5, area[2], area[3], at, area[5]}, func(x, y, z int, bl Block) bool {
 		for _, o := range t.dynamicBoxes(x, y, z, bl) {
 			o = o.shift(Vec3{float32(x), float32(y), float32(z)})
-			if o[0] >= b[3] || o[3] <= b[0] || o[2] >= b[5] || o[5] <= b[2] {
+			if o[0] >= area[3] || o[3] <= area[0] || o[2] >= area[5] || o[5] <= area[2] {
 				continue
 			}
 			g := at - (o[1]+o[4])*0.5
@@ -152,7 +158,7 @@ func (t *tick) insideBlocks() {
 	if !s.OnGround || s.Sneaking || s.Vel[1] >= 0.1 {
 		return
 	}
-	if on, ok := t.standingOn(); ok && (on.Kind == KindSlime || on.Kind == KindHoney) {
+	if on, ok := t.standingOn(s.Box()); ok && (on.Kind == KindSlime || on.Kind == KindHoney) {
 		k := abs(s.Vel[1])*0.2 + 0.4
 		s.Vel[0] *= k
 		s.Vel[2] *= k

@@ -198,3 +198,17 @@ func TestBlocksWeaving(t *testing.T) {
 		t.Errorf("in a web and a bush: %v", s.Slow)
 	}
 }
+
+// A player that lands on slime and slides off it in the same tick bounces: the block it met counts, although
+// nothing is under it any more.
+func TestBlocksBounceOffEdge(t *testing.T) {
+	w := blocksWorld{}.fill(-3, -1, -3, 3, -1, 5, Block{Air: true}).fill(0, -1, 0, 0, -1, 0, blocksSlime)
+	at := Default()
+	s := blocksState(0.5, 0.1, 1.2, false)
+	s.Vel = Vec3{0, -0.5, 0.4}
+	after := Step(s, &Input{}, &at, w)
+	if after.Pos[2]-0.3 < 1 {
+		t.Fatal("still over the slime at", after.Pos)
+	}
+	blocksNear(t, "speed up", after.Vel[1], (0.5-0.08)*0.98)
+}
