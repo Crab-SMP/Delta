@@ -38,6 +38,10 @@ func (p *Player) settleLift() {
 		m.lift = mgl64.Vec3{}
 		return
 	}
+	if m.col.on && m.liftNew {
+		m.liftNew = false
+		return // assistCollide has just done it
+	}
 	if m.onGround && !m.liftNew {
 		m.lift[1] = 0 // on the same floor
 	}

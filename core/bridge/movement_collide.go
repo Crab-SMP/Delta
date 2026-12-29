@@ -133,7 +133,7 @@ func (p *Player) assistCollide() bool {
 		}
 	}
 	c.ticks++
-	if d.Len() > collideMax || c.ticks > collideLong {
+	if d.Len() > collideMax || m.lift.Len() > collideMax || c.ticks > collideLong {
 		c.side = mgl64.Vec3{}
 		p.collideFrom(move)
 		return false
@@ -152,7 +152,7 @@ func (p *Player) assistCollide() bool {
 		// The client is down first: a jump off a chest is that much higher on BDS.
 		c.side[1], d[1] = d[1], 0
 	}
-	if on && d.Len() < collideFit {
+	if on && d.Len() < collideFit && m.lift.Len() < collideFit {
 		c.on, c.ticks = false, 0 // the client has it
 		return true
 	}
@@ -196,7 +196,9 @@ func (p *Player) assistCollide() bool {
 	m.lift = m.lift.Add(d).Add(m.stand)
 	m.stand = mgl64.Vec3{}
 	m.liftNew = true
+	want := m.lift
 	off := p.takeStep()
+	m.lift = want.Sub(off) // BDS's player is there, also where the client has no room yet
 	if off != (mgl64.Vec3{}) || dv != (mgl64.Vec3{}) {
 		p.moveClient(off, dv, relDX|relDY|relDZ)
 		if dv != (mgl64.Vec3{}) {
