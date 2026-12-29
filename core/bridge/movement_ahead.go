@@ -98,11 +98,30 @@ func (p *Player) pushClient(off, dv, extra mgl64.Vec3) {
 		given, at = given.Add(step), at.Add(step)
 		v = mul(v, p.dragOf(m.onGround))
 	}
-	id := p.sendPositionVel(given.Add(extra), v, 0, 0, relX|relY|relZ|relYaw|relPitch|relDX|relDY|relDZ)
-	off = off.Add(extra)
-	m.pending = append(m.pending, pendingTeleport{id: id, offset: off, given: given.Add(extra), drift: dv, tick: m.tick})
+	given, off = given.Add(extra), off.Add(extra)
+	given[1] = p.fallRoom(given[1])
+	id := p.sendPositionVel(given, v, 0, 0, relX|relY|relZ|relYaw|relPitch|relDX|relDY|relDZ)
+	m.pending = append(m.pending, pendingTeleport{id: id, offset: off, given: given, pushed: true, drift: dv, tick: m.tick})
 	m.pos = m.pos.Add(off)
 	p.self.pos = m.pos
+}
+
+// fallRoom is how much of a step down the client has room for when it gets it: it lands meanwhile, and
+// a client a hair inside its floor sinks through it.
+func (p *Player) fallRoom(d float64) float64 {
+	m := &p.mv
+	if d >= 0 || p.world == nil || p.self.flying {
+		return d
+	}
+	a := ahead{pos: m.pos, vel: m.history[m.tick%historyLen].vel, ground: m.onGround}
+	in := moveInput{accel: m.inputAccel(), yaw: m.yaw, sprint: m.sprinting}
+	for i := 0; i <= m.lagTicks()+3; i++ {
+		if p.boxesNear(a.pos, mgl64.Vec3{0, d, 0}) {
+			d = clip(m.col.near[1], a.pos, 1, d)
+		}
+		p.stepAhead(&a, in)
+	}
+	return d
 }
 
 // lagTicks is how many more inputs come before the client has what it is sent now.

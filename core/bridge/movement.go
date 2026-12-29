@@ -136,8 +136,9 @@ type pendingTeleport struct {
 	offset   mgl64.Vec3
 	tick     uint64 // input tick it was sent after (0: not timed)
 	// drift: the server's player still moves away from the client by this much a tick (startDrift);
-	// given: the offset the client was sent, for the tick it was expected to have it in.
+	// given (pushed): the offset the client was sent, for the tick it was expected to have it in.
 	drift, given mgl64.Vec3
+	pushed       bool
 }
 
 // Java player_input flags.
@@ -180,7 +181,7 @@ func init() {
 				m.tpLag = 0.7*m.tpLag + 0.3*float64(m.tick-t.tick+1)
 			}
 			m.tpReply = !m.pending[0].absolute
-			if t := m.pending[0]; t.given != (mgl64.Vec3{}) {
+			if t := m.pending[0]; t.pushed {
 				if d := t.offset.Sub(t.given); d.Len() > 1e-4 { // it came some ticks sooner or later
 					m.lift, m.liftNew = m.lift.Add(d), true
 				}

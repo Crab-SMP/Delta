@@ -65,7 +65,7 @@ func (p *Player) takeLift() mgl64.Vec3 {
 		}
 		var probe mgl64.Vec3
 		probe[i] = d + math.Copysign(min(math.Abs(move[i])*lag, 1.5)+0.05, d)
-		if !p.blocked(probe) {
+		if !p.blocked(probe) && (i != 1 || p.fallRoom(d) == d) {
 			off[i] = d
 			continue
 		}
