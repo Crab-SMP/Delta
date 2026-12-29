@@ -417,7 +417,6 @@ type engineConv struct {
 	content     *jsonui.Control
 	contentInst *uiInst
 	gameRef     string
-	barParts    map[*jsonui.Control]bool
 	// labels: the labels' texts and lines when Perlin's jsonui laid the screen out (s is nil then).
 	labels map[*jsonui.Control]perlinLabel
 }
@@ -688,8 +687,8 @@ func (cv *engineConv) elemToggle(c *jsonui.Control, n *uiInst) (bool, bool) {
 	return false, false
 }
 
-// scroll draws a scrolling panel's content, scrolled by the bridge's offset and cut to its view;
-// its scroll bar is left out (the bridge's arrows stand for it).
+// scroll draws a scrolling panel's content, scrolled by the bridge's offset and cut to its view,
+// and its scroll bar while there is something to scroll, the box where the offset puts it.
 func (cv *engineConv) scroll(c *jsonui.Control, n *uiInst, game bool, clip *[4]float64) *uiInst {
 	n.typ = "jk_scroll"
 	find := func(prop string) *jsonui.Control {
@@ -706,7 +705,6 @@ func (cv *engineConv) scroll(c *jsonui.Control, n *uiInst, game bool, clip *[4]f
 		return hit
 	}
 	port, content := find("scroll_view_port"), find("scroll_content")
-	bar := find("scroll_box_and_track_panel")
 	if content == nil {
 		return n
 	}
@@ -722,34 +720,18 @@ func (cv *engineConv) scroll(c *jsonui.Control, n *uiInst, game bool, clip *[4]f
 	maxOff := math.Max(0, content.Rect[3]*sc-view[3])
 	off := math.Min(float64(step), maxOff)
 	n.scrollY = off
-	cv.barParts = map[*jsonui.Control]bool{}
-	for _, x := range []*jsonui.Control{bar, find("scrollbar_track"), find("scrollbar_box")} {
-		if x != nil {
-			cv.barParts[x] = true
-		}
-	}
 	cv.content = content
 	cv.contentInst = nil
-	track, box := find("scrollbar_track"), find("scrollbar_box")
 	for _, k := range c.Children {
-		if bar != nil && k == bar {
-			continue
-		}
-		holdsBar := false
-		k.Walk(func(x *jsonui.Control) {
-			holdsBar = holdsBar || (x == track && track != nil) || (x == box && box != nil)
-		})
-		if holdsBar && k != content {
-			hasContent := false
-			k.Walk(func(x *jsonui.Control) { hasContent = hasContent || x == content })
-			if !hasContent {
-				continue // the scroll bar: the bridge's arrows stand for it
-			}
-		}
 		kn := cv.scrollKid(k, content, &view, off, game, clip)
 		if kn != nil {
 			n.kids = append(n.kids, kn)
 		}
+	}
+	if box := find("scrollbar_box"); box != nil && maxOff > 0 {
+		moveScrollBox(n, box, off/maxOff)
+	} else if maxOff == 0 {
+		hideScrollBar(n, find("scrollbar_track"), find("scrollbar_box"))
 	}
 	// The arrows go at the right edge of the whole panel, where its scroll bar is: over the view
 	// they would sit on the rows' own click areas, which win.
@@ -761,9 +743,6 @@ func (cv *engineConv) scroll(c *jsonui.Control, n *uiInst, game bool, clip *[4]f
 // scrollKid builds the part of a scrolling panel that holds its content: the content moved up by
 // the offset and cut to the view.
 func (cv *engineConv) scrollKid(k, content *jsonui.Control, view *[4]float64, off float64, game bool, clip *[4]float64) *uiInst {
-	if cv.barParts[k] {
-		return nil // the scroll bar: the bridge's arrows stand for it
-	}
 	if k == content {
 		kn := cv.node(k, game, view)
 		shiftInstY(kn, -off)
@@ -785,6 +764,31 @@ func (cv *engineConv) scrollKid(k, content *jsonui.Control, view *[4]float64, of
 		}
 	}
 	return n
+}
+
+// moveScrollBox puts a scroll bar's box the fraction at of the way down its room.
+func moveScrollBox(n *uiInst, box *jsonui.Control, at float64) {
+	var move func(n, parent *uiInst)
+	move = func(n, parent *uiInst) {
+		if n.ctl == box && parent != nil {
+			shiftInstY(n, at*math.Max(0, parent.h-n.h))
+			return
+		}
+		for _, k := range n.kids {
+			move(k, n)
+		}
+	}
+	move(n, nil)
+}
+
+// hideScrollBar leaves out a scroll bar with nothing to scroll.
+func hideScrollBar(n *uiInst, track, box *jsonui.Control) {
+	for _, k := range n.kids {
+		if k.ctl != nil && (k.ctl == track || k.ctl == box) {
+			k.visible = false
+		}
+		hideScrollBar(k, track, box)
+	}
 }
 
 func shiftInstY(k *uiInst, dy float64) {
