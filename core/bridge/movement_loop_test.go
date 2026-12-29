@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/ezchr/go-mcjava/wire"
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/go-gl/mathgl/mgl64"
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
 	"delta/core/internal/bdsphys"
@@ -43,6 +45,10 @@ type loop struct {
 	last  uint64 // the last input taken
 	drops bool   // the next input is dropped: a teleport
 	push  *bdsphys.Vec3
+	using bool           // the client uses an item
+	uses  map[uint64]int // by the input before it: 1 a use, 0 its end, more a trident's launch by level-1
+	slow  float32
+	flown uint8
 	off   int // inputs in a row with a difference
 	quiet int // ticks without a correction after the last one
 	since int // inputs since a push or a teleport
@@ -133,7 +139,7 @@ func (l *loop) step(sprint bool) {
 	p.mv.sprinting = sprint
 	l.cli.Flying = p.self.flying
 	was := l.cli.OnGround
-	in := javaphys.Input{Yaw: l.yaw, Pitch: l.pitch, Jump: l.keys&keyJump != 0, Shift: l.keys&keyShift != 0, Sprint: sprint}
+	in := javaphys.Input{Yaw: l.yaw, Pitch: l.pitch, Jump: l.keys&keyJump != 0, Shift: l.keys&keyShift != 0, Sprint: sprint, Using: l.using}
 	for i, k := range [2][2]byte{{keyLeft, keyRight}, {keyForward, keyBackward}} {
 		if l.keys&k[0] != 0 {
 			in.Move[i]++
@@ -203,6 +209,7 @@ func (l *loop) serve(pk *packet.PlayerAuthInput) {
 	told := vec3f(vec64(pk.Position).Sub(mgl64.Vec3{0, eyeHeight, 0}))
 	in.Client = &told
 	in.Motion, l.push = l.push, nil
+	in.UseModifier, in.Riptide, l.flown = l.slow, l.flown, 0
 	l.since++
 	at := l.p.bdsAttributes()
 	if l.drops {
@@ -232,6 +239,56 @@ func (l *loop) serve(pk *packet.PlayerAuthInput) {
 	}
 	l.tail = vec3d(l.srv.Pos).Sub(mgl64.Vec3(l.cli.Pos)).Len()
 	l.last = pk.Tick
+	l.used(pk.Tick)
+}
+
+// used starts or ends a use sent after this input.
+func (l *loop) used(tick uint64) {
+	if u, ok := l.uses[tick]; ok {
+		if l.slow = 0; u == 1 {
+			l.slow = bdsphys.UseDefault
+		}
+		if u > 1 {
+			l.flown = uint8(u - 1)
+		}
+		var flags int64
+		if u == 1 {
+			flags = 1 << protocol.EntityDataFlagUsingItem
+		}
+		if u > 1 {
+			flags = 1 << flagSpin
+		}
+		l.toUs = append(l.toUs, lateBedrock{l.n + max(l.up, 1), &packet.SetActorData{EntityRuntimeID: l.p.rem.gd.EntityRuntimeID, Tick: tick,
+			EntityMetadata: protocol.EntityMetadata{protocol.EntityDataKeyFlags: flags}}})
+	}
+}
+
+// use starts using an item, or lets go of it: with a trident that launches the player at that level.
+func (l *loop) use(name string, riptide int) {
+	m := &l.p.mv
+	if l.uses == nil {
+		l.uses = map[uint64]int{}
+	}
+	if l.using = name != ""; l.using {
+		l.uses[m.tick] = 1
+		l.p.useSent(name)
+		if l.last == m.tick {
+			l.used(m.tick)
+		}
+		return
+	}
+	l.uses[m.tick] = 0
+	if riptide > 0 {
+		l.uses[m.tick] = riptide + 1
+		sin, cos := math.Sincos(float64(l.yaw) * math.Pi / 180)
+		ps, pc := math.Sincos(float64(l.pitch) * math.Pi / 180)
+		k := float64(riptide+1) * 0.75
+		l.cli.Vel[0], l.cli.Vel[1], l.cli.Vel[2] = l.cli.Vel[0]-sin*pc*k, l.cli.Vel[1]-ps*k, l.cli.Vel[2]+cos*pc*k
+	}
+	l.p.useReleased(riptide)
+	if l.last == m.tick {
+		l.used(m.tick)
+	}
 }
 
 func (l *loop) hit(v mgl32.Vec3) {
@@ -299,6 +356,52 @@ func TestLoopSurprise(t *testing.T) {
 			}
 			fmt.Printf("%-32s lag %v: corrections %d, %d teleports, largest step %.3f\n", c.name, lag, l.corrections, l.teleports, l.worstMove)
 			if l.corrections > 1 {
+				t.Errorf("%s, lag %v: %d corrections", c.name, lag, l.corrections)
+			}
+		}
+	}
+}
+
+// Item use and Riptide: a use the bridge expects, one it only hears of, one that never was.
+func TestLoopUse(t *testing.T) {
+	for _, c := range []struct {
+		name, item string
+		water      bool
+		riptide    int
+		refused    bool
+		rain       float32
+		most       int // corrections
+	}{{"a bow", "minecraft:bow", false, 0, false, 0, 0}, {"an item of a pack", "x:y", false, 0, false, 0, 0}, {"a bow without arrows", "minecraft:bow", false, 0, true, 0, 2},
+		{"Riptide in water", "minecraft:trident", true, 2, false, 0, 0}, {"Riptide in rain", "minecraft:trident", false, 1, false, 1, 0},
+		{"Riptide in rain not told", "minecraft:trident", false, 1, false, 0, 1}} {
+		for _, lag := range [][3]int{{0, 0}, {1, 2}, {2, 4}, {1, 2, 2}} {
+			m := floor("stone", 63)
+			if c.water {
+				box(m, "stone", 0, 55, 0, 15, 55, 47)
+				box(m, "water", 0, 56, 0, 15, 63, 47)
+			}
+			l := newLoop(t, m, mgl64.Vec3{8.5, 64, 1.5}, lag[0], lag[1])
+			l.jitter, l.keys, l.pitch = lag[2], keyForward, -20
+			l.p.clock.rain = c.rain
+			for i := range 70 {
+				switch i {
+				case 15:
+					if l.use(c.item, 0); c.refused {
+						l.uses, l.using, l.slow = nil, false, 0
+						if len(l.toUs) > 0 {
+							l.toUs = l.toUs[:len(l.toUs)-1]
+						}
+					}
+				case 35:
+					l.use("", c.riptide)
+				}
+				l.step(false)
+				if loopShow {
+					fmt.Printf("%3d cli %.3f %.4f srv %.3f %.4f tp %d corr %d\n", l.n, l.cli.Pos, l.cli.Vel, l.srv.Pos, l.srv.Vel, l.teleports, l.corrections)
+				}
+			}
+			fmt.Printf("%-24s lag %v: corrections %d, %d teleports, largest step %.3f, apart %.3f\n", c.name, lag, l.corrections, l.teleports, l.worstMove, l.tail)
+			if l.corrections > c.most {
 				t.Errorf("%s, lag %v: %d corrections", c.name, lag, l.corrections)
 			}
 		}

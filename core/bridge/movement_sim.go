@@ -31,6 +31,7 @@ type moveSim struct {
 	follow bool // srv was taken from the client in the last input
 	// motion and teleport are what the server did after the last input: the next one starts with it.
 	motion, teleport *bdsphys.Vec3
+	riptide          uint8         // the same for a launch by a trident
 	last             bdsphys.Input // of the last input, without what only starts or stops something
 	borne            bool          // the client stands where no block is that the bridge knows: on a boat and the like
 	arc              int           // ticks until a hit's arc is over for both
@@ -62,7 +63,7 @@ func (p *Player) javaInput() javaphys.Input {
 		return v
 	}
 	return javaphys.Input{Move: [2]float64{on(keyLeft, keyRight), on(keyForward, keyBackward)}, Yaw: m.yaw, Pitch: m.pitch,
-		Jump: m.keys&keyJump != 0, Shift: m.keys&keyShift != 0, Sprint: m.sprinting, Using: p.self.usingItem}
+		Jump: m.keys&keyJump != 0, Shift: m.keys&keyShift != 0, Sprint: m.sprinting, Using: m.use.cli}
 }
 
 // start puts both players at a place, at rest.
@@ -155,6 +156,13 @@ func (p *Player) serverTick(in bdsphys.Input) mgl64.Vec3 {
 	s := &m.sim
 	in.Motion, in.Teleport = s.motion, s.teleport
 	s.motion, s.teleport = nil, nil
+	in.Riptide, s.riptide = s.riptide, 0
+	if p.useTick(); m.use.srv {
+		in.UseModifier = bdsphys.UseDefault
+	}
+	if in.Riptide > 0 {
+		s.arc = arcTicks // the client launches itself
+	}
 	s.follow = p.follows()
 	if s.follow {
 		fly, glide, sprint, sneak := p.self.flying, m.gliding, m.sprinting, in.Sneak
@@ -172,7 +180,7 @@ func (p *Player) serverTick(in bdsphys.Input) mgl64.Vec3 {
 	s.last = in
 	l := &s.last
 	l.StartSprint, l.StopSprint, l.StartFly, l.StopFly, l.StartSwim, l.StopSwim = false, false, false, false, false, false
-	l.StartGlide, l.StopGlide, l.Motion, l.Teleport = false, false, nil, nil
+	l.StartGlide, l.StopGlide, l.Motion, l.Teleport, l.Riptide = false, false, nil, nil, 0
 	return said
 }
 

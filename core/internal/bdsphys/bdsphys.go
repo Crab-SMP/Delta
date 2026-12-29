@@ -87,6 +87,11 @@ type Input struct {
 	// Teleport is a place the server moved the player to since the last tick (feet).
 	Teleport *Vec3
 
+	// UseModifier is the movement modifier of the item in use, 0 when none is (UseDefault for most items).
+	UseModifier float32
+	// Riptide is the level of a trident let go of with Riptide on it, in the tick it launches the player.
+	Riptide uint8
+
 	// Pistons are the piston steps of this tick near the player.
 	Pistons []Piston
 	// Solids are boxes in the world that are no blocks: boats, shulkers, blocks on the move.
@@ -161,6 +166,8 @@ type State struct {
 
 	// BoostTicks is how long a firework still pushes a gliding player.
 	BoostTicks int
+	// Spin counts the ticks of a Riptide launch, 0 outside of one.
+	Spin int
 
 	// Credit is how much of the client's differences the server still takes over, NoAccept for how many
 	// ticks it takes none.
@@ -235,11 +242,13 @@ func Step(s State, in *Input, at *Attributes, w World) State {
 		s.Pos, s.Vel, s.NoAccept = *in.Teleport, Vec3{}, acceptWait
 		return s
 	}
-	t.receive()      // forces: teleports and velocities from the server
-	t.senseWater()   // water: in water, head in water, the push of a flow
-	t.toggles()      // forces: sprinting, sneaking, swimming, flying, the size of the box
+	t.receive()    // forces: teleports and velocities from the server
+	t.senseWater() // water: in water, head in water, the push of a flow
+	t.riptide(in.Riptide, &s.Spin)
+	t.toggles() // forces: sprinting, sneaking, swimming, flying, the size of the box
 	t.pistons(in.Pistons)
-	t.wish()         // forces: the move wished, sneaking factor
+	t.wish() // forces: the move wished, sneaking factor
+	t.useSlow(in.UseModifier)
 	t.flyKeys()      // forces: up and down while flying
 	t.scaffoldKeys() // climb: up and down in scaffolding
 	t.jump()         // lead: jumping; calls water's swimUp

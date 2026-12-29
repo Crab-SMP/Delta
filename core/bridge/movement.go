@@ -51,6 +51,7 @@ type movement struct {
 	tick    uint64
 	lastPos mgl64.Vec3 // position of the last input
 	history [historyLen]sentTick
+	use     itemUse
 
 	// pending are teleports the client has not accepted yet. Client positions before an
 	// absolute one are ignored; before relative ones, their offsets are added.
@@ -379,7 +380,7 @@ func (p *Player) teleportFrom(t uint64, pos mgl64.Vec3, yaw, pitch float32) {
 	m := &p.mv
 	m.teleported, m.waking = true, false
 	if at := vec3f(pos); t == 0 || !p.serverDid(t, nil, &at) {
-		m.sim.srv = bdsphys.State{Pos: at, Vel: bdsphys.Vec3{0, restFall, 0}, OnGround: true, Width: 0.6, Height: 1.8}
+		m.sim.srv = bdsphys.Respawned(m.sim.srv, at)
 		m.sim.motion, m.sim.teleport = nil, nil
 	}
 	if p.world != nil && !p.shown(pos) {

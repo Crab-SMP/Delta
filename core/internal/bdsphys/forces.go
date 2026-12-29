@@ -39,7 +39,7 @@ func (t *tick) toggles() {
 	set(&s.Crawling, in.StartCrawl, in.StopCrawl)
 	s.Width, s.Height = 0.6, 1.8
 	switch {
-	case s.Swimming || s.Gliding || s.Crawling:
+	case s.Swimming || s.Gliding || s.Crawling || s.Spin > 0:
 		s.Height = 0.6
 	case s.Sneaking:
 		s.Height = 1.49
@@ -57,8 +57,9 @@ func (t *tick) wish() {
 	if l := sqrt(m[0]*m[0] + m[1]*m[1]); l > 1 {
 		m[0], m[1] = m[0]/l, m[1]/l
 	}
-	// The slowing looks at the sneaking of the tick before: it starts and ends one tick late.
-	if (t.sneaked || s.Crawling) && !s.Swimming && !s.Flying {
+	// The slowing starts with the key and ends a tick after it: it looks at the sneaking of the tick before
+	// and at the keys.
+	if (t.sneaked || t.in.Sneak || t.in.Descend || s.Crawling) && !s.Swimming && !s.Flying {
 		k := min(0.3+0.15*float32(t.at.SwiftSneak), 1)
 		m[0], m[1] = m[0]*k, m[1]*k
 	}

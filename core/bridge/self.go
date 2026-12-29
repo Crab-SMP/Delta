@@ -344,7 +344,7 @@ func init() {
 	})
 	OnBedrock(packet.IDSetActorData, func(p *Player, pk *packet.SetActorData) {
 		if pk.EntityRuntimeID == p.rem.gd.EntityRuntimeID {
-			p.selfMetadata(pk.EntityMetadata)
+			p.selfMetadata(pk.EntityMetadata, pk.Tick)
 		}
 	})
 	OnBedrock(packet.IDChangeDimension, (*Player).changeDimension)
@@ -480,7 +480,7 @@ func (p *Player) setGameType(t int32) {
 
 // selfMetadata applies the player's own entity data: immobile (a server freezing the player),
 // sleeping (sleep.go).
-func (p *Player) selfMetadata(meta protocol.EntityMetadata) {
+func (p *Player) selfMetadata(meta protocol.EntityMetadata, tick uint64) {
 	if bed, ok := meta[protocol.EntityDataKeyBedPosition].(protocol.BlockPos); ok {
 		p.self.bed = bed
 	}
@@ -499,7 +499,12 @@ func (p *Player) selfMetadata(meta protocol.EntityMetadata) {
 	}
 	p.self.bflags = flags
 	p.self.immobile = flags&(1<<protocol.EntityDataFlagNoAI) != 0
-	p.selfUsing(flags&(1<<protocol.EntityDataFlagUsingItem) != 0)
+	using := flags&(1<<protocol.EntityDataFlagUsingItem) != 0
+	p.serverUses(using, tick)
+	if flags&(1<<flagSpin) != 0 {
+		p.serverSpins()
+	}
+	p.selfUsing(using)
 }
 
 // changeDimension moves the player into a new, empty world of the dimension the server moved
