@@ -10,11 +10,13 @@ func TestBoxes(t *testing.T) {
 	seen := map[string]bool{}
 	for i, s := range p.States {
 		b, j, ok := p.Boxes(uint32(i))
-		if !ok {
-			if s.Name == "minecraft:scaffolding" || s.Name == "minecraft:powder_snow" || s.Name == "minecraft:moving_block" ||
-				s.Name == "minecraft:pointed_dripstone" || s.Name == "minecraft:sulfur_spike" || s.Name == "minecraft:bamboo" {
-				continue
+		if noBoxes[s.Name] {
+			if ok {
+				t.Fatalf("an answer for %s", s.Name)
 			}
+			continue
+		}
+		if !ok {
 			t.Fatalf("no boxes for %s %v: shapes.bin.gz has to be made again", s.Name, s.Properties)
 		}
 		if q := s.Properties; s.Name == "minecraft:cobblestone_wall" && q["wall_connection_type_west"] == "short" && q["wall_connection_type_south"] == "short" &&

@@ -75,6 +75,16 @@ var shapes = sync.OnceValue(func() *shapeTable {
 	return t
 })
 
+// noBoxes are the blocks whose boxes are not known here.
+var noBoxes = map[string]bool{
+	// They depend on the player or the moment.
+	"minecraft:scaffolding": true, "minecraft:powder_snow": true, "minecraft:moving_block": true,
+	// Their place in the block is moved about by the position, in another way in each game.
+	"minecraft:pointed_dripstone": true, "minecraft:sulfur_spike": true, "minecraft:bamboo": true,
+	// BDS's is wider than Java's; how much is not measured.
+	"minecraft:chorus_plant": true,
+}
+
 // Boxes are the collision boxes of index i on BDS and on the Java client. ok is false when they are not
 // known: custom blocks, and blocks whose boxes depend on the player. The slices are shared: read only.
 func (p *Palette) Boxes(i uint32) (bedrock, java []Box, ok bool) {
@@ -82,7 +92,7 @@ func (p *Palette) Boxes(i uint32) (bedrock, java []Box, ok bool) {
 		return nil, nil, true
 	}
 	s := &p.States[i]
-	if s.Custom || s.Name == "minecraft:scaffolding" || s.Name == "minecraft:powder_snow" || s.Name == "minecraft:moving_block" {
+	if s.Custom || noBoxes[s.Name] {
 		return nil, nil, false
 	}
 	t := shapes()

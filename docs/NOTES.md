@@ -147,7 +147,7 @@ where the code is, and how to test it.
   trapdoor 0.1825 / 0.1875. A wall is one box around all its arms on BDS (`WallBlock::getCollisionShape`:
   0.25 to 0.75, out to 0 or 1 where it connects, 0.3125 to 0.6875 if straight and without a post), so
   the inside of a wall corner is solid. Panes and bars are the same in both. No answer (ok = false): custom
-  blocks, scaffolding, powder snow, moving blocks, dripstone, sulfur spikes, bamboo. A new block list
+  blocks, scaffolding, powder snow, moving blocks, dripstone, sulfur spikes, bamboo, chorus plants. A new block list
   needs a new file; the test says so.
 - Known to be left: honey blocks, anvils (BDS has a wider box), sprinting on and off while jumping in
   shallow water.
