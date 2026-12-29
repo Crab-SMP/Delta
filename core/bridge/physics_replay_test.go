@@ -280,6 +280,7 @@ var (
 
 func readInputs(file string) (out []recInput) {
 	b, _ := os.ReadFile(file)
+	slowed := os.Getenv("PHYS_SLOWED") != "" && regexp.MustCompile(os.Getenv("PHYS_SLOWED")).MatchString(filepath.Base(file))
 	motion, moved := map[int]*bdsphys.Vec3{}, map[int]*bdsphys.Vec3{}
 	for re, to := range map[*regexp.Regexp]map[int]*bdsphys.Vec3{motionLine: motion, movedLine: moved} {
 		for _, m := range re.FindAllStringSubmatch(string(b), -1) {
@@ -309,7 +310,9 @@ func readInputs(file string) (out []recInput) {
 		// The analogue vector is the one that counts; it is sent without the slowing of a sneaking player.
 		in.Move = r.mv
 		if (has("Sneaking") || has("SneakDown")) && math.Abs(math.Hypot(float64(r.mv[0]), float64(r.mv[1]))-0.3) < 0.01 {
-			in.Move = [2]float32{r.mv[0] / 0.3, r.mv[1] / 0.3}
+			if in.Move = [2]float32{r.mv[0] / 0.3, r.mv[1] / 0.3}; slowed {
+				in.Move = r.mv // recorded with a bridge that sent it slowed: the server slows it once more
+			}
 		}
 		in.Jump = has("Jumping")
 		in.Sneak = has("SneakDown")

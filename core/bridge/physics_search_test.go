@@ -78,8 +78,12 @@ func pairing(w bdsphys.World, rows []recRow, in []recInput, at *bdsphys.Attribut
 	paths := map[int]*pairPath{}
 	for j := range in {
 		if d := in[j].pos.Sub(rows[first].pos).Len(); d < 0.6 {
-			v := rows[first].moved.Mul(0.546)
-			v[1] = restFall
+			// The speed is not recorded: what the last move leaves of it.
+			o := rows[first]
+			v := mgl64.Vec3{o.moved[0] * 0.546, restFall, o.moved[2] * 0.546}
+			if !o.ground {
+				v = mgl64.Vec3{o.moved[0] * 0.91, (o.moved[1] - 0.08) * 0.98, o.moved[2] * 0.91}
+			}
 			paths[j] = &pairPath{cost: d * 0.05, s: bdsphys.State{Pos: f32(rows[first].pos), Vel: f32(v), OnGround: rows[first].ground, Width: 0.6, Height: 1.8, Credit: 0.5,
 				Sprinting: in[j].flags["Sprinting"], Sneaking: in[j].flags["Sneaking"]}}
 		}
@@ -162,5 +166,3 @@ func pairing(w bdsphys.World, rows []recRow, in []recInput, at *bdsphys.Attribut
 	}
 	return p.errs, p.frozen, p.made
 }
-
-var _ = mgl64.Vec3{}
