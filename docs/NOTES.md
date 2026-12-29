@@ -181,10 +181,11 @@ where the code is, and how to test it.
   (0.4375) on Java. No answer (ok = false): custom
   blocks, scaffolding, powder snow, moving blocks, dripstone, sulfur spikes, bamboo, chorus plants. A new block list
   needs a new file; the test says so.
-- Measuring: on a loaded PC BDS skips ticks (its player's line in the log repeats the one before, up to a
-  third of them) and that alone causes corrections. Compare two builds back to back, several runs each,
-  and look at that share: the same build gave 0 to 3 blocks for one course.
-  The build that runs first often gets the slower server: run A B B A.
+- Measuring: in some sessions about every fifth BDS tick gets no input and another one gets two (the
+  player's line in the log repeats the one before; up to a third of them), and that alone causes
+  corrections: the same build gave 0 to 3 blocks for one course. The share stays about the same for a
+  whole session, with any build, in either order: probably the client's tick falls on the edge of BDS's,
+  which joining again changes. Compare two builds back to back, with several joins each, and look at it.
 - Java stretches a diagonal input to length 1 after its 0.98 (`modifyInputSpeedForSquareMovement`): a
   diagonal accelerates with 1.0, everything else with 0.98 (`javaAccel`). A model with 0.98 never meets
   the client again and stays switched on.
