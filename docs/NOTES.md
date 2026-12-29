@@ -88,6 +88,9 @@ where the code is, and how to test it.
     (a Java client walks a diagonal 2% faster, sneaking 41%). The client gets another walking speed for that
     (`movement_pace.go`), not a push every tick. The field of view goes by speed over the abilities' walking speed,
     so both change; the abilities also say whether it flies, so a player that may fly keeps the pushes.
+  - A server's player joins with the speed it was saved with (in the middle of a jump: up to 2 blocks on), and nobody
+    tells that. The first correction does: it is taken in for the inputs that were sent before the blocks were there,
+    and these are run again from it.
   - After a hit the client is left alone while it flies the same arc some ticks later.
     A hit in the tick one of the two lands in brakes only that one: the arcs end up to a block apart. Then the
     client gets another speed sideways (`bend`), not the server's place: that is a jump of 1 to 3 blocks,

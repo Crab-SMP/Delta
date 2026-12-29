@@ -206,6 +206,7 @@ func (p *Player) serverTick(in bdsphys.Input) mgl64.Vec3 {
 	}
 	p.catchUp()
 	s.follow = p.follows()
+	waits := s.follow && p.moves() != nil && p.moves().unknown
 	if s.follow && m.away() {
 		s.srv.Pos, s.srv.Vel = vec3f(m.pos), bdsphys.Vec3{} // see catchUp
 	} else if s.follow {
@@ -220,7 +221,7 @@ func (p *Player) serverTick(in bdsphys.Input) mgl64.Vec3 {
 		s.srv = bdsphys.Step(s.srv, &in, &at, p.moves())
 	}
 	said := vec3d(s.srv.Pos)
-	m.history[m.tick%historyLen] = sentTick{tick: m.tick, pos: said, in: in, srv: s.srv, follow: s.follow, moving: moving}
+	m.history[m.tick%historyLen] = sentTick{tick: m.tick, pos: said, in: in, srv: s.srv, follow: s.follow, waits: waits, moving: moving}
 	s.last = in
 	l := &s.last
 	l.StartSprint, l.StopSprint, l.StartFly, l.StopFly, l.StartSwim, l.StopSwim = false, false, false, false, false, false
@@ -562,6 +563,8 @@ func (p *Player) placed() (pos, vel mgl64.Vec3) {
 	// The client's first tick there is to end where the server's player is after it.
 	jat, ji := p.javaAttributes(), p.javaInput()
 	c := javaphys.State{Pos: javaphys.Vec3(pos), Vel: javaphys.Vec3(vel), OnGround: m.sim.cli.OnGround, Flying: p.self.flying}
+	pos = pos.Add(mgl64.Vec3(javaphys.Clear(c.Pos, &c, &ji, &jat, w))) // a hair inside the floor it would sink through
+	c.Pos = javaphys.Vec3(pos)
 	b := both{srv: s, cli: c, n: len(m.pending)}
 	last := m.sim.last
 	if !drops {

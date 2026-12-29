@@ -116,6 +116,7 @@ type sentTick struct {
 	in     bdsphys.Input // and the rest of the input
 	srv    bdsphys.State // the server's player after it
 	follow bool
+	waits  bool          // for the blocks there
 	moving []bdsphys.Box // of the boxes in it those a piston moves
 }
 
@@ -433,6 +434,9 @@ func (p *Player) releaseTeleport() {
 		return
 	}
 	p.catchUp() // while it still counts as held
+	if p.mv.sim.follow && !p.follows() {
+		p.mv.sim.follow = false // the blocks are there: it can be run from here
+	}
 	p.mv.held = nil
 	if debugMove {
 		p.log.Info("MV held teleport released", "pos", h.pos, "waited", time.Since(h.since).Round(time.Millisecond))
@@ -496,13 +500,33 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 		return // the positions said since already have it
 	}
 	if !ok || m.sim.follow || m.history[pk.Tick%historyLen].follow {
-		if t := m.sim.since; t != 0 && ok && pk.Tick > t {
+		// Inputs that had to wait for blocks are run again from here once those are there. After a join only this tells
+		// how the server's player really moves: it goes on with the speed it was saved with.
+		waited := ok && m.history[pk.Tick%historyLen].waits
+		if t := m.sim.since; ok && t != 0 && pk.Tick > t || waited && t == 0 {
 			e := &m.history[pk.Tick%historyLen]
 			e.srv.Pos, e.srv.Vel, e.srv.OnGround = vec3f(srv), bdsphys.Vec3(pk.Delta), pk.OnGround
 			m.sim.since = pk.Tick
 		}
 		if m.held != nil {
 			m.held.pos, m.pos, p.self.pos = srv, srv, srv
+			p.catchUp()
+			return
+		}
+		if waited && !m.sim.follow { // the blocks are there by now
+			m.sim.since = 0
+			for i := pk.Tick + 1; i <= m.tick; i++ {
+				if e := &m.history[i%historyLen]; e.tick == i && e.waits {
+					e.follow = false
+				}
+			}
+			p.rerun(pk.Tick)
+			if m.away() { // not placed yet: it goes where the server's player is now
+				at, vel := p.placed()
+				p.placeAt(at, vel, m.yaw, m.pitch)
+			} else {
+				p.settle()
+			}
 			return
 		}
 		// Nothing was run here: the client moves on from the server's place as it did from its own.

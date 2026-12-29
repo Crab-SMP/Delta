@@ -698,3 +698,97 @@ func TestPacePackets(t *testing.T) {
 		}
 	}
 }
+
+// A switch to another server in full motion, with another world there. The new server's player goes on with the speed it
+// was saved with, which nobody tells. Its blocks come some ticks later. Nothing of the old server is to stay.
+func TestLoopSwitch(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		ground string
+		to     mgl64.Vec3
+		vel    bdsphys.Vec3
+		shown  int // ticks until the blocks are there
+	}{
+		{"at rest", "stone", mgl64.Vec3{8.5, 60, 8.5}, bdsphys.Vec3{0, restFall, 0}, 8},
+		{"in a jump", "stone", mgl64.Vec3{8.5, 61.17, 8.5}, bdsphys.Vec3{0, -0.1, 0.27}, 8},
+		{"in a jump, slow", "stone", mgl64.Vec3{8.5, 61.17, 8.5}, bdsphys.Vec3{0, -0.1, 0.27}, 20},
+		{"onto honey", "honey_block", mgl64.Vec3{8.5, 61, 8.5}, bdsphys.Vec3{0, -0.1, 0.2}, 8},
+	} {
+		for _, lag := range [][2]int{{0, 0}, {1, 1}, {2, 4}} {
+			old := map[[3]int]string{}
+			box(old, "stone", 0, 63, 0, 47, 63, 47)
+			l := newLoop(t, old, mgl64.Vec3{8.5, 64, 8.5}, lag[0], lag[1])
+			p := l.p
+			m := &p.mv
+			l.keys = keyForward | keyJump
+			for range 25 {
+				l.step(true)
+			}
+			m.gliding, m.use.srv, m.use.cli = true, true, true // whatever it was at
+			l.hit(mgl32.Vec3{0.4, 0.4, 0})
+			l.step(true)
+
+			next := map[[3]int]string{}
+			box(next, c.ground, 0, 59, 0, 47, 59, 47)
+			other, _ := blockPlayer(t, next)
+			for _, q := range other.world.cols {
+				q.sent = true
+			}
+			rem := other.rem
+			rem.p = p
+			rem.gd.PlayerPosition = vec32(c.to.Add(mgl64.Vec3{0, eyeHeight, 0}))
+			l.toSrv, l.toUs, l.push, l.uses, l.slow, l.off, l.since = nil, nil, nil, nil, 0, 0, 0
+			p.cmds = newCommands(p)
+			p.enterRemote(rem, false)
+			l.take = func() (out []*packet.PlayerAuthInput) {
+				for _, pk := range rem.testOut {
+					if in, ok := pk.(*packet.PlayerAuthInput); ok {
+						out = append(out, in)
+					}
+				}
+				rem.testOut = nil
+				return
+			}
+			p.javaLoaded, p.self.mode = true, GameSurvival
+			l.all = &moveWorld{w: other.world, pal: p.rem.pal, known: map[uint32]moveBlock{}}
+			l.srv = bdsphys.State{Pos: vec3f(c.to), Vel: c.vel, Width: 0.6, Height: 1.8, NoAccept: 20}
+			l.cli = javaphys.State{Pos: l.cli.Pos}
+			l.keys, l.teleports, l.corrections, l.worstMove = 0, 0, 0, 0
+			for i := range 70 {
+				if i == c.shown {
+					for at, q := range other.world.cols {
+						p.world.cols[at] = q
+					}
+					l.worstMove = 0 // what was on its way from the old server does not count
+				}
+				p.releaseTeleport()
+				if i > 45 {
+					l.keys = keyForward
+				}
+				l.step(false)
+				if loopShow {
+					fmt.Printf("%3d cli %.3f %.4f srv %.3f %.4f sim %.3f follow %v tp %d corr %d\n", i, l.cli.Pos, l.cli.Vel, l.srv.Pos, l.srv.Vel, m.sim.srv.Pos, m.sim.follow, l.teleports, l.corrections)
+				}
+				if m.gliding || m.use.srv || m.use.cli || m.sim.arc > 0 {
+					t.Fatalf("%s: something of the old server is left", c.name)
+				}
+			}
+			still := math.Abs(l.tail - float64(lag[0])*0.2159*boolf(c.ground == "stone"))
+			fmt.Printf("switch %-16s lag %v: %d corrections, %d teleports, largest relative step %.3f, apart %.3f\n", c.name, lag, l.corrections, l.teleports, l.worstMove, l.tail)
+			most := 0.15
+			if lag[0] > 1 && c.shown < 10 && c.vel[2] != 0 {
+				most = 1.4 // the server's first word of where its player is comes after the client was put there
+			}
+			if l.worstMove > most || l.corrections > 1 || still > 0.15 {
+				t.Errorf("%s, lag %v: moved by %.3f, %d corrections, %.3f apart", c.name, lag, l.worstMove, l.corrections, l.tail)
+			}
+		}
+	}
+}
+
+func boolf(b bool) float64 {
+	if b {
+		return 1
+	}
+	return 0
+}
