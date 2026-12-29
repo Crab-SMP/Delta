@@ -106,8 +106,9 @@ func (p *Player) pushClient(off, dv, extra mgl64.Vec3) {
 	p.self.pos = m.pos
 }
 
-// clientRoom is how much of a step the client has room for when it gets it: it lands or reaches a wall
-// meanwhile, and a client a hair inside a block sinks or walks on through it.
+// clientRoom is a step the client gets some ticks from now, without the part that would leave it a hair
+// inside a block: it lands or reaches a wall meanwhile, and would sink or walk on through it. Only the
+// place where the step ends counts (a teleport passes through blocks): past a corner it is given whole.
 func (p *Player) clientRoom(d mgl64.Vec3) mgl64.Vec3 {
 	m := &p.mv
 	if p.world == nil || p.self.flying {
@@ -117,9 +118,41 @@ func (p *Player) clientRoom(d mgl64.Vec3) mgl64.Vec3 {
 	in := moveInput{accel: m.inputAccel(), yaw: m.yaw, sprint: m.sprinting}
 	for i := 0; i <= m.lagTicks()+3; i++ {
 		if p.boxesNear(a.pos, d) {
-			d = sweep(m.col.near[1], a.pos, d, [3]int{1, 0, 2})
+			d = stepOut(m.col.near[1], a.pos, d)
 		}
 		p.stepAhead(&a, in)
+	}
+	return d
+}
+
+// inBlock is how deep a step ending inside a block sideways may be to be shortened (blocks).
+const inBlock = 0.1
+
+// stepOut shortens a step that ends inside a block: to the floor or ceiling, or back from a wall it is
+// just inside of. A step that ends deeper is not about this block.
+func stepOut(boxes []aabb, pos, d mgl64.Vec3) mgl64.Vec3 {
+	for _, i := range []int{1, 0, 2} {
+		limit := math.Abs(d[i])
+		if i != 1 {
+			limit = min(limit, inBlock)
+		}
+		depth := 0.0
+		lo := pos.Add(d).Sub(mgl64.Vec3{bodyHalf, 0, bodyHalf})
+		hi := pos.Add(d).Add(mgl64.Vec3{bodyHalf, bodyHeight, bodyHalf})
+		for _, o := range boxes {
+			if o.max[0] <= lo[0]+collideEps || o.min[0] >= hi[0]-collideEps || o.max[1] <= lo[1]+collideEps ||
+				o.min[1] >= hi[1]-collideEps || o.max[2] <= lo[2]+collideEps || o.min[2] >= hi[2]-collideEps {
+				continue
+			}
+			if d[i] < 0 {
+				depth = max(depth, o.max[i]-lo[i])
+			} else {
+				depth = max(depth, hi[i]-o.min[i])
+			}
+		}
+		if depth > 0 && depth <= limit+collideEps {
+			d[i] -= math.Copysign(min(depth, math.Abs(d[i])), d[i])
+		}
 	}
 	return d
 }
@@ -214,7 +247,7 @@ func (p *Player) runAir(pos, vel mgl64.Vec3, in moveInput) mgl64.Vec3 {
 	a := &m.air.srv
 	p.stepAhead(a, in)
 	said := a.pos
-	if !m.air.there {
+	if !m.air.there || m.fresh {
 		return said
 	}
 	d, dv := a.pos.Sub(pos), a.vel.Sub(vel)
@@ -225,7 +258,7 @@ func (p *Player) runAir(pos, vel mgl64.Vec3, in moveInput) mgl64.Vec3 {
 	case a.ground == m.onGround && d.Len() < airPosOff && dv.Len() < airVelOff:
 		m.lift, m.liftNew = m.lift.Add(d), true
 		m.air = airState{}
-	case m.air.tries >= airTries:
+	case m.air.tries >= airTries && d.Len() < 0.7: // BDS corrects more than that at once
 		m.air = airState{}
 	case a.ground == m.onGround:
 		// It came a tick sooner or later than reckoned. Both move alike now, so the difference stays
@@ -506,7 +539,7 @@ func (p *Player) runAhead(pos, vel mgl64.Vec3, in moveInput) mgl64.Vec3 {
 		*a = ahead{}
 		return said
 	}
-	judge := a.gone && !a.judged
+	judge := a.gone && !a.judged && !m.fresh
 	a.judged = a.judged || judge
 	if m.tick-a.since > aheadTicks || judge && p.endsApart(*a, ahead{pos: pos, vel: vel, ground: m.onGround}, in) {
 		m.air = airState{on: true, srv: ahead{pos: a.pos, vel: a.vel, ground: a.ground}}

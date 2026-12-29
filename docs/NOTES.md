@@ -115,8 +115,11 @@ where the code is, and how to test it.
     client's first tick there: it is given the speed that ends that tick where it began.
   - BDS's player is moved against the real block boxes (`collideBedrock`), so floors can be at any height.
   - A step, however small, reaches the client some ticks later: by then it may have landed or be at a
-    wall, and a client a hair inside a block sinks or walks on through it. It gets only what there is
-    room for along its way (`clientRoom`); BDS is told the rest.
+    wall, and a client a hair inside a block sinks or walks on through it. A step that would end like
+    that is shortened (`clientRoom`) and BDS told the rest. Only the end counts, as a teleport passes
+    through blocks: checking the way kept clients at a pillar's corner from ever getting past it.
+  - The client's answer to a teleport is not a tick of it. An input made right after it shows the client
+    one step behind; places are compared one input later (`fresh`).
 - A correction's speed goes to the client as a difference to its speed at that tick. As an absolute
   speed it came some ticks late (ping) and took away a jump made since, and each such correction
   caused the next one. Differences under 0.0001 are left out: they are float32 rounding, and a client
