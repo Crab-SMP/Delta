@@ -83,6 +83,12 @@ where the code is, and how to test it.
     client: pushed, it would not land, or stand inside the block.
   - A jump off a chest is 0.075 higher on BDS. Coming down on anything else the client gets that
     height (`standOffset`): else it lands a tick before BDS's player and BDS leaves out its next jump.
+  - Where the client has no room for the step yet, BDS is still told its own player's place, and the
+    client gets the step when there is room. Dropping that part lets the two drift apart unseen.
+  - The step up also runs for a player that lands beside a low block in the same tick (a carpet): BDS
+    then leaves it at its old height for that tick, and it lands one later than on Java. Not handled.
+  - Left: whether a player just catches the edge of a block hangs on millimetres, and one that is up
+    there on BDS and falls on Java ends up to a block apart.
 - `UpdateAttributes.Tick` is the input the attribute belongs to: the "no sprint" of an input before a
   jump says nothing about the jump. With the move input at 0.70 in the tick of a jump BDS gives no
   sprint boost, with the full input it does.
@@ -157,6 +163,9 @@ where the code is, and how to test it.
   (0.4375) on Java. No answer (ok = false): custom
   blocks, scaffolding, powder snow, moving blocks, dripstone, sulfur spikes, bamboo, chorus plants. A new block list
   needs a new file; the test says so.
+- Measuring: on a loaded PC BDS skips ticks (its player's line in the log repeats the one before, up to a
+  third of them) and that alone causes corrections. Compare two builds back to back, several runs each,
+  and look at that share: the same build gave 0 to 3 blocks for one course.
 - Known to be left: honey blocks, anvils (BDS has a wider box), sprinting on and off while jumping in
   shallow water.
 - End gateways are solid on BDS but not on Java: walking into one gets corrected.
