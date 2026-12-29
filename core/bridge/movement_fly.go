@@ -36,12 +36,14 @@ type flightState struct {
 	given  mgl64.Vec3 // what it moves the client by
 	waited int        // ticks since
 	tries  int        // teleports in a row
+	hold   bool       // the client is a little off: only the inputs make up for it
 }
 
 const (
 	flyAccel  = 0.98 // of the fly speed, a tick
 	flyEps    = 2e-3 // blocks; float32 positions and the speeds under 0.003 that Java drops stay below
 	flyVelEps = 5e-3
+	flySmall  = 0.02 // blocks (a tick): not worth a teleport
 	flyMaxOff = 1.2 // a difference larger than this is not one of these cases
 	flyTries  = 10
 	flyWait   = 40   // ticks
@@ -60,7 +62,7 @@ func (p *Player) assistFlight() {
 	h := p.hoverRise(p.mv.at())
 	f.rise += h
 	f.off[1] += h
-	if f.wait != 0 {
+	if f.wait != 0 || f.hold {
 		return
 	}
 	// A step up made while sinking ends on the ground, with its friction. A hovering player's speed up
@@ -148,9 +150,9 @@ func (p *Player) followFlight() {
 			dv[i] = 0 // both stopped at the block
 		}
 	}
-	if d.Len() < flyEps && dv.Len() < flyVelEps || f.tries == 0 && !hit && !m.hCollision {
+	if d.Len() < flyEps && dv.Len() < flyVelEps || f.tries == 0 && !f.hold && !hit && !m.hCollision {
 		// Together. The client's speed counts, but for what Java drops of a small one up or down.
-		srv.tries = 0
+		srv.tries, srv.hold = 0, false
 		if d[0]*d[0]+d[2]*d[2] >= flyEps*flyEps || dv[0]*dv[0]+dv[2]*dv[2] >= flyVelEps*flyVelEps {
 			srv.vel[0], srv.vel[2], srv.ground = own[0], own[2], false
 		}
@@ -164,6 +166,12 @@ func (p *Player) followFlight() {
 		*f = srv
 		return
 	}
+	if d.Len() < flySmall && dv.Len() < flySmall {
+		srv.tries, srv.hold = 0, true
+		*f = srv
+		return
+	}
+	srv.hold = false
 	if d.Len() > flyMaxOff {
 		p.endFlight()
 		return
