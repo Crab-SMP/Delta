@@ -35,6 +35,14 @@ func (p *Player) dragOf(ground bool) mgl64.Vec3 {
 
 // driftStep moves pos on by v where there is room; the parts of v that end at a block are gone.
 func (p *Player) driftStep(pos, v mgl64.Vec3) (step, left mgl64.Vec3) {
+	if v.Len() < 1e-6 {
+		return step, left
+	}
+	if p.boxesNear(pos, v) {
+		step = sweep(p.mv.col.near[1], pos, v, [3]int{1, 0, 2})
+		left, _, _ = stopped(step, v)
+		return step, left
+	}
 	for i := range v {
 		if math.Abs(v[i]) < 1e-6 {
 			continue
@@ -114,7 +122,6 @@ type airState struct {
 	srv   ahead // the server's player
 	id    int32 // the teleport on its way to the client
 	there bool  // the client has it
-	given mgl64.Vec3
 	tries int
 }
 
@@ -152,7 +159,7 @@ func (p *Player) giveAir(in moveInput) {
 		p.stepAhead(&a, in)
 	}
 	m.air.id = p.sendPositionVel(a.pos, a.vel, 0, 0, relYaw|relPitch)
-	m.air.given, m.air.there = a.pos, false
+	m.air.there = false
 	m.air.tries++
 	for i := range m.pending {
 		m.pending[i].drift = mgl64.Vec3{}
@@ -160,11 +167,19 @@ func (p *Player) giveAir(in moveInput) {
 	m.pending = append(m.pending, pendingTeleport{id: m.air.id, tick: m.tick})
 }
 
-// airApplied: the client is at the place it was given, before its next tick.
+// airApplied: the client is at the place it was given, before its next tick. It says where that is next
+// (airPlace).
 func (p *Player) airApplied() {
 	m := &p.mv
-	m.air.there, m.lastPos = true, m.air.given
+	m.air.there = true
 	m.lift, m.edge = mgl64.Vec3{}, mgl64.Vec3{}
+}
+
+// airPlace takes the client's answer to a teleport: its next tick goes on from there.
+func (m *movement) airPlace() {
+	if m.air.on && m.air.there {
+		m.lastPos = m.pos
+	}
 }
 
 // runAir gives the server's place for this input; pos and vel are the client's after it.
@@ -193,6 +208,13 @@ func (p *Player) runAir(pos, vel mgl64.Vec3, in moveInput) mgl64.Vec3 {
 		m.air = airState{}
 	case m.air.tries >= airTries:
 		m.air = airState{}
+	case a.ground == m.onGround:
+		// It came a tick sooner or later than reckoned. Both move alike now, so the difference stays
+		// what it is whenever it arrives.
+		m.air.tries++
+		m.air.there = false
+		p.pushClient(d, dv, mgl64.Vec3{})
+		m.air.id = m.pending[len(m.pending)-1].id
 	default:
 		p.giveAir(in)
 	}
@@ -237,7 +259,8 @@ type ahead struct {
 	// placed: the client is being put at an absolute place. Until it is there no keys are told, so the
 	// server's player waits for it (or falls ahead of it).
 	placed bool
-	judged bool // endsApart was asked
+	judged bool   // endsApart was asked
+	skip   uint64 // the input BDS drops after its teleport (runOn)
 }
 
 // flyDrag slows a flying player's speed up and down.
@@ -289,13 +312,50 @@ func (p *Player) replayAhead(t uint64, pos, vel mgl64.Vec3, ground bool) {
 	}
 }
 
+// standsAt reports whether the server's player has a floor under it there.
+func (p *Player) standsAt(pos mgl64.Vec3) bool {
+	if down := (mgl64.Vec3{0, -0.01, 0}); p.boxesNear(pos, down) {
+		return clip(p.mv.col.near[0], pos, 1, down[1]) > -0.009
+	}
+	return p.solidUnder(pos, pos[1]-0.01)
+}
+
+// runOn is where the server's player is by now after a teleport to pos that BDS made after input t: it
+// drops the next input and runs the other ones under way from a standstill there.
+func (p *Player) runOn(pos mgl64.Vec3, t uint64) ahead {
+	m := &p.mv
+	a := ahead{pos: pos, ground: p.world != nil && p.standsAt(pos)}
+	if a.ground {
+		// At rest. With no speed down the Java client does not touch the floor in its first tick, and
+		// starts as slowly as in the air in the next.
+		a.vel[1] = -0.08 * 0.98
+	}
+	e := m.history[t%historyLen]
+	if t == 0 || t > m.tick || m.tick-t > aheadTicks || e.tick != t || p.world == nil || p.self.flying || p.self.sleeping || p.self.dead || p.javaWet(pos) {
+		return a
+	}
+	// Both games keep "on the ground" from before for the first tick there, and the speed down of a
+	// player at rest; one who was in the air starts with none.
+	a.ground, a.vel[1] = e.ground, 0
+	if e.ground {
+		a.vel[1] = -0.08 * 0.98
+	}
+	a.skip = t + 1
+	for i := t + 2; i <= m.tick; i++ {
+		if e := &m.history[i%historyLen]; e.tick == i {
+			p.stepAhead(&a, e.in)
+		}
+	}
+	return a
+}
+
 // startPlaced follows the server's player from a place the client is only on its way to.
 func (p *Player) startPlaced(pos, vel mgl64.Vec3, id int32) {
 	if p.world == nil || p.self.flying || p.self.sleeping || p.javaWet(pos) {
 		p.mv.ahead = ahead{}
 		return
 	}
-	p.mv.ahead = ahead{on: true, placed: true, id: id, since: p.mv.tick, pos: pos, vel: vel, ground: p.solidUnder(pos, pos[1]-0.01)}
+	p.mv.ahead = ahead{on: true, placed: true, id: id, since: p.mv.tick, pos: pos, vel: vel, ground: p.standsAt(pos)}
 }
 
 // runLanding tells the server the floor its player landed on while the client still falls onto it: a
@@ -321,23 +381,37 @@ type moveInput struct {
 	sprint, jump bool
 }
 
-// stepAhead moves the server's player by one input.
-func (p *Player) stepAhead(a *ahead, in moveInput) {
-	v, acc := a.vel, in.accel
+// accelOf is what the move keys of an input add to the speed.
+func (p *Player) accelOf(in moveInput, ground bool) mgl64.Vec3 {
+	acc := in.accel
 	if in.sprint {
 		acc = acc.Mul(1.3)
 	}
-	drag := p.dragOf(a.ground)
-	if a.ground {
+	if ground {
 		acc = acc.Mul(groundAccel * p.self.speed / 0.1)
-		if in.jump {
-			v[1] = 0.42
-			if in.sprint {
-				v = v.Add(jumpBoostVec(in.yaw))
-			}
+	}
+	return acc
+}
+
+// stepAhead moves the server's player by one input.
+func (p *Player) stepAhead(a *ahead, in moveInput) {
+	v := a.vel
+	drag := p.dragOf(a.ground)
+	if a.ground && in.jump {
+		v[1] = 0.42
+		if in.sprint {
+			v = v.Add(jumpBoostVec(in.yaw))
 		}
 	}
-	v = v.Add(acc)
+	v = v.Add(p.accelOf(in, a.ground))
+	if p.boxesNear(a.pos, v) {
+		var got mgl64.Vec3
+		got, v, a.ground = collideBedrock(p.mv.col.near[0], a.pos, v, a.ground)
+		a.pos = a.pos.Add(got)
+		a.vel = mgl64.Vec3{v[0] * drag[0], (v[1] - 0.08) * 0.98, v[2] * drag[2]}
+		return
+	}
+	// A block whose shape is not known: whole blocks.
 	was := a.pos
 	y := was[1] + v[1]
 	a.ground = false
@@ -399,7 +473,9 @@ func (p *Player) runAhead(pos, vel mgl64.Vec3, in moveInput) mgl64.Vec3 {
 		// The client jumped where the server's player is in the air: that one gets no sprint boost.
 		p.loseBoost(in.yaw)
 	}
-	p.stepAhead(a, in)
+	if m.tick != a.skip {
+		p.stepAhead(a, in)
+	}
 	d := a.pos.Sub(pos)
 	if a.gone && a.ground && m.onGround && d.Len() < 0.02 {
 		*a = ahead{}

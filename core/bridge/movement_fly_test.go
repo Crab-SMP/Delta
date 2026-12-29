@@ -7,27 +7,7 @@ import (
 	"github.com/ezchr/go-mcjava/latest"
 	"github.com/ezchr/go-mcjava/wire"
 	"github.com/go-gl/mathgl/mgl64"
-
-	"delta/core/internal/blocks"
 )
-
-func TestSweep(t *testing.T) {
-	at := playerBox(mgl64.Vec3{0.5, 100.2, 0.5})
-	slab := blocks.Box{0, 100, 1, 1, 100.5, 2}
-	got := sweep(at, mgl64.Vec3{0, 0, 0.5}, []blocks.Box{slab}, 1, 0, 2)
-	if math.Abs(got[2]-0.2) > 1e-9 {
-		t.Fatalf("stopped after %v, want 0.2", got[2])
-	}
-	if got = sweep(at, mgl64.Vec3{0, bdsStep, 0.5}, []blocks.Box{slab}, 1, 0, 2); got[2] != 0.5 || got[1] != bdsStep {
-		t.Fatalf("over the slab: %v", got)
-	}
-	if got = sweep(moved(at, got), mgl64.Vec3{0, -bdsStep, 0}, []blocks.Box{slab}, 1); math.Abs(got[1]-(100.5-100.2-bdsStep)) > 1e-9 {
-		t.Fatalf("down onto the slab: %v", got)
-	}
-	if !overlaps(at, []blocks.Box{{0, 100, 0, 1, 101, 1}}) || overlaps(at, []blocks.Box{slab}) {
-		t.Fatal("overlaps")
-	}
-}
 
 // A flying player steps up onto a block in its way, as measured on BDS: at full speed, and a step made
 // while sinking costs the next tick the friction of the ground.
@@ -125,19 +105,18 @@ func flyAlong(t *testing.T, blocks map[[3]int]string, lag int, yaw float32, spri
 		p.mv.keys, p.mv.sprinting = keyForward, sprint
 		accel := p.flightAccel()
 		vel = vel.Add(accel)
-		_, boxes, _ := p.boxesNear(pos, vel)
-		axes := []int{1, 0, 2}
+		p.boxesNear(pos, vel)
+		order := [3]int{1, 0, 2}
 		if math.Abs(vel[2]) > math.Abs(vel[0]) {
-			axes = []int{1, 2, 0}
+			order = [3]int{1, 2, 0}
 		}
-		got := sweep(playerBox(pos), vel, boxes, axes...)
+		got := sweep(p.mv.col.near[1], pos, vel, order)
+		left, side, _ := stopped(got, vel)
 		var flags byte
-		for _, k := range []int{0, 2} {
-			if got[k] != vel[k] {
-				vel[k], flags = 0, 2
-			}
+		if side {
+			flags = 2
 		}
-		pos, vel = pos.Add(got), mul(vel, mgl64.Vec3{airDrag, flyDrag, airDrag})
+		pos, vel = pos.Add(got), mul(left, mgl64.Vec3{airDrag, flyDrag, airDrag})
 		javaIn(t, p, latest.ServerboundPlayPlayerInput, func(o *wire.Writer) { o.Byte(keyForward) })
 		javaIn(t, p, latest.ServerboundPlayMovePlayerPosRot, func(o *wire.Writer) { movePacket(o, pos, yaw, flags) })
 		javaIn(t, p, latest.ServerboundPlayClientTickEnd, nil)

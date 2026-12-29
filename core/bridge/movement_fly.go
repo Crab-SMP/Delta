@@ -4,8 +4,6 @@ import (
 	"math"
 
 	"github.com/go-gl/mathgl/mgl64"
-
-	"delta/core/internal/blocks"
 )
 
 // Flying against blocks. In the open the two games fly the same. At a block they do not:
@@ -190,11 +188,10 @@ func (p *Player) followFlight() {
 // the exact top of the block it pulls the flying player onto it, and that tick has the friction of the
 // ground. So right above a block it hears a little more.
 func (p *Player) hoverRise(pos mgl64.Vec3) float64 {
-	boxes, _, ok := p.boxesNear(pos, mgl64.Vec3{})
-	if !ok || p.mv.onGround {
+	if p.mv.onGround || !p.boxesNear(pos, mgl64.Vec3{}) {
 		return 0
 	}
-	return max(0, hoverRise+sweep(playerBox(pos), mgl64.Vec3{0, -2 * hoverRise, 0}, boxes, 1)[1])
+	return max(0, hoverRise+clip(p.mv.col.near[0], pos, 1, -2*hoverRise))
 }
 
 // flightAccel is what the keys add to a flying player's speed in a tick.
@@ -228,133 +225,65 @@ func (p *Player) flightAccel() mgl64.Vec3 {
 // a block whose boxes are not known.
 func (p *Player) stepFlight(pos mgl64.Vec3, f *flightState, accel mgl64.Vec3) (to mgl64.Vec3, hit, ok bool) {
 	v := f.vel.Add(accel)
-	drag := airDrag
+	drag := p.dragOf(false)
 	if f.ground {
-		drag = groundDrag
+		drag[0], drag[2] = groundDrag, groundDrag
 	}
-	boxes, _, ok := p.boxesNear(pos, v)
-	if !ok {
+	if !p.boxesNear(pos, v) {
 		return pos, false, false
 	}
-	at := playerBox(pos)
-	f.stepped = false
-	got := sweep(at, v, boxes, 1, 0, 2)
-	f.ground = v[1] < 0 && got[1] != v[1]
-	if got[0] != v[0] || got[2] != v[2] {
-		var low []blocks.Box // what begins above the head does not stop the step, only its end
+	boxes, order := p.mv.col.near[0], [3]int{1, 0, 2}
+	got := sweep(boxes, pos, v, order)
+	left, side, ground := stopped(got, v)
+	f.stepped, f.ground = false, ground
+	if side {
+		var low []aabb // what begins above the head does not stop the step, only its end
 		for _, o := range boxes {
-			if o[1] < at[4] {
+			if o.min[1] < pos[1]+bodyHeight {
 				low = append(low, o)
 			}
 		}
-		up := sweep(at, mgl64.Vec3{v[0], bdsStep, v[2]}, low, 1, 0, 2)
-		down := sweep(moved(at, up), mgl64.Vec3{0, -up[1], 0}, low, 1)
-		up[1] += down[1]
-		if up[0]*up[0]+up[2]*up[2] > got[0]*got[0]+got[2]*got[2]+1e-9 && !overlaps(moved(at, up), boxes) {
+		up := sweep(low, pos, mgl64.Vec3{v[0], bdsStep, v[2]}, order)
+		up[1] += clip(low, pos.Add(up), 1, -up[1])
+		if sideways(up) > sideways(got)+1e-9 && !inBox(boxes, pos.Add(up)) {
 			got = up
+			left, _, _ = stopped(up, v)
+			left[1] = 0
 			f.stepped, f.ground = true, v[1] < 0
 		}
 	}
-	for i := range v {
-		if got[i] != v[i] {
-			v[i], hit = 0, true
-		}
-	}
-	f.vel = mgl64.Vec3{v[0] * drag, v[1] * flyDrag, v[2] * drag}
-	return pos.Add(got), hit, true
+	f.vel = mul(left, drag)
+	return pos.Add(got), left != v, true
 }
 
 // stepJava moves the Java client's flying player on by a tick.
 func (p *Player) stepJava(pos, vel, accel mgl64.Vec3) (to, left mgl64.Vec3) {
 	v := vel.Add(accel)
-	_, boxes, _ := p.boxesNear(pos, v)
-	axes := []int{1, 0, 2}
-	if math.Abs(v[2]) > math.Abs(v[0]) {
-		axes = []int{1, 2, 0}
+	p.boxesNear(pos, v)
+	order := [3]int{1, 0, 2}
+	if math.Abs(v[0]) < math.Abs(v[2]) {
+		order = [3]int{1, 2, 0}
 	}
-	got := sweep(playerBox(pos), v, boxes, axes...)
-	for _, i := range []int{0, 2} {
-		if got[i] != v[i] {
-			v[i] = 0
-		}
-	}
-	return pos.Add(got), mul(v, p.dragOf(false))
+	got := sweep(p.mv.col.near[1], pos, v, order)
+	left, _, _ = stopped(got, v)
+	left[1] = v[1] // Java keeps it in flight
+	return pos.Add(got), mul(left, p.dragOf(false))
 }
 
-// playerBox is a standing player's box at a feet position.
-func playerBox(pos mgl64.Vec3) blocks.Box {
-	return blocks.Box{pos[0] - 0.3, pos[1], pos[2] - 0.3, pos[0] + 0.3, pos[1] + 1.8, pos[2] + 0.3}
-}
-
-func moved(b blocks.Box, d mgl64.Vec3) blocks.Box {
-	for i := range d {
-		b[i] += d[i]
-		b[i+3] += d[i]
-	}
-	return b
-}
-
-// sweep moves a box by d, one axis after the other, and returns how far it gets.
-func sweep(b blocks.Box, d mgl64.Vec3, boxes []blocks.Box, axes ...int) mgl64.Vec3 {
-	var got mgl64.Vec3
-	for _, i := range axes {
-		s, j, k := d[i], (i+1)%3, (i+2)%3
-		for _, o := range boxes {
-			if b[j+3] <= o[j]+boxEps || b[j] >= o[j+3]-boxEps || b[k+3] <= o[k]+boxEps || b[k] >= o[k+3]-boxEps {
-				continue
-			}
-			if s > 0 && b[i+3] <= o[i]+boxEps {
-				s = min(s, max(0, o[i]-b[i+3]))
-			} else if s < 0 && b[i] >= o[i+3]-boxEps {
-				s = max(s, min(0, o[i+3]-b[i]))
-			}
-		}
-		got[i] = s
-		b[i] += s
-		b[i+3] += s
-	}
-	return got
-}
-
-// overlaps reports whether a box is inside one of the others.
-func overlaps(b blocks.Box, boxes []blocks.Box) bool {
+// inBox reports whether a player there is inside one of the boxes.
+func inBox(boxes []aabb, pos mgl64.Vec3) bool {
 	for _, o := range boxes {
-		if b[0] < o[3]-boxEps && b[3] > o[0]+boxEps && b[1] < o[4]-boxEps && b[4] > o[1]+boxEps && b[2] < o[5]-boxEps && b[5] > o[2]+boxEps {
+		in := true
+		for i := range pos {
+			lo, hi := pos[i]-bodyHalf, pos[i]+bodyHalf
+			if i == 1 {
+				lo, hi = pos[1], pos[1]+bodyHeight
+			}
+			in = in && lo < o.max[i]-boxEps && hi > o.min[i]+boxEps
+		}
+		if in {
 			return true
 		}
 	}
 	return false
-}
-
-// boxesNear are the collision boxes a player can meet when it moves by v or steps up, as BDS and as Java
-// have them. ok is false when the boxes of a block there are not known.
-func (p *Player) boxesNear(pos, v mgl64.Vec3) (bedrock, java []blocks.Box, ok bool) {
-	b := playerBox(pos)
-	for i := range v {
-		b[i] += min(v[i], 0) - boxEps
-		b[i+3] += max(v[i], 0) + boxEps
-	}
-	b[1]-- // fences and walls are 1.5 high
-	b[4] = max(b[4], pos[1]+1.8+bdsStep)
-	for y := math.Floor(b[1]); y <= b[4]; y++ {
-		for x := math.Floor(b[0]); x <= b[3]; x++ {
-			for z := math.Floor(b[2]); z <= b[5]; z++ {
-				i, known := p.world.Block(blockPosOf(mgl64.Vec3{x + 0.5, y + 0.5, z + 0.5}))
-				if !known {
-					return nil, nil, false
-				}
-				bs, js, known := p.rem.pal.Boxes(i)
-				if !known {
-					return nil, nil, false
-				}
-				for _, o := range bs {
-					bedrock = append(bedrock, moved(o, mgl64.Vec3{x, y, z}))
-				}
-				for _, o := range js {
-					java = append(java, moved(o, mgl64.Vec3{x, y, z}))
-				}
-			}
-		}
-	}
-	return bedrock, java, true
 }

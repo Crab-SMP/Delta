@@ -117,6 +117,12 @@ where the code is, and how to test it.
   - One of the two in the air, the other on the ground: the client gets the server's own place and speed
     (`startAir`). The Java client keeps "on the ground" through a teleport, so in the tick after it
     brakes as on the ground, and jumps if the key is down: compared after that tick and given again.
+  - A teleport (`runOn`): MovePlayer names the last input BDS had run. It drops the next one and runs the
+    others under way from a standstill (measured: 0.28 blocks ahead per input of a sprinting player).
+    A player on the ground keeps its speed down of a player at rest, one in the air starts with none
+    (it cannot jump in its second tick there). With no input under way the dropped one is the Java
+    client's first tick there: it is given the speed that ends that tick where it began.
+  - BDS's player is moved against the real block boxes (`collideBedrock`), so floors can be at any height.
 - A correction's speed goes to the client as a difference to its speed at that tick. As an absolute
   speed it came some ticks late (ping) and took away a jump made since, and each such correction
   caused the next one. Differences under 0.0001 are left out: they are float32 rounding, and a client
