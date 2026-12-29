@@ -37,6 +37,7 @@ type flightState struct {
 	waited int        // ticks since
 	tries  int        // teleports in a row
 	hold   bool       // the client is a little off: only the inputs make up for it
+	settle int        // ticks until the client's place and speed count again
 }
 
 const (
@@ -62,7 +63,7 @@ func (p *Player) assistFlight() {
 	h := p.hoverRise(p.mv.at())
 	f.rise += h
 	f.off[1] += h
-	if f.wait != 0 || f.hold {
+	if f.wait != 0 || f.hold || f.settle > 0 {
 		return
 	}
 	// A step up made while sinking ends on the ground, with its friction. A hovering player's speed up
@@ -122,12 +123,16 @@ func (p *Player) followFlight() {
 	if f.wait != 0 && !waiting { // the client has it
 		move = move.Sub(f.given)
 		f.wait = 0
+		if m.fresh {
+			// It has not moved since: a tick behind now, and the next input shows two of its steps.
+			f.settle = 3
+		}
 	}
 	srv := *f
 	srv.accel = p.flightAccel()
 	to, hit, ok := p.stepFlight(m.lastPos, &srv, srv.accel)
 	srv.client, srv.off = client, to.Sub(client)
-	if !ok && f.wait == 0 && !f.hold {
+	if !ok && f.wait == 0 && !f.hold && f.settle == 0 {
 		// An unknown block (scaffolding): flown past as if it were not there, at the same height as before.
 		next := flightState{known: true, client: client, vel: mul(move, p.dragOf(false)), accel: srv.accel, rise: f.rise}
 		if math.Abs(move[1]) < 1e-9 && math.Abs(f.vel[1]) < 2*flyEps {
@@ -147,6 +152,10 @@ func (p *Player) followFlight() {
 	}
 	if f.wait != 0 {
 		srv.waited++
+		*f = srv
+		return
+	}
+	if srv.settle = max(0, f.settle-1); srv.settle > 0 {
 		*f = srv
 		return
 	}

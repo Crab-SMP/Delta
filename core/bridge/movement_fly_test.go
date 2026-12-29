@@ -68,17 +68,20 @@ func TestFlightFollowsServer(t *testing.T) {
 	for _, lag := range []int{1, 2, 4} {
 		for _, yaw := range []float32{-90, -60, -120} {
 			for _, sprint := range []bool{false, true} {
-				worst, sent := flyAlong(t, blocks, lag, yaw, sprint)
-				t.Logf("lag %d yaw %v sprint %v: %.3f blocks off, %d teleports", lag, yaw, sprint, worst, sent)
-				if worst > 0.05 || sent > 25 {
-					t.Errorf("lag %d yaw %v sprint %v: %.3f blocks off, %d teleports", lag, yaw, sprint, worst, sent)
+				for _, bare := range []bool{false, true} {
+					worst, sent := flyAlong(t, blocks, lag, yaw, sprint, bare)
+					t.Logf("lag %d yaw %v sprint %v bare %v: %.3f blocks off, %d teleports", lag, yaw, sprint, bare, worst, sent)
+					if worst > 0.05 || sent > 5 {
+						t.Errorf("lag %d yaw %v sprint %v bare %v: %.3f blocks off, %d teleports", lag, yaw, sprint, bare, worst, sent)
+					}
 				}
 			}
 		}
 	}
 }
 
-func flyAlong(t *testing.T, blocks map[[3]int]string, lag int, yaw float32, sprint bool) (worst float64, sent int) {
+// bare: the input after the answer to a teleport comes without the client's step of that tick.
+func flyAlong(t *testing.T, blocks map[[3]int]string, lag int, yaw float32, sprint, bare bool) (worst float64, sent int) {
 	p, take := blockPlayer(t, blocks)
 	p.self.mode, p.self.flying, p.self.mayFly, p.self.flySpeed = GameCreative, true, true, 0.05
 	p.mv.sprinting, p.mv.tpLag = sprint, float64(lag)
@@ -95,9 +98,11 @@ func flyAlong(t *testing.T, blocks map[[3]int]string, lag int, yaw float32, spri
 	take()
 	p.java.out = nil
 	for i := 0; i < 40; i++ {
+		answered := false
 		for len(way) > 0 && way[0].at <= i {
 			w := way[0]
 			way = way[1:]
+			answered = true
 			pos, vel = pos.Add(w.pos), vel.Add(w.vel)
 			javaIn(t, p, latest.ServerboundPlayAcceptTeleportation, func(o *wire.Writer) { o.VarInt(w.id) })
 			javaIn(t, p, latest.ServerboundPlayMovePlayerPosRot, func(o *wire.Writer) { movePacket(o, pos, yaw, 0) })
@@ -118,7 +123,9 @@ func flyAlong(t *testing.T, blocks map[[3]int]string, lag int, yaw float32, spri
 		}
 		pos, vel = pos.Add(got), mul(left, mgl64.Vec3{airDrag, flyDrag, airDrag})
 		javaIn(t, p, latest.ServerboundPlayPlayerInput, func(o *wire.Writer) { o.Byte(keyForward) })
-		javaIn(t, p, latest.ServerboundPlayMovePlayerPosRot, func(o *wire.Writer) { movePacket(o, pos, yaw, flags) })
+		if !bare || !answered {
+			javaIn(t, p, latest.ServerboundPlayMovePlayerPosRot, func(o *wire.Writer) { movePacket(o, pos, yaw, flags) })
+		}
 		javaIn(t, p, latest.ServerboundPlayClientTickEnd, nil)
 		if pos[0] > 14 || pos[2] < 1 || pos[2] > 15 {
 			break // the end of the chunk
