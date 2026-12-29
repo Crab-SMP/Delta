@@ -23,3 +23,15 @@ func TestFormatGoesOn(t *testing.T) {
 		}
 	}
 }
+
+// A label of n lines has room for them, whether its height ends with the last line's letters or
+// its whole line.
+func TestLinesInALabel(t *testing.T) {
+	for n := 1; n <= 4; n++ {
+		for _, h := range []float64{float64(10*n - 2), float64(10 * n)} {
+			if got := linesIn(h, textNormal); got != n {
+				t.Errorf("%v high: %d lines, want %d", h, got, n)
+			}
+		}
+	}
+}

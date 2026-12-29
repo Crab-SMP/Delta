@@ -183,6 +183,13 @@ func lastFormat(s string) string {
 	return col + style
 }
 
+// linesIn is how many lines a label h tall has room for. A label's height may end with its
+// last line's letters or with that line's whole height.
+func linesIn(h float64, ts int) int {
+	lh := sizedLineHeight(ts)
+	return int((h + float64(lh-textHeight(ts)) + 1) / float64(lh))
+}
+
 // labelSize is the size of a label's text: its widest line and its lines' height, wrapped at w
 // when w > 0.
 func labelSize(s string, w float64, small int) (float64, float64) {

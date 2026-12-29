@@ -2076,7 +2076,7 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 					lines = append(lines, DropUnassigned(l))
 				}
 			} else if n.h > 0 {
-				if most := int((n.h + 1) / lh); most >= 1 && len(lines) > most {
+				if most := linesIn(n.h, size); most >= 1 && len(lines) > most {
 					// As many lines as the game shows in this box, closer together if they must.
 					if n.least > most {
 						most = min(len(lines), n.least+1)
