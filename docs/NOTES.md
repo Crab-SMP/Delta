@@ -82,6 +82,8 @@ where the code is, and how to test it.
     the step in both.
   - Where a block is only wider or higher on BDS, the difference is told to BDS and not given to the
     client: pushed, it would not land, or stand inside the block.
+  - A jump off a chest is 0.075 higher on BDS. Coming down on anything else the client gets that
+    height (`standOffset`): else it lands a tick before BDS's player and BDS leaves out its next jump.
 - `UpdateAttributes.Tick` is the input the attribute belongs to: the "no sprint" of an input before a
   jump says nothing about the jump. With the move input at 0.70 in the tick of a jump BDS gives no
   sprint boost, with the full input it does.
