@@ -150,6 +150,22 @@ func scaleNine(img *image.NRGBA, nine [4]int, f float64) (*image.NRGBA, [4]int) 
 	return out, [4]int{xd[1], yd[1], xd[3] - xd[2], yd[3] - yd[2]}
 }
 
+// cutPicture is the part of the picture im, at x, y, w, h, from cy on ch high: a scrolling panel
+// shows no more of it. Its glyphs are made once a form asked for them (PicWants); until then
+// the picture is drawn whole when most of it shows.
+func (lib *uiLib) cutPicture(im DrawImage, x, y, w, h, cy, ch float64) (DrawImage, bool) {
+	tw, th, ok := (engineTextures{lib}).Size(im.Tex)
+	if !ok || tw <= 0 || th <= 0 || h <= 0 {
+		return im, false
+	}
+	part := picture(variantKey(im.Tex, cropStep(tw, th, 0, (cy-y)/h, 1, (cy+ch-y)/h)), x, cy, w, ch, im.Tint)
+	part.cut = true
+	if ch >= h*0.6 {
+		part.whole = &im
+	}
+	return part, true
+}
+
 // cropStep is the #c step keeping fractions fx0..fx1, fy0..fy1 of a w x h texture.
 func cropStep(w, h int, fx0, fy0, fx1, fy1 float64) string {
 	x0, y0 := int(math.Round(fx0*float64(w))), int(math.Round(fy0*float64(h)))

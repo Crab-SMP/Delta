@@ -475,6 +475,10 @@ type DrawImage struct {
 	X, Y, W, H int
 	Tint       uint32     // the image's color (0xRRGGBB) the picture is multiplied by; 0: none
 	at         [4]float64 // x, y, w, h as laid out, before they were put on whole pixels
+	// cut: Tex is the part of a picture a scrolling panel shows (cutPicture); whole is drawn
+	// while that part has no glyphs (nil: nothing is).
+	cut   bool
+	whole *DrawImage
 }
 
 // picture is a picture laid out at x, y, w, h, on whole pixels.
@@ -1974,15 +1978,20 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 				return
 			}
 			y, h := n.y, n.h
+			sticks := false // out of the scrolling panel, and no frame: cut below
 			if !inClip(n.y, n.h) {
 				// The client cuts a picture the scrolling panel cuts: a nine-slice (a row's
-				// frame) is drawn as far as it shows; other pictures only whole.
+				// frame) is drawn as far as it shows, another picture as a part of it.
 				t := b.lib.textures[tex]
 				cy, ch, ok := cut(n.y, n.h)
-				if t == nil || !t.isNine || !ok {
+				if t == nil || !ok {
 					return
 				}
-				y, h = cy, ch
+				if t.isNine {
+					y, h = cy, ch
+				} else {
+					sticks = true
+				}
 			}
 			if b.lib.textures[tex] == nil && tex != strings.ToLower(seenPic) {
 				if !strings.HasPrefix(tex, "textures/items/") && !strings.HasPrefix(tex, "textures/blocks/") {
@@ -2020,7 +2029,17 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 					return
 				}
 			}
-			out.Images = append(out.Images, picture(tex, x, y, w, h, tint))
+			im := picture(tex, x, y, w, h, tint)
+			if sticks && !inClip(y, h) {
+				cy, ch, ok := cut(y, h)
+				if !ok {
+					return
+				}
+				if im, ok = b.lib.cutPicture(im, x, y, w, h, cy, ch); !ok {
+					return
+				}
+			}
+			out.Images = append(out.Images, im)
 			*acc = append(*acc, uiDraw{layer, len(*acc), len(out.Images) - 1})
 			if b.data.seenAll && tex == seenPic {
 				if step := b.framePart(n); step != "" { // the part of an animated button picture

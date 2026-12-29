@@ -175,6 +175,13 @@ func (a *DrawAtlas) emits(dl *DrawList, c *Compiled) []*uiEmit {
 	for order, op := range dl.Ops {
 		if op >= 0 {
 			im := dl.Images[op]
+			if im.cut && a.plain[im.Tex] == nil {
+				a.wantPic(im) // the shown part of a picture (cutPicture): made next time
+				if im.whole == nil {
+					continue
+				}
+				im = *im.whole
+			}
 			if base := unscaled(im.Tex); base != im.Tex && a.nine[im.Tex] == nil && a.plain[im.Tex] == nil {
 				a.wantPic(im) // a frame at a scale it was not made at: its full borders this time
 				im.Tex = base
