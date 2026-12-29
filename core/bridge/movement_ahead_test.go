@@ -255,3 +255,21 @@ func TestStepOut(t *testing.T) {
 		}
 	}
 }
+
+// TestDroppedLiftIsNoMotion: what the client has no room for is dropped, and that is no speed of it.
+func TestDroppedLiftIsNoMotion(t *testing.T) {
+	p, _ := movePlayer(t)
+	stoneFloor(t, p)
+	stone := p.rem.pal.ServerToIndex(uint32(rid(t, p, "minecraft:stone")))
+	for y := int16(64); y < 66; y++ {
+		p.world.cols[ChunkPos{0, 0}].c.SetBlock(9, y, 8, 0, stone)
+	}
+	m := &p.mv
+	m.reset(mgl64.Vec3{8.7, 64, 8.5}, 0, 0)
+	m.lift = mgl64.Vec3{0.6, 0, 0}
+	m.lastPos = m.at()
+	p.settleLift()
+	if d := m.at().Sub(m.lastPos); m.lift[0] != 0 || d.Len() > 1e-6 {
+		t.Errorf("lift %v, motion %v", m.lift, d)
+	}
+}

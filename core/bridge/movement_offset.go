@@ -49,7 +49,12 @@ func (p *Player) settleLift() {
 	if m.lift == (mgl64.Vec3{}) {
 		return
 	}
-	if off := p.takeLift(); off != (mgl64.Vec3{}) {
+	was := m.lift
+	off := p.takeLift()
+	// What is given up takes the player told to BDS back, but it has not moved: counted as its motion,
+	// the next correction would come with that speed on top.
+	m.lastPos = m.lastPos.Sub(was.Sub(off).Sub(m.lift))
+	if off != (mgl64.Vec3{}) {
 		p.moveClient(off, mgl64.Vec3{}, relDX|relDY|relDZ)
 	}
 }
