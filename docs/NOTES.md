@@ -166,8 +166,13 @@ where the code is, and how to test it.
 - Measuring: on a loaded PC BDS skips ticks (its player's line in the log repeats the one before, up to a
   third of them) and that alone causes corrections. Compare two builds back to back, several runs each,
   and look at that share: the same build gave 0 to 3 blocks for one course.
-- Known to be left: honey blocks, anvils (BDS has a wider box), sprinting on and off while jumping in
-  shallow water.
+- Java stretches a diagonal input to length 1 after its 0.98 (`modifyInputSpeedForSquareMovement`): a
+  diagonal accelerates with 1.0, everything else with 0.98 (`javaAccel`). A model with 0.98 never meets
+  the client again and stays switched on.
+- A step the client has no room for must not be forced on it by pulling it back round the corner first:
+  what it walks until it hears of it has to be guessed, and the next tick pushes the rest back.
+- Known to be left: blocks without boxes in the table (above) are only corrected by BDS; a client that
+  passes a pillar on the other side than BDS's player; sprinting on and off while jumping in shallow water.
 - End gateways are solid on BDS but not on Java: walking into one gets corrected.
 - A teleport into chunks the Java client doesn't have yet makes it fall and get corrected: the
   teleport waits for those chunks (3 s at most).
