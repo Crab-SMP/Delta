@@ -44,7 +44,7 @@ const (
 	flyEps    = 2e-3 // blocks; float32 positions and the speeds under 0.003 that Java drops stay below
 	flyVelEps = 5e-3
 	flySmall  = 0.02 // blocks (a tick): not worth a teleport
-	flyMaxOff = 1.2 // a difference larger than this is not one of these cases
+	flyMaxOff = 1.2  // a difference larger than this is not one of these cases
 	flyTries  = 10
 	flyWait   = 40   // ticks
 	boxEps    = 1e-4 // BDS counts in float32
