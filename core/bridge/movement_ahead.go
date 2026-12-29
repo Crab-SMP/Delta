@@ -114,7 +114,6 @@ type airState struct {
 	srv   ahead // the server's player
 	id    int32 // the teleport on its way to the client
 	there bool  // the client has it
-	given mgl64.Vec3
 	tries int
 }
 
@@ -152,7 +151,7 @@ func (p *Player) giveAir(in moveInput) {
 		p.stepAhead(&a, in)
 	}
 	m.air.id = p.sendPositionVel(a.pos, a.vel, 0, 0, relYaw|relPitch)
-	m.air.given, m.air.there = a.pos, false
+	m.air.there = false
 	m.air.tries++
 	for i := range m.pending {
 		m.pending[i].drift = mgl64.Vec3{}
@@ -160,11 +159,19 @@ func (p *Player) giveAir(in moveInput) {
 	m.pending = append(m.pending, pendingTeleport{id: m.air.id, tick: m.tick})
 }
 
-// airApplied: the client is at the place it was given, before its next tick.
+// airApplied: the client is at the place it was given, before its next tick. It says where that is next
+// (airPlace).
 func (p *Player) airApplied() {
 	m := &p.mv
-	m.air.there, m.lastPos = true, m.air.given
+	m.air.there = true
 	m.lift, m.edge = mgl64.Vec3{}, mgl64.Vec3{}
+}
+
+// airPlace takes the client's answer to a teleport: its next tick goes on from there.
+func (m *movement) airPlace() {
+	if m.air.on && m.air.there {
+		m.lastPos = m.pos
+	}
 }
 
 // runAir gives the server's place for this input; pos and vel are the client's after it.
@@ -193,6 +200,13 @@ func (p *Player) runAir(pos, vel mgl64.Vec3, in moveInput) mgl64.Vec3 {
 		m.air = airState{}
 	case m.air.tries >= airTries:
 		m.air = airState{}
+	case a.ground == m.onGround:
+		// It came a tick sooner or later than reckoned. Both move alike now, so the difference stays
+		// what it is whenever it arrives.
+		m.air.tries++
+		m.air.there = false
+		p.pushClient(d, dv, mgl64.Vec3{})
+		m.air.id = m.pending[len(m.pending)-1].id
 	default:
 		p.giveAir(in)
 	}
@@ -287,6 +301,29 @@ func (p *Player) replayAhead(t uint64, pos, vel mgl64.Vec3, ground bool) {
 			e.pos, e.vel, e.ground = a.pos, a.vel, a.ground
 		}
 	}
+}
+
+// runOn is where the server's player is by now after a teleport to pos that BDS made after input t: it
+// drops the next input and runs the other ones under way from a standstill there.
+func (p *Player) runOn(pos mgl64.Vec3, t uint64) ahead {
+	m := &p.mv
+	a := ahead{pos: pos, ground: p.world != nil && p.solidUnder(pos, pos[1]-0.01)}
+	if a.ground {
+		// At rest. With no speed down the Java client does not touch the floor in its first tick, and
+		// starts as slowly as in the air in the next.
+		a.vel[1] = -0.08 * 0.98
+	}
+	e := m.history[t%historyLen]
+	if t == 0 || t > m.tick || m.tick-t > aheadTicks || e.tick != t || p.world == nil || p.self.flying || p.self.sleeping || p.self.dead || p.javaWet(pos) {
+		return a
+	}
+	a.ground = e.ground // both games keep it from before for the first tick there
+	for i := t + 2; i <= m.tick; i++ {
+		if e := &m.history[i%historyLen]; e.tick == i {
+			p.stepAhead(&a, e.in)
+		}
+	}
+	return a
 }
 
 // startPlaced follows the server's player from a place the client is only on its way to.
