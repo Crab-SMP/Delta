@@ -369,7 +369,26 @@ func (p *Player) standsAt(pos mgl64.Vec3) bool {
 	if down := (mgl64.Vec3{0, -0.01, 0}); p.boxesNear(pos, down) {
 		return clip(p.mv.col.near[0], pos, 1, down[1]) > -0.009
 	}
-	return p.solidUnder(pos, pos[1]-0.01)
+	return p.floorUnder(pos, pos[1]-0.01)
+}
+
+// floorUnder is solidUnder for a player with its feet at pos, above y: it stands on top of scaffolding too,
+// unless it sneaks or is inside of some (not measured).
+func (p *Player) floorUnder(pos mgl64.Vec3, y float64) bool {
+	if p.solidUnder(pos, y) {
+		return true
+	}
+	if p.world == nil || p.rem == nil || p.mv.keys&keyShift != 0 || p.blockName(m1(pos, 0.01)) == "scaffolding" {
+		return false
+	}
+	for _, dx := range []float64{-playerHalf, playerHalf} {
+		for _, dz := range []float64{-playerHalf, playerHalf} {
+			if p.blockName(mgl64.Vec3{pos[0] + dx, y, pos[2] + dz}) == "scaffolding" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // runOn is where the server's player is by now after a teleport to pos that BDS made after input t: it
@@ -469,7 +488,7 @@ func (p *Player) stepAhead(a *ahead, in moveInput) {
 	a.ground = false
 	if v[1] <= 0 {
 		for top := math.Floor(was[1] + 1e-3); top > y-1; top-- { // the first floor on the way
-			if p.solidUnder(mgl64.Vec3{was[0], 0, was[2]}, top-0.01) {
+			if p.floorUnder(was, top-0.01) {
 				if y <= top {
 					y, v[1], a.ground = min(top, was[1]), 0, true
 				}

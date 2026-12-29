@@ -142,6 +142,39 @@ func TestTeleportOntoSlab(t *testing.T) {
 	take()
 }
 
+// TestTeleportOntoScaffolding: its top is a floor, but not for a player that sneaks or is inside of it.
+func TestTeleportOntoScaffolding(t *testing.T) {
+	for _, c := range []struct {
+		y      float64
+		keys   byte
+		stands bool
+	}{{65, 0, true}, {65, keyShift, false}, {64.5, 0, false}} {
+		p, take := movePlayer(t)
+		stoneFloor(t, p)
+		id := p.rem.pal.ServerToIndex(uint32(rid(t, p, "minecraft:scaffolding")))
+		for x := uint8(0); x < 16; x++ {
+			for z := uint8(0); z < 16; z++ {
+				p.world.cols[ChunkPos{0, 0}].c.SetBlock(x, 64, z, 0, id)
+			}
+		}
+		p.self.speed = 0.1
+		to := mgl64.Vec3{8.5, c.y, 2}
+		p.mv.reset(to, 0, 0)
+		p.mv.keys = c.keys
+		if got := p.standsAt(to); got != c.stands {
+			t.Errorf("y %v, keys %d: stands %v", c.y, c.keys, got)
+		}
+		a := ahead{pos: to, vel: mgl64.Vec3{0, -0.0784, 0}, ground: c.stands}
+		for i := 0; i < 10; i++ {
+			p.stepAhead(&a, moveInput{accel: mgl64.Vec3{0, 0, 0.0196}})
+		}
+		if up := a.pos[1] == c.y && a.ground; up != c.stands || a.pos[2] < 2.3 {
+			t.Errorf("y %v, keys %d: ten ticks later at %v, on the ground %v", c.y, c.keys, a.pos, a.ground)
+		}
+		take()
+	}
+}
+
 // TestTeleportFromAirAndGround: a player who was in the air starts with no speed down, one on the
 // ground keeps its resting speed; the input BDS drops moves nobody.
 func TestTeleportFromAirAndGround(t *testing.T) {
