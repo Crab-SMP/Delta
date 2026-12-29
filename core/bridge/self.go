@@ -18,22 +18,23 @@ type selfState struct {
 	// selfTeam: the own no-collision team is on the Java client (sendSelfTeam).
 	selfTeam bool
 
-	pos        mgl64.Vec3 // feet
-	yaw, pitch float32
-	baseMode   int32 // Bedrock game type
-	mode       int32 // Java game mode
-	mayFly     bool
-	flying     bool
-	flySpeed   float32
-	health     float32
-	maxHealth  float32
-	absorption float32
-	food       int32
-	saturation float32
-	xpLevel    int32
-	xpProgress float32
-	speed      float64 // Bedrock movement attribute without the sprint modifier
-	dead       bool
+	pos           mgl64.Vec3 // feet
+	yaw, pitch    float32
+	baseMode      int32 // Bedrock game type
+	mode          int32 // Java game mode
+	mayFly        bool
+	flying        bool
+	flySpeed      float32
+	health        float32
+	maxHealth     float32
+	sentMaxHealth float32
+	absorption    float32
+	food          int32
+	saturation    float32
+	xpLevel       int32
+	xpProgress    float32
+	speed         float64 // Bedrock movement attribute without the sprint modifier
+	dead          bool
 	// searching: the server put the player above the world or inside blocks (BDS spawn search);
 	// the first column there moves them to where they stand.
 	searching bool
@@ -173,6 +174,27 @@ const (
 	bedrockCreativeRange       = 5.7  // 12 is only touch input in creative; Java plays with a mouse
 )
 
+// sendMaxHealth gives the client its max health alone. The health changes all the time (hits, healing),
+// and sendMovementAttributes with it would set the sprint modifier to what the client did a ping ago.
+func (p *Player) sendMaxHealth() {
+	s := &p.self
+	s.sentMaxHealth = s.maxHealth
+	v := float64(s.maxHealth)
+	if v <= 0 {
+		v = 20
+	}
+	p.sendAttributes([]string{"minecraft:max_health"}, []float64{v})
+}
+
+// sprintToggled gives the client its speed again when it started or stopped sprinting while the last
+// one was on its way: that one had the sprint modifier of before, and the client keeps it.
+func (p *Player) sprintToggled() {
+	m := &p.mv
+	if m.speedSent != 0 && m.tick <= m.speedSent+uint64(m.tpLag)+3 {
+		p.sendMovementAttributes()
+	}
+}
+
 // sendMovementAttributes sends the Java client Bedrock's movement attributes.
 func (p *Player) sendMovementAttributes() {
 	s := &p.self
@@ -191,6 +213,7 @@ func (p *Player) sendMovementAttributes() {
 	if p.mv.sprinting {
 		speedMods = sprintModifierAttr
 	}
+	s.sentMaxHealth, p.mv.speedSent = s.maxHealth, p.mv.tick
 	p.sendAttributesMod("minecraft:movement_speed", speedMods,
 		[]string{"minecraft:step_height", "minecraft:jump_strength", "minecraft:gravity", "minecraft:movement_speed",
 			"minecraft:sneaking_speed", "minecraft:safe_fall_distance", "minecraft:block_interaction_range",
@@ -207,7 +230,7 @@ func init() {
 	})
 	OnBedrock(packet.IDUpdateAttributes, func(p *Player, pk *packet.UpdateAttributes) {
 		if pk.EntityRuntimeID == p.rem.gd.EntityRuntimeID {
-			p.updateSelfAttributes(pk.Attributes)
+			p.updateSelfAttributes(pk.Attributes, pk.Tick)
 		}
 	})
 	OnBedrock(packet.IDSetPlayerGameType, func(p *Player, pk *packet.SetPlayerGameType) { p.setGameType(pk.GameType) })
@@ -221,6 +244,7 @@ func init() {
 			return
 		}
 		s := &p.self
+		mayFly, wasFlying, flySpeed := s.mayFly, s.flying, s.flySpeed
 		if debugMove {
 			p.log.Info("MV abilities", "layers", fmt.Sprintf("%+v", pk.AbilityData.Layers), "tick", p.mv.tick)
 		}
@@ -230,16 +254,21 @@ func init() {
 			}
 			s.mayFly = l.Values&protocol.AbilityMayFly != 0
 			flying := l.Values&protocol.AbilityFlying != 0
-			// Abilities the server sent before it got our request to fly (movement.go) still say
-			// not flying: they must not end the flight the Java client just started.
-			if flying || !s.mayFly || time.Since(p.mv.flyRequested) > time.Second {
+			// Abilities the server sent before it got our request to fly or to stop (movement.go)
+			// still say the old state: they must not end the flight the Java client just started,
+			// nor start one it ended.
+			if !s.mayFly || time.Since(p.mv.flyRequested) > time.Second {
 				s.flying = flying
 			}
 			if l.FlySpeed > 0 {
 				s.flySpeed = l.FlySpeed
 			}
 		}
-		p.sendAbilities(s.mode, s.mayFly, s.flying, s.flySpeed)
+		// BDS answers each request to fly with the new abilities. The Java client has them already,
+		// and may have changed its mind since: sent back to it, they undid a quick second double tap.
+		if s.mayFly != mayFly || s.flying != wasFlying || s.flySpeed != flySpeed {
+			p.sendAbilities(s.mode, s.mayFly, s.flying, s.flySpeed)
+		}
 		op := pk.AbilityData.PlayerPermissions >= 2 || pk.AbilityData.CommandPermissions >= 1
 		if lvl := opLevelOf(op); lvl != s.opLevel {
 			s.opLevel = lvl
@@ -348,7 +377,7 @@ func (p *Player) setHealth(health, maxHealth float32) {
 }
 
 // updateSelfAttributes applies the player's own attributes.
-func (p *Player) updateSelfAttributes(attrs []protocol.Attribute) {
+func (p *Player) updateSelfAttributes(attrs []protocol.Attribute, tick uint64) {
 	s := &p.self
 	var health, food, xp, move bool
 	for _, a := range attrs {
@@ -376,11 +405,11 @@ func (p *Player) updateSelfAttributes(attrs []protocol.Attribute) {
 			s.xpProgress = a.Value
 			xp = true
 		case "minecraft:movement":
-			p.mv.srvSprint = sprintModifier(a)
-			p.sprintJumpVerdict(p.mv.srvSprint)
+			p.mv.srvSprint, p.mv.srvSprintAt = sprintModifier(a), tick
+			p.sprintJumpVerdict(p.mv.srvSprint, tick)
 			speed := baseMovement(a)
 			if debugMove {
-				p.log.Info("MV movement attribute", "value", a.Value, "default", a.Default, "modifiers", a.Modifiers, "base", speed)
+				p.log.Info("MV movement attribute", "value", a.Value, "default", a.Default, "modifiers", a.Modifiers, "base", speed, "tick", tick, "ourTick", p.mv.tick)
 			}
 			if d := speed - s.speed; d > 1e-4 || d < -1e-4 {
 				s.speed = speed
@@ -394,8 +423,10 @@ func (p *Player) updateSelfAttributes(attrs []protocol.Attribute) {
 	if xp {
 		p.sendExperience(s.xpProgress, s.xpLevel)
 	}
-	if move || health {
+	if move {
 		p.sendMovementAttributes()
+	} else if health && s.maxHealth != s.sentMaxHealth {
+		p.sendMaxHealth()
 	}
 }
 

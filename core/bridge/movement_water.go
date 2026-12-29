@@ -97,6 +97,20 @@ func (m *movement) inputAccel() mgl64.Vec3 {
 	return mgl64.Vec3{(l*cos - f*sin) * a, 0, (f*cos + l*sin) * a}
 }
 
+// javaAccel is inputAccel as the Java client has it: it stretches a diagonal input again after its 0.98,
+// up to a length of 1 (LocalPlayer.modifyInputSpeedForSquareMovement).
+func (m *movement) javaAccel() mgl64.Vec3 {
+	a := m.inputAccel()
+	along, across := m.keys&keyForward != 0 != (m.keys&keyBackward != 0), m.keys&keyLeft != 0 != (m.keys&keyRight != 0)
+	if !along || !across {
+		return a
+	}
+	if m.keys&keyShift != 0 {
+		return a.Mul(math.Sqrt2)
+	}
+	return a.Mul(1 / 0.98)
+}
+
 // slow is the drag and gravity at the end of a tick, in water or in the air.
 func (m *movement) slow(v mgl64.Vec3, wet bool) mgl64.Vec3 {
 	if !wet {

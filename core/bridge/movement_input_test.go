@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/df-mc/dragonfly/server/world/chunk"
 	"github.com/ezchr/go-mcjava/latest"
 	"github.com/ezchr/go-mcjava/version"
 	"github.com/ezchr/go-mcjava/wire"
@@ -130,6 +131,9 @@ func TestMovementInput(t *testing.T) {
 	if math.Abs(float64(sneak.MoveVector[1])-0.3) > 1e-6 {
 		t.Errorf("sneak move vector %v, want 0.3 forward", sneak.MoveVector)
 	}
+	if math.Abs(float64(sneak.AnalogueMoveVector[1])-1) > 1e-6 {
+		t.Errorf("sneak analogue vector %v, want 1: BDS slows it itself", sneak.AnalogueMoveVector)
+	}
 	tick(t, p, 0, mgl64.Vec3{0.5, 64, 1.25}, 0, 10, true)
 	if s := take()[0]; !s.InputData.Load(packet.InputFlagStopSneaking) || s.InputData.Load(packet.InputFlagSneaking) {
 		t.Error("releasing sneak: no StopSneaking")
@@ -197,7 +201,7 @@ func TestTeleportWaitsForChunks(t *testing.T) {
 	}
 	// The columns under the player arrive in a batch the client acknowledges.
 	p.batchSeq, p.batchAcked = 1, 1
-	p.world.cols[ChunkPos{1001 >> 4, 1000 >> 4}] = &column{sent: true, batch: 1}
+	p.world.cols[ChunkPos{1001 >> 4, 1000 >> 4}] = &column{c: chunk.New(p.world.reg, p.world.r), sent: true, batch: 1}
 	p.releaseTeleport()
 	if p.mv.held != nil || len(p.mv.pending) != 1 || !p.mv.pending[0].absolute {
 		t.Fatalf("after the chunks: held %v pending %v", p.mv.held, p.mv.pending)

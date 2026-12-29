@@ -18,7 +18,9 @@ import (
 // hangs over an edge more than BDS lets it.
 
 // at is the feet position BDS is told.
-func (m *movement) at() mgl64.Vec3 { return m.pos.Add(m.lift).Add(m.stand).Add(m.edge) }
+func (m *movement) at() mgl64.Vec3 {
+	return m.pos.Add(m.lift).Add(m.stand).Add(m.edge).Add(m.col.side).Add(m.flight.off)
+}
 
 // shiftClient moves the player by off for BDS, and the client with it as far as there is room. vel is
 // the speed the client gets; rel says which parts of it are relative.
@@ -38,6 +40,10 @@ func (p *Player) settleLift() {
 		m.lift = mgl64.Vec3{}
 		return
 	}
+	if m.col.on && m.liftNew {
+		m.liftNew = false
+		return // assistCollide has just done it
+	}
 	if m.onGround && !m.liftNew {
 		m.lift[1] = 0 // on the same floor
 	}
@@ -45,7 +51,12 @@ func (p *Player) settleLift() {
 	if m.lift == (mgl64.Vec3{}) {
 		return
 	}
-	if off := p.takeLift(); off != (mgl64.Vec3{}) {
+	was := m.lift
+	off := p.takeLift()
+	// What is given up takes the player told to BDS back, but it has not moved: counted as its motion,
+	// the next correction would come with that speed on top.
+	m.lastPos = m.lastPos.Sub(was.Sub(off).Sub(m.lift))
+	if off != (mgl64.Vec3{}) {
 		p.moveClient(off, mgl64.Vec3{}, relDX|relDY|relDZ)
 	}
 }
@@ -56,6 +67,7 @@ func (p *Player) takeLift() mgl64.Vec3 {
 	lift := m.lift
 	m.lift = mgl64.Vec3{}
 	var off mgl64.Vec3
+	room := p.clientRoom(lift)
 	move := m.pos.Sub(m.lastPos)
 	lag := max(1, min(m.tpLag, 10)) + 1
 	for i := range lift {
@@ -65,7 +77,7 @@ func (p *Player) takeLift() mgl64.Vec3 {
 		}
 		var probe mgl64.Vec3
 		probe[i] = d + math.Copysign(min(math.Abs(move[i])*lag, 1.5)+0.05, d)
-		if !p.blocked(probe) {
+		if !p.blocked(probe) && room[i] == d {
 			off[i] = d
 			continue
 		}
@@ -119,7 +131,14 @@ func (p *Player) standOffset() {
 		m.edgeLate = false
 	}
 	if !m.onGround {
-		return // a jump off a chest starts and stays that much higher
+		// A jump off a chest starts and stays that much higher. Coming down on something else the
+		// client gets the height, or it lands a tick before BDS's player and jumps without it.
+		if m.stand[1] != 0 && m.pos.Add(m.stand)[1] < m.lastPos[1] && p.overOther() {
+			m.lift = m.lift.Add(m.stand)
+			m.liftNew = true
+			m.stand = mgl64.Vec3{}
+		}
+		return
 	}
 	m.stand = mgl64.Vec3{}
 	for _, dx := range []float64{0, -playerHalf, playerHalf} {
@@ -161,6 +180,26 @@ func (p *Player) stands(pos mgl64.Vec3, half float64) bool {
 					return true
 				}
 			}
+		}
+	}
+	return false
+}
+
+// overOther reports whether the player is about to land, and not on a block that is higher on BDS.
+func (p *Player) overOther() bool {
+	for dy := -0.25; dy > -1.5; dy -= 0.5 {
+		found := false
+		for _, dx := range []float64{0, -playerHalf, playerHalf} {
+			for _, dz := range []float64{0, -playerHalf, playerHalf} {
+				at := p.mv.pos.Add(mgl64.Vec3{dx, dy, dz})
+				if name := p.blockName(at); taller(name, 0.875) != 0 || taller(name, 0.9375) != 0 {
+					return false
+				}
+				found = found || p.solidAt(at)
+			}
+		}
+		if found {
+			return true
 		}
 	}
 	return false
@@ -212,6 +251,14 @@ func (p *Player) clearSide(d mgl64.Vec3) mgl64.Vec3 {
 	const reach = playerHalf + 0.001
 	for _, i := range []int{0, 2} {
 		if d[i] == 0 {
+			continue
+		}
+		body := p.mv.at()
+		body[1] += d[1]
+		if room, known := p.roomBeside(body, i, d[i]); known {
+			if !room {
+				d[i] = 0
+			}
 			continue
 		}
 		edge := p.mv.at()
@@ -267,12 +314,26 @@ func m1(pos mgl64.Vec3, dy float64) mgl64.Vec3 { return mgl64.Vec3{pos[0], pos[1
 // is asked before the ground flags of the tick before are gone.
 func (p *Player) speedAfter(delta mgl64.Vec3) mgl64.Vec3 {
 	m := &p.mv
+	if p.self.flying {
+		return mul(delta, p.dragOf(false))
+	}
 	if p.waterGravityAt(m.lastPos) != waterOut {
 		return m.slow(delta, true)
 	}
 	v := m.slow(delta, false)
+	if m.onGround {
+		v[1] = -0.08 * 0.98 // landed: what it fell this tick is no speed any more
+	}
 	if m.wasOnGround {
 		v[0], v[2] = delta[0]*groundDrag, delta[2]*groundDrag
+	}
+	if m.hCollision {
+		for _, i := range []int{0, 2} {
+			to := m.pos
+			if to[i] += math.Copysign(0.01, delta[i]); delta[i] != 0 && p.fits(m.pos) && !p.fits(to) {
+				v[i] = 0 // stopped at a block
+			}
+		}
 	}
 	return v
 }

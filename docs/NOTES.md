@@ -70,10 +70,31 @@ where the code is, and how to test it.
   sprinting and BDS still sprints: BDS ends the sprint there (in the air that input changes the
   speed by under 0.01 blocks). Bot tests: wall-diagonal jumps 9 -> 0 corrections per 8 s, 2x2
   pillar corner 2-4 -> 0, flat, stairs, head-on and shallow walls 0.
-- Java 26.x keeps sprinting while crouching; BDS ends the sprint. When a player starts sneaking on
-  the ground BDS stops them dead: the bridge stops the Java client too.
-- Bedrock resolves collisions in the order Y, X, Z; Java does the larger horizontal axis first.
-  This can still cause small corrections at corners.
+- Java 26.x keeps sprinting while crouching; BDS ends the sprint.
+- **Collisions** (`movement_collide.go`): BDS moves a player in the order Y, X, Z, Java does the larger
+  horizontal axis first. At a block's corner one slides past and the other stops and loses its speed:
+  up to a block apart, corrected some ticks later. The bridge does the tick both ways with the boxes
+  of both games (`blocks.Boxes`) and, only when Java's way ends where the client is, moves the client
+  to where BDS's ends.
+  - A step up (0.5625) BDS tries from the height before the tick, Java from where it landed: from a
+    chest (0.95) BDS steps onto a fence, Java does not. A jump that steps up in its first tick ends on
+    the step in both.
+  - Where a block is only wider or higher on BDS, the difference is told to BDS and not given to the
+    client: pushed, it would not land, or stand inside the block.
+  - A jump off a chest is 0.075 higher on BDS. Coming down on anything else the client gets that
+    height (`standOffset`): else it lands a tick before BDS's player and BDS leaves out its next jump.
+  - Where the client has no room for the step yet, BDS is still told its own player's place, and the
+    client gets the step when there is room. Dropping that part lets the two drift apart unseen.
+  - The step up also runs for a player that lands beside a low block in the same tick (a carpet): BDS
+    then leaves it at its old height for that tick, and it lands one later than on Java. Not handled.
+  - BDS's positions are float32: a player at a wall at x 1000 is 0.000012 inside it. The boxes allow for
+    that rounding by the size of the coordinate (`slack`); with a fixed 0.000001 the model walked through
+    the wall and gave a correction every few ticks.
+  - Left: whether a player just catches the edge of a block hangs on millimetres, and one that is up
+    there on BDS and falls on Java ends up to a block apart.
+- `UpdateAttributes.Tick` is the input the attribute belongs to: the "no sprint" of an input before a
+  jump says nothing about the jump. With the move input at 0.70 in the tick of a jump BDS gives no
+  sprint boost, with the full input it does.
 - **Where the two games move a player differently, the bridge does the difference itself** instead of
   waiting for the correction: it works out BDS's movement for the tick, reports that position, and
   gives the client the same small step as a relative teleport (`shiftClient`). Near blocks the step is
@@ -93,16 +114,117 @@ where the code is, and how to test it.
   - Chests are 0.95 high on BDS and 0.875 on Java; a sneaking player is held 0.275 out over an edge
     against 0.3 (`movement_offset.go`). One that starts to sneak further out than that cannot move at
     all on BDS, so BDS hears of the sneaking once there is ground under it.
-- The jump key held down is only told to BDS while the client goes up: BDS jumped again from slab
-  edges and steps, a block above the client.
+  - Flying (`movement_fly.go`): in the open the two are the same. At a block BDS steps up (0.5625) in
+    flight as well, from the height before the tick, and the speed up or down is gone; Java stays at the
+    wall. The client gets one teleport with the difference at the tick it arrives in, and until then the
+    inputs say where the server's player is. Several small ones instead add up when the client meets a
+    wall before it has them all.
+  - BDS puts a player 0.00001 above a block and pulls it towards the height it hears. A flying player
+    right on top of a block was pulled onto it now and then, and each time had the friction of the ground
+    for a tick (0.7 blocks behind some ticks later). So it hears 0.0001 more there, and also just before a
+    step, which else ends on the ground or not by rounding.
+  - Powder snow and scaffolding count as empty for a flyer that comes from the side, in both games; any
+    other block without known boxes ends the reckoning of the flight, for both players at once.
+  - A teleport that takes back exactly the client's last step is answered without a position: its own
+    step puts it back to the place it last sent. That input says nothing about where the client is.
+- In powder snow, cobwebs and berry bushes both games drop the speed after each tick: a correction there
+  gives the client the place only, no speed and no fall reckoned ahead (`sinksIn`). A server's player that is
+  followed (`runAhead`, `runAir`) is let go when it touches one of them.
+- Until a teleport was timed after a join, the ticks it needs are guessed from the keep-alive (`guessLag`).
+- The jump key held down is only told to BDS while the client goes up (`Jumping`): BDS jumps in any
+  input with it that finds the player on the ground, and its player may be down before the client is
+  (or stand right after a teleport into the air). Falling and landing with the key held say nothing;
+  water, lava, powder snow, climbing and flying do get the key.
+- BDS answers each RequestAbility with two UpdateAbilities. They are not passed back to the client
+  that asked: with ping it may have changed its mind since.
+- BDS seems to carry out a RequestAbility when it arrives, but the inputs in its tick. When it takes two
+  inputs in one tick, the flight starts or ends an input early; at a take-off from the ground it then
+  leaves out the jump before it (0.3 to 1.2 blocks, one correction). Not worked around.
+- A gamemode change that ends a flight reaches the client a ping late, so it is corrected once.
+- Open: climbing out of a pool. The client can be on the edge while BDS's player is still in the water
+  beside it; `assistWater` checks the walls only for the difference between the two, so the player told
+  to BDS goes into the edge. Doing BDS's whole step against its boxes was tried: better at ping 0,
+  worse at ping 100 in two runs, not kept.
+  A correction there is given at once instead of drifting (`correction`), as the speed is soon gone in water;
+  for a client that is still in the water itself that was worse at ping 100.
 - For small differences BDS takes the client's position but keeps its own speed. A missed impulse
   therefore shows up 4 to 7 ticks later, as a sudden jump: look for the cause that far back.
+- **What the server does reaches the client a ping late, and the difference grows until then**
+  (`movement_ahead.go`). The inputs already under way were made without it, so the bridge says in each
+  input where the server's player is by then, and gives the client what it is missing, reckoned for the
+  tick it arrives in:
+  - A correction: place and speed as a difference; the speed difference runs on (`startDrift`).
+  - A hit or launch: the client flies the same arc some ticks later and is not moved (`startAhead`),
+    unless the hit met the two at different points of a jump: those arcs end up to 2 blocks apart, so the
+    client is put on the server's as soon as it has the hit.
+  - One of the two in the air, the other on the ground: the client gets the server's own place and speed
+    (`startAir`). The Java client keeps "on the ground" through a teleport, so in the tick after it
+    brakes as on the ground, and jumps if the key is down: compared after that tick and given again.
+  - A teleport (`runOn`): MovePlayer names the last input BDS had run. It drops the next one and runs the
+    others under way from a standstill (measured: 0.28 blocks ahead per input of a sprinting player).
+    A player on the ground keeps its speed down of a player at rest, one in the air starts with none
+    (it cannot jump in its second tick there). With no input under way the dropped one is the Java
+    client's first tick there: it is given the speed that ends that tick where it began.
+  - BDS's player is moved against the real block boxes (`collideBedrock`), so floors can be at any height.
+  - A step, however small, reaches the client some ticks later: by then it may have landed or be at a
+    wall, and a client a hair inside a block sinks or walks on through it. A step that would end like
+    that is shortened (`clientRoom`) and BDS told the rest. Only the end counts, as a teleport passes
+    through blocks: checking the way kept clients at a pillar's corner from ever getting past it.
+  - The client's answer to a teleport is not a tick of it. An input made right after it shows the client
+    one step behind; places are compared one input later (`fresh`).
+  - What the client has no room for is dropped at some point, and the place told to BDS goes back by it.
+    That is not motion of the client: as its speed it made the next correction push the client away
+    again (`settleLift`; at a pillar 0.49 blocks a tick for 0.08).
+  - After four tries on the server's arc the rest is left to BDS, but only under 0.7 blocks: above that
+    it corrects at once, and the tries begin anew.
+  - A correction that causes the next one shows as corrections about 6 ticks apart (BDS waits 5) with
+    growing distances and a client thrown up. A test build that tells BDS of a jump the client did not
+    make shows it at once: 22 such jumps gave 79 corrections, now 22 of 0.78 blocks. That one is left:
+    the client cannot know of the jump before.
+  - Left: about 0.16 blocks after some teleports of a running player with ping. It fits BDS keeping one
+    tick of its speed through the teleport (not proven).
 - A correction's speed goes to the client as a difference to its speed at that tick. As an absolute
   speed it came some ticks late (ping) and took away a jump made since, and each such correction
   caused the next one. Differences under 0.0001 are left out: they are float32 rounding, and a client
   a hair inside the floor sinks through it.
-- Known to be left: honey blocks, anvils (BDS has a wider box), sprinting on and off while jumping in
-  shallow water.
+- **Sneaking**: BDS moves a player by the analogue vector and multiplies it by 0.3 itself while the
+  player sneaks (`PlayerMovement::calculateMoveVector`); `MoveVector` is the slowed one. It also cuts
+  the vector to length 1, so BDS sneaks diagonally at 0.065 a tick where Java does 0.092. On open
+  ground BDS takes over the client's position every fourth tick then, and nothing is corrected.
+- The input cut to 0.70 (above) costs BDS 0.03 blocks in its tick and about 0.065 in all. That was
+  enough to put the two players on different sides of the next corner: the client gives way by as much
+  (`movement_sprint.go`).
+- **Block boxes** (`internal/blocks/shapes.go`): `shapes.bin.gz` has the collision boxes of every state
+  of `block_states.nbt`, in its order, for both games. The Java ones are read out of the client jar
+  (`getCollisionShape`), the Bedrock ones come from the block data of 1.26.x; the kinds that differ were
+  measured on BDS with a bot walking against them and landing on them. BDS / Java: chests side
+  0.025 / 0.0625 and top 0.95 / 0.875; honey and cactus top 1 / 0.9375; anvil one full box / its steps;
+  dragon egg full width / 0.0625 in; lectern top 0.9 / 0.875; lantern 0.5 / 0.5625; bell 0.8125 / 1;
+  trapdoor 0.1825 / 0.1875. A wall is one box around all its arms on BDS (`WallBlock::getCollisionShape`:
+  0.25 to 0.75, out to 0 or 1 where it connects, 0.3125 to 0.6875 if straight and without a post), so
+  the inside of a wall corner is solid. The arm
+  of a pane or bar with nothing opposite starts at 0.5 on BDS (`ThinFenceBlock::addAABBs`), at the post
+  (0.4375) on Java. No answer (ok = false): custom
+  blocks, scaffolding, powder snow, moving blocks, dripstone, sulfur spikes, bamboo, chorus plants. A new block list
+  needs a new file; the test says so.
+- Measuring: in some sessions up to a third of BDS's ticks get no input and the next one gets two (its
+  player's line in the log repeats the one before), and that alone causes corrections: the same build gave
+  0 to 3 blocks for one course. The share is mostly the same for a whole session, so probably the client's
+  tick falls close to the edge of BDS's, set when it joins (not proven). Compare builds back to back over
+  several joins each, and give that share with the numbers.
+- Java stretches a diagonal input to length 1 after its 0.98 (`modifyInputSpeedForSquareMovement`): a
+  diagonal accelerates with 1.0, everything else with 0.98 (`javaAccel`). A model with 0.98 never meets
+  the client again and stays switched on.
+- The Java client sends its position only when it differs from the one it last sent by itself; its answer to
+  a teleport does not count (`LocalPlayer.sendPosition`). Moved back a little at a wall it walks up to it
+  again in the same tick and says nothing for up to 20 ticks (`movement_quiet.go`).
+- BDS must never be told a place inside of one of its own boxes, not by a hair either: from in there the
+  next move is worked out as if the block were not there, and the player goes through it (`standOut`).
+- A step the client has no room for must not be forced on it by pulling it back round the corner first:
+  what it walks until it hears of it has to be guessed, and the next tick pushes the rest back.
+- Known to be left: a double tap of forward with the sneak key in between starts a sprint on BDS, not on
+  Java (0.5 blocks); blocks without boxes in the table (above) are only corrected by BDS; a client that
+  passes a pillar on the other side than BDS's player; sprinting on and off while jumping in shallow water.
 - End gateways are solid on BDS but not on Java: walking into one gets corrected.
 - A teleport into chunks the Java client doesn't have yet makes it fall and get corrected: the
   teleport waits for those chunks (3 s at most).
@@ -931,9 +1053,9 @@ PropertiesSettings (`player-position-acceptance-threshold` is the first threshol
 | history size | 40 |
 
 Per input, d2 = squared distance between the input's position and the server's own simulated one:
-- no correction within min delay of the last one, nor within 21 ticks of an external correction
-  (server-made motion: knockback, teleport);
-- d2 > threshold: corrected at once;
+- no correction within min delay of the last one;
+- d2 > threshold: corrected at once, also just after a server-made motion;
+- within 21 ticks of a server-made motion (knockback, teleport) nothing smaller is counted;
 - d2 <= 1e-7 (an exact match): fine, the divergence counter goes back to 0;
 - otherwise (acceptance is 0, so never "accepted"): not strict, the server moves its position at most
   0.005 blocks toward the client's and counts; when the counter reaches the max delay (10 ticks)
