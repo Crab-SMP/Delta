@@ -167,7 +167,7 @@ func (g moveGear) moveEfficiency() float64 {
 
 func (p *Player) javaAttributes() javaphys.Attributes {
 	at := javaphys.Default()
-	at.Speed = float64(p.self.speed)
+	at.Speed = float64(p.self.speed) * (1 + p.mv.pace.off)
 	at.Creative = p.self.mode == GameCreative
 	if p.self.flySpeed > 0 {
 		at.FlySpeed = float64(p.self.flySpeed)

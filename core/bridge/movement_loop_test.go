@@ -65,6 +65,7 @@ type lateJava struct {
 	id       int32
 	pos, vel mgl64.Vec3
 	flags    int32
+	ping     bool
 }
 
 type lateBedrock struct {
@@ -116,6 +117,10 @@ func (l *loop) step(sprint bool) {
 	for len(l.toCli) > 0 && l.toCli[0].at <= l.n {
 		o := l.toCli[0]
 		l.toCli = l.toCli[1:]
+		if o.ping {
+			javaIn(t, p, latest.ServerboundPlayPong, func(w *wire.Writer) { w.Int32(o.id) })
+			continue
+		}
 		for i := range 3 {
 			if o.flags&(relX<<i) != 0 {
 				l.cli.Pos[i] += o.pos[i]
@@ -181,22 +186,29 @@ func (l *loop) step(sprint bool) {
 
 func (l *loop) java() {
 	for _, o := range l.p.java.out {
-		if o.id != latest.ClientboundPlayPlayerPosition {
+		if o.id != latest.ClientboundPlayPlayerPosition && o.id != latest.ClientboundPlayPing {
 			continue
 		}
 		r := wire.NewReader(o.w.B)
-		w := lateJava{at: l.n + l.down, id: r.VarInt()}
+		w := lateJava{at: l.n + l.down, ping: o.id == latest.ClientboundPlayPing}
+		if w.ping {
+			w.id = r.Int32()
+		} else {
+			w.id = r.VarInt()
+		}
 		if l.jitter > 0 {
 			w.at += l.n * 7 / 3 % (l.jitter + 1)
 		}
 		if k := len(l.toCli); k > 0 {
 			w.at = max(w.at, l.toCli[k-1].at)
 		}
-		w.pos = mgl64.Vec3{r.Float64(), r.Float64(), r.Float64()}
-		w.vel = mgl64.Vec3{r.Float64(), r.Float64(), r.Float64()}
-		r.Float32()
-		r.Float32()
-		w.flags = r.Int32()
+		if !w.ping {
+			w.pos = mgl64.Vec3{r.Float64(), r.Float64(), r.Float64()}
+			w.vel = mgl64.Vec3{r.Float64(), r.Float64(), r.Float64()}
+			r.Float32()
+			r.Float32()
+			w.flags = r.Int32()
+		}
 		if w.at <= l.n {
 			w.at = l.n + 1
 		}
@@ -608,6 +620,81 @@ func TestLoopCombo(t *testing.T) {
 			if worst > 0.2 || corrections > 0 {
 				t.Errorf("%s, lag %v: moved by %.2f, %d corrections", c.name, lag, worst, corrections)
 			}
+		}
+	}
+}
+
+// On honey, soul sand, with an item in use and on a diagonal the client walks as fast as the server's player by
+// itself: it is moved when that begins and ends, not every tick.
+func TestLoopPace(t *testing.T) {
+	for _, c := range []struct {
+		name, ground string
+		keys         byte
+		sprint, eat  bool
+		most         int // teleports
+	}{
+		{"stone", "stone", keyForward, false, false, 0}, {"stone, sprinting", "stone", keyForward, true, false, 2},
+		{"stone, diagonal", "stone", keyForward | keyLeft, false, false, 8}, {"stone, sneaking diagonal", "stone", keyForward | keyLeft | keyShift, false, false, 8},
+		{"honey", "honey_block", keyForward, false, false, 12}, {"soul sand", "soul_sand", keyForward, false, false, 12},
+		{"honey, sprinting", "honey_block", keyForward, true, false, 12}, {"eating", "stone", keyForward, false, true, 12},
+		{"eating, diagonal", "stone", keyForward | keyRight, false, true, 12}, {"eating on soul sand", "soul_sand", keyForward, false, true, 16},
+	} {
+		for _, lag := range [][2]int{{0, 0}, {1, 1}, {2, 4}} {
+			m := map[[3]int]string{}
+			box(m, "stone", 0, 63, 0, 31, 63, 63)
+			box(m, c.ground, 0, 63, 8, 31, 63, 63)
+			l := newLoop(t, m, mgl64.Vec3{12.5, 64, 4.5}, lag[0], lag[1])
+			l.keys = c.keys
+			for i := range 110 {
+				if c.eat && i == 20 {
+					l.use("minecraft:apple", 0)
+				}
+				l.step(c.sprint && !l.using)
+				if loopShow {
+					fmt.Printf("%3d cli %.3f %.4f srv %.3f %.4f tp %d pace %.4f\n", l.n, l.cli.Pos, l.cli.Vel, l.srv.Pos, l.srv.Vel, l.teleports, 1+l.p.mv.pace.off)
+				}
+			}
+			fmt.Printf("pace %-26s lag %v: %d teleports, largest %.3f, %d corrections, apart %.4f, pace %.4f\n", c.name, lag, l.teleports, l.worstMove, l.corrections, l.tail, 1+l.p.mv.pace.off)
+			if l.teleports > c.most || l.corrections > 0 {
+				t.Errorf("%s, lag %v: %d teleports, %d corrections", c.name, lag, l.teleports, l.corrections)
+			}
+		}
+	}
+}
+
+func p1(l *loop) float64 { return 1 + l.p.mv.pace.off }
+
+// The pace goes to the client as its walking speed and, for the field of view, in the abilities. A player that may
+// fly gets none: the abilities would undo a flight just begun.
+func TestPacePackets(t *testing.T) {
+	for _, flies := range []bool{false, true} {
+		p, _ := blockPlayer(t, floor("honey_block", 63))
+		p.self.speed, p.self.mayFly = 0.1, flies
+		p.mv.reset(mgl64.Vec3{8.5, 63.9375, 8.5}, 0, 0)
+		var speed, walk []float64
+		for i := range 6 {
+			p.java.out = nil
+			tick(t, p, keyForward, mgl64.Vec3{8.5, 63.9375, 8.5 + float64(i)*0.05}, 0, 0, true)
+			for _, o := range p.java.out {
+				r := wire.NewReader(o.w.B)
+				switch o.id {
+				case latest.ClientboundPlayUpdateAttributes:
+					r.VarInt()
+					r.VarInt()
+					r.VarInt()
+					speed = append(speed, r.Float64())
+				case latest.ClientboundPlayPlayerAbilities:
+					r.Byte()
+					r.Float32()
+					walk = append(walk, float64(r.Float32()))
+				}
+			}
+		}
+		if flies && len(speed)+len(walk) > 0 {
+			t.Errorf("may fly: speeds %v, abilities %v", speed, walk)
+		}
+		if !flies && (len(speed) != 1 || len(walk) != 1 || math.Abs(speed[0]-0.0473) > 1e-3 || math.Abs(speed[0]-walk[0]) > 1e-6) {
+			t.Errorf("speeds %v, abilities %v", speed, walk)
 		}
 	}
 }

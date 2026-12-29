@@ -84,6 +84,10 @@ where the code is, and how to test it.
   - Nothing is run, and the server's player is taken from the client, while a chunk or a block's shape is
     not known, a teleport waits for its chunks, the player rides, sleeps, is dead or a spectator, or the
     client stands on something the bridge does not know (`borne`).
+  - Honey, soul sand, an item in use and a diagonal slow the two games' players by different factors on the ground
+    (a Java client walks a diagonal 2% faster, sneaking 41%). The client gets another walking speed for that
+    (`movement_pace.go`), not a push every tick. The field of view goes by speed over the abilities' walking speed,
+    so both change; the abilities also say whether it flies, so a player that may fly keeps the pushes.
   - After a hit the client is left alone while it flies the same arc some ticks later.
     A hit in the tick one of the two lands in brakes only that one: the arcs end up to a block apart. Then the
     client gets another speed sideways (`bend`), not the server's place: that is a jump of 1 to 3 blocks,

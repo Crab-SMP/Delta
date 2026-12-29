@@ -316,7 +316,9 @@ func (p *Player) runBoth(b *both, w *moveWorld, bat *bdsphys.Attributes, jat *ja
 	m := &p.mv
 	p.arrive(b)
 	before := b.cli
-	b.cli = javaphys.Step(b.cli, &ji, jat, w)
+	at := *jat
+	at.Speed = float64(p.self.speed) * m.paceAt(b.i)
+	b.cli = javaphys.Step(b.cli, &ji, &at, w)
 	in := m.sim.last
 	in.Client = nil
 	in.Pistons, in.Solids = p.pistonsAt(m.tick + 1 + uint64(b.i))
@@ -410,6 +412,7 @@ func (p *Player) settle() {
 	}
 	bat, jat, ji := p.bdsAttributes(), p.javaAttributes(), p.javaInput()
 	w.unknown = false
+	p.keepPace(w, ji)
 	b := both{srv: s.srv, cli: s.cli}
 	for range m.lagTicks() {
 		p.runBoth(&b, w, &bat, &jat, ji)

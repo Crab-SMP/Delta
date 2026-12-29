@@ -72,6 +72,7 @@ type movement struct {
 	// input tells BDS; gliding: BDS was told it glides. The Java client ends a glide by itself (on
 	// the ground, in water, flying) without a packet, so sendInput tells BDS then.
 	glideStart, gliding bool
+	pace                pace      // of the client on the ground (movement_pace.go)
 	flyRequested        time.Time // when the client last asked to fly or to stop (RequestAbility)
 	swungAtAir          bool
 	lastDig             time.Time // the last input with a block being mined (swingair.go)
@@ -147,7 +148,7 @@ const (
 // reset starts movement afresh at pos (a new connection or dimension).
 func (m *movement) reset(pos mgl64.Vec3, yaw, pitch float32) {
 	tick := m.tick
-	*m = movement{pos: pos, lastPos: pos, yaw: yaw, pitch: pitch, tick: tick, tpLag: max(m.tpLag, 1), tpTimed: m.tpTimed}
+	*m = movement{pos: pos, lastPos: pos, yaw: yaw, pitch: pitch, tick: tick, tpLag: max(m.tpLag, 1), tpTimed: m.tpTimed, pace: m.pace}
 	m.start(pos)
 }
 
