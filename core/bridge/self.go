@@ -219,7 +219,7 @@ func (p *Player) sendMovementAttributes() {
 			"minecraft:sneaking_speed", "minecraft:safe_fall_distance", "minecraft:block_interaction_range",
 			"minecraft:entity_interaction_range", "minecraft:attack_speed", "minecraft:max_health",
 			"minecraft:water_movement_efficiency", "minecraft:movement_efficiency"},
-		[]float64{bedrockStepHeight, bedrockJumpStrength, bedrockGravity, s.speed,
+		[]float64{bedrockStepHeight, bedrockJumpStrength, bedrockGravity, float64(s.speed) * p.mv.pace.sent(),
 			p.mv.gear.sneakSpeed(), bedrockSafeFall, blockRange,
 			entityRange, noAttackCooldown, maxHealth,
 			p.mv.gear.waterEfficiency(), p.mv.gear.moveEfficiency()},

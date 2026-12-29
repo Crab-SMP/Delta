@@ -72,6 +72,7 @@ type movement struct {
 	// input tells BDS; gliding: BDS was told it glides. The Java client ends a glide by itself (on
 	// the ground, in water, flying) without a packet, so sendInput tells BDS then.
 	glideStart, gliding bool
+	pace                pace      // of the client on the ground (movement_pace.go)
 	flyRequested        time.Time // when the client last asked to fly or to stop (RequestAbility)
 	swungAtAir          bool
 	lastDig             time.Time // the last input with a block being mined (swingair.go)
@@ -85,6 +86,10 @@ type movement struct {
 	raw mgl64.Vec3
 	// rocket is the last rocket that pushes the gliding player (entities_meta.go).
 	rocket uint64
+	// boostSaid is the tick the server last told of a rocket's push in, with its length.
+	boostSaid uint64
+	// boostGuess is the tick up to which a rocket just used is taken to push it without the server's word.
+	boostGuess uint64
 	// sneakLate: the player began to sneak further out over an edge than BDS can hold it.
 	sneakLate bool
 	// tpReply: the next Pos+Rot is the client's answer to a relative teleport.
@@ -115,6 +120,7 @@ type sentTick struct {
 	in     bdsphys.Input // and the rest of the input
 	srv    bdsphys.State // the server's player after it
 	follow bool
+	waits  bool          // for the blocks there
 	moving []bdsphys.Box // of the boxes in it those a piston moves
 }
 
@@ -147,7 +153,7 @@ const (
 // reset starts movement afresh at pos (a new connection or dimension).
 func (m *movement) reset(pos mgl64.Vec3, yaw, pitch float32) {
 	tick := m.tick
-	*m = movement{pos: pos, lastPos: pos, yaw: yaw, pitch: pitch, tick: tick, tpLag: max(m.tpLag, 1), tpTimed: m.tpTimed}
+	*m = movement{pos: pos, lastPos: pos, yaw: yaw, pitch: pitch, tick: tick, tpLag: max(m.tpLag, 1), tpTimed: m.tpTimed, pace: m.pace}
 	m.start(pos)
 }
 
@@ -327,6 +333,14 @@ func init() {
 		p.teleportFrom(pk.Tick, pos, pk.Yaw, pk.Pitch)
 	})
 	OnBedrock(packet.IDCorrectPlayerMovePrediction, (*Player).correction)
+	OnBedrock(packet.IDMovementEffect, func(p *Player, pk *packet.MovementEffect) {
+		if pk.EntityRuntimeID == p.rem.gd.EntityRuntimeID && pk.Type == packet.MovementEffectTypeGlideBoost {
+			if debugMove {
+				p.log.Info("MV boost", "ticks", pk.Duration, "tick", pk.Tick, "ourTick", p.mv.tick)
+			}
+			p.serverBoosts(int(pk.Duration), pk.Tick)
+		}
+	})
 	OnBedrockStop(packet.IDSetActorMotion, func(p *Player, pk *packet.SetActorMotion) bool {
 		if pk.EntityRuntimeID != p.rem.gd.EntityRuntimeID {
 			return false // another entity (entities, milestone 2)
@@ -343,7 +357,9 @@ func init() {
 // clientMove applies a movement packet of the Java client.
 func (p *Player) clientMove(pos *mgl64.Vec3, rot *[2]float32, flags byte) {
 	m := &p.mv
-	if rot != nil && valid(float64(rot[0])) && valid(float64(rot[1])) {
+	// Until it is where the server put it, it looks where it did before: after a change of worlds at -180, wherever
+	// the player looked.
+	if rot != nil && !m.away() && valid(float64(rot[0])) && valid(float64(rot[1])) {
 		m.yaw, m.pitch = rot[0], max(-90, min(90, rot[1]))
 	}
 	if m.held != nil {
@@ -432,6 +448,9 @@ func (p *Player) releaseTeleport() {
 		return
 	}
 	p.catchUp() // while it still counts as held
+	if p.mv.sim.follow && !p.follows() {
+		p.mv.sim.follow = false // the blocks are there: it can be run from here
+	}
 	p.mv.held = nil
 	if debugMove {
 		p.log.Info("MV held teleport released", "pos", h.pos, "waited", time.Since(h.since).Round(time.Millisecond))
@@ -495,13 +514,38 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 		return // the positions said since already have it
 	}
 	if !ok || m.sim.follow || m.history[pk.Tick%historyLen].follow {
-		if t := m.sim.since; t != 0 && ok && pk.Tick > t {
+		// Inputs that had to wait for blocks are run again from here once those are there. After a join only this tells
+		// how the server's player really moves: it goes on with the speed it was saved with.
+		waited := ok && m.history[pk.Tick%historyLen].waits
+		if t := m.sim.since; ok && t != 0 && pk.Tick > t || waited && t == 0 {
 			e := &m.history[pk.Tick%historyLen]
 			e.srv.Pos, e.srv.Vel, e.srv.OnGround = vec3f(srv), bdsphys.Vec3(pk.Delta), pk.OnGround
 			m.sim.since = pk.Tick
 		}
 		if m.held != nil {
 			m.held.pos, m.pos, p.self.pos = srv, srv, srv
+		}
+		if waited && !m.sim.follow { // the blocks are there by now
+			m.sim.since = 0
+			for i := pk.Tick + 1; i <= m.tick; i++ {
+				if e := &m.history[i%historyLen]; e.tick == i && e.waits {
+					e.follow = false
+				}
+			}
+			p.rerun(pk.Tick)
+			if m.held != nil {
+				return
+			}
+			if m.away() { // not placed yet: it goes where the server's player is now
+				at, vel := p.placed()
+				p.placeAt(at, vel, m.yaw, m.pitch)
+			} else {
+				p.settle()
+			}
+			return
+		}
+		if m.held != nil {
+			p.catchUp()
 			return
 		}
 		// Nothing was run here: the client moves on from the server's place as it did from its own.
@@ -655,7 +699,9 @@ func (p *Player) sendInput() {
 	swims := !p.self.flying && w != nil && w.at(vec3d(m.sim.srv.Pos)).Liquid != bdsphys.LiquidNone
 	// A rider never leaves the ground itself: the key is the horse's then, which charges its jump while it is held.
 	riding := p.ents.ride.uniq != 0
-	heldOnGround := !jumped && !p.self.flying && !riding && !p.keyLifts(&m.sim.srv, w)
+	// The press that opens an elytra is told: BDS opens it by that alone, not by StartGliding.
+	opens := m.glideStart && !m.gliding
+	heldOnGround := !jumped && !opens && !p.self.flying && !riding && !p.keyLifts(&m.sim.srv, w)
 	if jumpKey && !heldOnGround {
 		// BDS toggles the flight of a player that may fly itself when JumpDown comes on twice
 		// within a few ticks (Bedrock's double tap), without saying so in its abilities. The Java
@@ -670,7 +716,9 @@ func (p *Player) sendInput() {
 		flags.Set(packet.InputFlagWantUp)
 		flags.Set(packet.InputFlagJumpCurrentRaw)
 	}
-	if jumpKey && !m.wasJumpKey {
+	// A Bedrock client folds its elytra when jump is pressed again in the air, a Java client glides on: that
+	// press is not told. The one that opens it is.
+	if jumpKey && !m.wasJumpKey && !m.gliding {
 		flags.Set(packet.InputFlagJumpPressedRaw)
 	}
 	if !jumpKey && m.wasJumpKey {
@@ -744,21 +792,12 @@ func (p *Player) sendInput() {
 	flags.Set(packet.InputFlagBlockBreakingDelayEnabled)
 	// BDS only flies the player after a RequestAbility (as a Bedrock client sends it); the
 	// StartFlying/StopFlying input flags alone are ignored and it simulates a fall.
-	// Elytra: without StartGliding BDS simulates a fall and corrected gliding players by metres, and
-	// it does not boost (nor use up) a rocket for a player that does not glide, so the Java client's
-	// rocket came back when BDS sent the inventory.
+	// Elytra: what holds where the server's player is taken from the client. Otherwise its own rule counts (glides).
+	glided, opened := m.gliding, m.sim.srv.Gliding
 	if m.glideStart {
-		m.glideStart = false
-		if !m.gliding {
-			flags.Set(packet.InputFlagStartGliding)
-			m.gliding = true
-		}
-	} else if m.gliding && (m.onGround || p.self.flying || w != nil && w.at(m.pos).Liquid == bdsphys.LiquidWater) {
-		flags.Set(packet.InputFlagStopGliding)
+		m.glideStart, m.gliding, glided = false, true, true
+	} else if m.gliding && (m.onGround || p.self.flying || riding || p.noElytra() || w != nil && w.at(m.pos).Liquid == bdsphys.LiquidWater) {
 		m.gliding = false
-		// A Java server ends the glide: the client keeps it (and its diving pose, on the ground too)
-		// until the server's entity data clears the fall-flying bit.
-		p.sendSelfSharedFlags()
 	}
 	if m.flyChange != 0 && !(m.flyChange == 1 && jumped) {
 		if m.flyChange == 1 {
@@ -812,6 +851,7 @@ func (p *Player) sendInput() {
 		CameraOrientation:  vec32(look),
 	}
 	pos := p.serverTick(bdsInput(pk, flags))
+	p.glides(&flags, glided, opened)
 	if p.self.sleeping {
 		pos = m.sleepAt.Sub(mgl64.Vec3{0, eyeHeight, 0})
 		m.lastPos = pos
@@ -839,6 +879,29 @@ func (p *Player) sendInput() {
 	p.settle()
 	if debugChunks && m.tick%40 == 0 {
 		p.log.Debug("input", "tick", m.tick, "pos", pos, "keys", m.keys)
+	}
+}
+
+// glides tells of the elytra as BDS itself opened or folded it in this input. BDS only compares that with its own;
+// when it does not glide while the client does, it lets the player fall and boosts no rocket. client: the Java client
+// glides, server: BDS did before.
+func (p *Player) glides(flags *protocol.InputFlags, client, server bool) {
+	m := &p.mv
+	now := m.sim.srv.Gliding
+	if m.sim.follow {
+		now = m.gliding
+	}
+	switch {
+	case now && !server:
+		flags.Set(packet.InputFlagStartGliding)
+	case !now && server:
+		flags.Set(packet.InputFlagStopGliding)
+	}
+	m.gliding = client && now
+	if client && !now {
+		// A Java server ends the glide: the client keeps it (and its diving pose, on the ground too)
+		// until the server's entity data clears the fall-flying bit.
+		p.sendSelfSharedFlags()
 	}
 }
 

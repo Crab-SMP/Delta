@@ -2,8 +2,31 @@ package bdsphys
 
 // Gliding on an elytra. The keys do nothing; the look steers.
 
-// glide turns the velocity towards the look, after the move: what it leaves moves the player in the next
-// tick. It is the whole of this travel's gravity and drag.
+// wings opens and folds the elytra. The server does both by itself: what the client says of it changes nothing.
+// A press of the jump key in the air opens it, and another one folds it again, except in creative mode.
+func (t *tick) wings() {
+	s := t.s
+	press := t.in.Jump && !s.WasJump
+	s.WasJump = t.in.Jump
+	can := t.at.Elytra && !s.OnGround && !s.InWater && !s.Flying
+	switch {
+	case !can:
+		s.Gliding = false
+	case !s.Gliding:
+		s.Gliding, s.GlideTicks = press, 0
+	case press && !t.at.Creative && s.GlideTicks > glideHold:
+		s.Gliding = false
+	}
+	if s.Gliding {
+		s.GlideTicks++
+	}
+}
+
+// glideHold is how many ticks of a glide a press of the jump key does not end.
+const glideHold = 10
+
+// glide turns the velocity towards the look. It is the whole of this travel's gravity and drag. The new speed moves
+// the player in the same tick, as in Java.
 //
 // A firework's push lasts State.BoostTicks, which whoever tells the client of the boost sets (a longer
 // one replaces a shorter one). It runs out whether the player glides or not.

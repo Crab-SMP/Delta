@@ -35,7 +35,6 @@ func (t *tick) toggles() {
 	set(&s.Sneaking, in.StartSneak, in.StopSneak)
 	set(&s.Swimming, in.StartSwim, in.StopSwim)
 	set(&s.Flying, in.StartFly, in.StopFly)
-	set(&s.Gliding, in.StartGlide, in.StopGlide)
 	set(&s.Crawling, in.StartCrawl, in.StopCrawl)
 	// In water with jump held the server ends a sprint; with the head under, swimming starts first. Out of it
 	// the sprint starts again by itself.
@@ -45,6 +44,7 @@ func (t *tick) toggles() {
 	} else if in.SprintDown && !s.Sprinting && !in.StopSprint && !in.Sneak && in.Move[1] >= 0.7071 {
 		s.Sprinting = true
 	}
+	t.wings()
 	s.Width, s.Height = 0.6, 1.8
 	switch {
 	case s.Swimming || s.Gliding || s.Crawling || s.Spin > 0:
@@ -57,6 +57,9 @@ func (t *tick) toggles() {
 // wish sets t.local.
 func (t *tick) wish() {
 	s := t.s
+	// The level reaches the factor two ticks after the sneaking or crawling.
+	ready := s.SwiftReady
+	s.SwiftReady = t.sneaked || t.crawled
 	if s.Gliding && !s.InWater && !s.InLava && !s.Flying {
 		t.local = Vec3{} // the keys do nothing on an elytra
 		return
@@ -67,8 +70,11 @@ func (t *tick) wish() {
 	}
 	// The slowing starts with the key and ends a tick after it: it looks at the sneaking of the tick before
 	// and at the keys.
-	if (t.sneaked || t.in.Sneak || t.in.Descend || s.Crawling) && !s.Swimming && !s.Flying {
-		k := min(0.3+0.15*float32(t.at.SwiftSneak), 1)
+	if (t.sneaked || t.in.Sneak || t.in.Descend || s.Crawling) && !s.Swimming && !s.Flying && !s.InWater {
+		k := float32(0.3)
+		if ready {
+			k = min(k+0.15*float32(t.at.SwiftSneak), 1)
+		}
 		m[0], m[1] = m[0]*k, m[1]*k
 	}
 	t.local = Vec3{m[0], 0, m[1]}

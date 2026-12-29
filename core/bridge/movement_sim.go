@@ -149,7 +149,7 @@ func (p *Player) catchUp() {
 	if m.history[t%historyLen].tick != t {
 		return // too long ago
 	}
-	waited := false
+	waited := m.history[t%historyLen].waits // a correction since told where that one was
 	for i := t + 1; i <= m.tick; i++ {
 		if e := &m.history[i%historyLen]; e.tick == i && e.follow {
 			e.follow, waited = false, true
@@ -206,25 +206,31 @@ func (p *Player) serverTick(in bdsphys.Input) mgl64.Vec3 {
 	}
 	p.catchUp()
 	s.follow = p.follows()
+	waits := s.follow && p.moves() != nil && p.moves().unknown
 	if s.follow && m.away() {
 		s.srv.Pos, s.srv.Vel = vec3f(m.pos), bdsphys.Vec3{} // see catchUp
 	} else if s.follow {
 		fly, glide, sprint, sneak := p.self.flying, m.gliding, m.sprinting, in.Sneak
 		s.srv = bdsphys.State{Pos: vec3f(m.pos), Vel: vec3f(mgl64.Vec3(s.cli.Vel)), OnGround: m.onGround, Width: 0.6, Height: 1.8,
-			Flying: fly, Gliding: glide, Sprinting: sprint, Sneaking: sneak, NoAccept: s.srv.NoAccept, Credit: s.srv.Credit}
+			Flying: fly, Gliding: glide, Sprinting: sprint, Sneaking: sneak, NoAccept: s.srv.NoAccept, Credit: s.srv.Credit,
+			WasJump: in.Jump, GlideTicks: s.srv.GlideTicks + 1, BoostTicks: max(s.srv.BoostTicks-1, 0)}
 	} else {
 		// A flight asked for is flown from the input that says so.
 		s.srv.Flying = p.self.flying != (m.flyChange != 0 || in.StartFly || in.StopFly)
-		s.srv.BoostTicks = p.rocketTicks()
+		if m.boostSaid == 0 || m.tick > m.boostSaid+boostMemory {
+			if n := p.rocketTicks(); n > 0 || m.tick > m.boostGuess {
+				s.srv.BoostTicks = n // a server that does not tell of it
+			}
+		}
 		at := p.bdsAttributes()
 		s.srv = bdsphys.Step(s.srv, &in, &at, p.moves())
 	}
 	said := vec3d(s.srv.Pos)
-	m.history[m.tick%historyLen] = sentTick{tick: m.tick, pos: said, in: in, srv: s.srv, follow: s.follow, moving: moving}
+	m.history[m.tick%historyLen] = sentTick{tick: m.tick, pos: said, in: in, srv: s.srv, follow: s.follow, waits: waits, moving: moving}
 	s.last = in
 	l := &s.last
 	l.StartSprint, l.StopSprint, l.StartFly, l.StopFly, l.StartSwim, l.StopSwim = false, false, false, false, false, false
-	l.StartGlide, l.StopGlide, l.Motion, l.Teleport, l.Riptide = false, false, nil, nil, 0
+	l.Motion, l.Teleport, l.Riptide = nil, nil, 0
 	return said
 }
 
@@ -303,6 +309,23 @@ func (p *Player) serverSprints(on bool, t uint64) {
 	}
 }
 
+// serverBoosts: a rocket pushes the server's player for that many ticks from input t on.
+func (p *Player) serverBoosts(ticks int, t uint64) {
+	m := &p.mv
+	m.boostSaid = max(m.tick, 1)
+	if e := &m.history[t%historyLen]; t != 0 && e.tick == t && t < m.tick {
+		e.srv.BoostTicks = max(e.srv.BoostTicks, ticks)
+		p.rerun(t)
+		return
+	}
+	m.sim.srv.BoostTicks = max(m.sim.srv.BoostTicks, ticks)
+}
+
+const (
+	boostMemory = 100 // ticks, longer than any rocket pushes
+	boostGuess  = 10  // the shortest pushes 20: long enough for the server's word to arrive
+)
+
 // both is the two players in some coming tick.
 type both struct {
 	srv bdsphys.State
@@ -316,7 +339,9 @@ func (p *Player) runBoth(b *both, w *moveWorld, bat *bdsphys.Attributes, jat *ja
 	m := &p.mv
 	p.arrive(b)
 	before := b.cli
-	b.cli = javaphys.Step(b.cli, &ji, jat, w)
+	at := *jat
+	at.Speed = float64(p.self.speed) * m.paceAt(b.i)
+	b.cli = javaphys.Step(b.cli, &ji, &at, w)
 	in := m.sim.last
 	in.Client = nil
 	in.Pistons, in.Solids = p.pistonsAt(m.tick + 1 + uint64(b.i))
@@ -410,6 +435,7 @@ func (p *Player) settle() {
 	}
 	bat, jat, ji := p.bdsAttributes(), p.javaAttributes(), p.javaInput()
 	w.unknown = false
+	p.keepPace(w, ji)
 	b := both{srv: s.srv, cli: s.cli}
 	for range m.lagTicks() {
 		p.runBoth(&b, w, &bat, &jat, ji)
@@ -559,6 +585,8 @@ func (p *Player) placed() (pos, vel mgl64.Vec3) {
 	// The client's first tick there is to end where the server's player is after it.
 	jat, ji := p.javaAttributes(), p.javaInput()
 	c := javaphys.State{Pos: javaphys.Vec3(pos), Vel: javaphys.Vec3(vel), OnGround: m.sim.cli.OnGround, Flying: p.self.flying}
+	pos = pos.Add(mgl64.Vec3(javaphys.Clear(c.Pos, &c, &ji, &jat, w))) // a hair inside the floor it would sink through
+	c.Pos = javaphys.Vec3(pos)
 	b := both{srv: s, cli: c, n: len(m.pending)}
 	last := m.sim.last
 	if !drops {

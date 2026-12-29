@@ -105,6 +105,10 @@ func (p *Player) bdsAttributes() bdsphys.Attributes {
 	g := p.mv.gear
 	at.DepthStrider, at.SwiftSneak, at.SoulSpeed, at.LeatherBoots = g.strider, g.swiftSneak, g.soulSpeed, g.leather
 	at.Weaving = level(effectWeaving) > 0
+	if p.win != nil { // only one that is known of: any jump key in the air opens it
+		_, known := p.win.auth[slotKey{protocol.ContainerArmor, 1}]
+		at.Elytra = known && !p.noElytra()
+	}
 	return at
 }
 
@@ -141,6 +145,20 @@ func (p *Player) lookGear() {
 	}
 }
 
+// noElytra reports whether nothing on the player's back glides: the elytra came off, or is worn out.
+func (p *Player) noElytra() bool {
+	if p.win == nil {
+		return false
+	}
+	it, known := p.win.auth[slotKey{protocol.ContainerArmor, 1}]
+	if !known {
+		return false
+	}
+	st := it.Stack
+	most := p.maxDamage(st)
+	return st.Count == 0 || p.itemName(st.NetworkID) != "minecraft:elytra" || most > 0 && damageOf(st) >= most-1
+}
+
 // sneakSpeed, waterEfficiency and moveEfficiency are the Java attributes the gear makes.
 func (g moveGear) sneakSpeed() float64      { return min(bedrockSneakSpeed+0.15*float64(g.swiftSneak), 1) }
 func (g moveGear) waterEfficiency() float64 { return float64(g.strider) / 3 }
@@ -153,7 +171,7 @@ func (g moveGear) moveEfficiency() float64 {
 
 func (p *Player) javaAttributes() javaphys.Attributes {
 	at := javaphys.Default()
-	at.Speed = float64(p.self.speed)
+	at.Speed = float64(p.self.speed) * (1 + p.mv.pace.off)
 	at.Creative = p.self.mode == GameCreative
 	if p.self.flySpeed > 0 {
 		at.FlySpeed = float64(p.self.flySpeed)
@@ -183,7 +201,6 @@ func bdsInput(pk *packet.PlayerAuthInput, flags protocol.InputFlags) bdsphys.Inp
 		StartSneak: has(packet.InputFlagSneaking), StopSneak: !has(packet.InputFlagSneaking),
 		StartSwim: has(packet.InputFlagStartSwimming), StopSwim: has(packet.InputFlagStopSwimming),
 		StartFly: has(packet.InputFlagStartFlying), StopFly: has(packet.InputFlagStopFlying),
-		StartGlide: has(packet.InputFlagStartGliding), StopGlide: has(packet.InputFlagStopGliding),
 		Ascend: has(packet.InputFlagWantUp), Descend: has(packet.InputFlagWantDown),
 		AscendSlow: has(packet.InputFlagWantUpSlow), DescendSlow: has(packet.InputFlagWantDownSlow),
 		AscendBlock: has(packet.InputFlagAscendBlock), DescendBlock: has(packet.InputFlagDescendBlock),

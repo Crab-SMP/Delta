@@ -79,7 +79,7 @@ type Input struct {
 	// The changes the client announces, applied by the server before the movement.
 	StartSprint, StopSprint, StartSneak, StopSneak bool
 	StartSwim, StopSwim, StartFly, StopFly         bool
-	StartGlide, StopGlide, StartCrawl, StopCrawl   bool
+	StartCrawl, StopCrawl                          bool
 	// Ascend and Descend are the fly and scaffolding keys (jump and sneak on a keyboard).
 	Ascend, Descend bool
 	// The slow ones: down slow is what flies down like a Java client does.
@@ -129,6 +129,7 @@ type Attributes struct {
 	NoClip                              bool
 	Creative                            bool // stops faster in flight
 	DolphinBoost                        bool // swimming goes twice as fast
+	Elytra                              bool // worn, and not worn out
 
 	FrictionModifier, AirDragModifier, Bounciness float32
 }
@@ -152,6 +153,8 @@ type State struct {
 	Sneaking, Sprinting  bool
 	Swimming, Crawling   bool
 	Flying, Gliding      bool
+	WasJump              bool // the jump key was held in the tick before
+	GlideTicks           int
 	FallDistance         float32
 	JumpDelay            int     // ticks until a held jump key jumps again
 	SwimAmount           float32 // 0 upright to 1 swimming, while the pose changes
@@ -189,6 +192,9 @@ type State struct {
 
 	// Bounced is the part of the velocity the last tick's bounce gave.
 	Bounced Vec3
+
+	// SwiftReady: the sneak factor has the Swift Sneak level.
+	SwiftReady bool
 }
 
 // Horizontal reports whether the last move was stopped sideways.
@@ -238,15 +244,26 @@ type tick struct {
 	room  float32 // how far a block the player is inside of may push it out
 	stuck bool
 
+	crawled   bool
 	noGravity bool // climbing: no gravity and no vertical drag this tick
 	boxes     []Box
 }
 
 // Step gives the state after one tick.
 func Step(s State, in *Input, at *Attributes, w World) State {
-	t := &tick{s: &s, in: in, at: at, w: w, sneaked: s.Sneaking}
+	t := &tick{s: &s, in: in, at: at, w: w, sneaked: s.Sneaking, crawled: s.Crawling}
 	if in.Teleport != nil { // the server drops the input after a teleport
 		s.Pos, s.Vel, s.NoAccept = *in.Teleport, Vec3{}, acceptWait
+		t.receive()
+		t.senseWater()
+		t.toggles()
+		t.wish()
+		t.flyKeys()
+		t.scaffoldKeys()
+		t.sinkKey()
+		t.jump()
+		t.swimControl()
+		t.climbFlags()
 		return s
 	}
 	t.receive()    // forces: teleports and velocities from the server
@@ -258,8 +275,9 @@ func Step(s State, in *Input, at *Attributes, w World) State {
 	t.useSlow(in.UseModifier)
 	t.flyKeys()      // forces: up and down while flying
 	t.scaffoldKeys() // climb: up and down in scaffolding
-	t.jump()         // lead: jumping; calls water's swimUp
-	t.swimControl()  // water: swimming where the player looks, the sink key
+	t.sinkKey()
+	t.jump()        // lead: jumping; calls water's swimUp
+	t.swimControl() // water: swimming where the player looks, the sink key
 	t.yBefore = s.Pos[1]
 	t.how = t.travelType()
 	t.speedOf()
@@ -269,9 +287,17 @@ func Step(s State, in *Input, at *Attributes, w World) State {
 		s.Vel[1] = lift
 	}
 
+	t.glide() // forces
+
 	t.start, t.wanted, t.move = s.Box(), s.Vel, s.Vel
 	t.slowMove() // blocks: webs and the like
-	t.gather()   // the boxes the move can meet, dynamicBoxes included
+	if l := t.move[0]*t.move[0] + t.move[1]*t.move[1] + t.move[2]*t.move[2]; l > 256 {
+		l = sqrt(l)
+		for a := range t.move {
+			t.move[a] = t.move[a] / l * 16
+		}
+	}
+	t.gather() // the boxes the move can meet, dynamicBoxes included
 	t.sneakEdge()
 	t.collide()
 	t.accept() // the client's own place, when it is close
@@ -290,13 +316,23 @@ func Step(s State, in *Input, at *Attributes, w World) State {
 	t.dragY()
 	t.dragXZ()
 	t.climbOut() // water: up at a wall on the way out of a liquid
-	t.glide()    // forces
 
 	t.insideBlocks() // blocks: what the blocks touched do to the next tick
 	t.climbFlags()   // climb: scaffolding and powder snow around the player
 	t.pull()         // the client's place, however far
 	return s
 }
+
+// The game takes some sines from a table of 65536 steps to the turn.
+var sines = func() (t [65536]float32) {
+	for i := range t {
+		t[i] = float32(math.Sin(float64(i) * 2 * math.Pi / 65536))
+	}
+	return
+}()
+
+func tableSin(rad float32) float32 { return sines[uint16(int32(rad*10430.378))] }
+func tableCos(rad float32) float32 { return sines[uint16(int32(rad*10430.378+16384))] }
 
 func floor(v float32) int       { return int(math.Floor(float64(v))) }
 func sin32(deg float32) float32 { return float32(math.Sin(float64(deg) * math.Pi / 180)) }

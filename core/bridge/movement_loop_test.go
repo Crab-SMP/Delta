@@ -23,6 +23,9 @@ import (
 // by the packages the bridge itself uses, so this tests what the bridge makes of them, not whether the
 // packages are right: that is what the recordings are for.
 type loop struct {
+	rocket      uint64 // the input a rocket was used after, and how long that pushes
+	rocketTicks int
+
 	t    *testing.T
 	p    *Player
 	take func() []*packet.PlayerAuthInput
@@ -65,6 +68,7 @@ type lateJava struct {
 	id       int32
 	pos, vel mgl64.Vec3
 	flags    int32
+	ping     bool
 }
 
 type lateBedrock struct {
@@ -116,6 +120,10 @@ func (l *loop) step(sprint bool) {
 	for len(l.toCli) > 0 && l.toCli[0].at <= l.n {
 		o := l.toCli[0]
 		l.toCli = l.toCli[1:]
+		if o.ping {
+			javaIn(t, p, latest.ServerboundPlayPong, func(w *wire.Writer) { w.Int32(o.id) })
+			continue
+		}
 		for i := range 3 {
 			if o.flags&(relX<<i) != 0 {
 				l.cli.Pos[i] += o.pos[i]
@@ -181,22 +189,29 @@ func (l *loop) step(sprint bool) {
 
 func (l *loop) java() {
 	for _, o := range l.p.java.out {
-		if o.id != latest.ClientboundPlayPlayerPosition {
+		if o.id != latest.ClientboundPlayPlayerPosition && o.id != latest.ClientboundPlayPing {
 			continue
 		}
 		r := wire.NewReader(o.w.B)
-		w := lateJava{at: l.n + l.down, id: r.VarInt()}
+		w := lateJava{at: l.n + l.down, ping: o.id == latest.ClientboundPlayPing}
+		if w.ping {
+			w.id = r.Int32()
+		} else {
+			w.id = r.VarInt()
+		}
 		if l.jitter > 0 {
 			w.at += l.n * 7 / 3 % (l.jitter + 1)
 		}
 		if k := len(l.toCli); k > 0 {
 			w.at = max(w.at, l.toCli[k-1].at)
 		}
-		w.pos = mgl64.Vec3{r.Float64(), r.Float64(), r.Float64()}
-		w.vel = mgl64.Vec3{r.Float64(), r.Float64(), r.Float64()}
-		r.Float32()
-		r.Float32()
-		w.flags = r.Int32()
+		if !w.ping {
+			w.pos = mgl64.Vec3{r.Float64(), r.Float64(), r.Float64()}
+			w.vel = mgl64.Vec3{r.Float64(), r.Float64(), r.Float64()}
+			r.Float32()
+			r.Float32()
+			w.flags = r.Int32()
+		}
 		if w.at <= l.n {
 			w.at = l.n + 1
 		}
@@ -223,6 +238,9 @@ func (l *loop) serve(pk *packet.PlayerAuthInput) {
 		w = l.blocks()
 	}
 	l.srv = bdsphys.Step(l.srv, &in, &at, w)
+	if pk.Tick == l.rocket {
+		l.boost()
+	}
 	d := vec3d(l.srv.Pos).Sub(vec3d(told)).Len()
 	if l.since > 2*(l.up+l.down)+3 {
 		l.worst = max(l.worst, d)
@@ -246,6 +264,21 @@ func (l *loop) serve(pk *packet.PlayerAuthInput) {
 	l.tail = vec3d(l.srv.Pos).Sub(mgl64.Vec3(l.cli.Pos)).Len()
 	l.last = pk.Tick
 	l.used(pk.Tick)
+}
+
+// fire uses a rocket that pushes that many ticks, after the last input.
+func (l *loop) fire(ticks int) {
+	l.p.useSent("minecraft:firework_rocket")
+	l.rocket, l.rocketTicks = l.p.mv.tick, ticks
+	if l.last == l.rocket {
+		l.boost()
+	}
+}
+
+func (l *loop) boost() {
+	l.srv.BoostTicks = l.rocketTicks
+	l.toUs = append(l.toUs, lateBedrock{l.n + max(l.up, 1), &packet.MovementEffect{EntityRuntimeID: l.p.rem.gd.EntityRuntimeID,
+		Type: packet.MovementEffectTypeGlideBoost, Duration: int32(l.rocketTicks), Tick: l.rocket}})
 }
 
 // used starts or ends a use sent after this input.
@@ -607,6 +640,352 @@ func TestLoopCombo(t *testing.T) {
 			fmt.Printf("combo %-14s lag %v: corrections %d, largest step %.3f\n", c.name, lag, corrections, worst)
 			if worst > 0.2 || corrections > 0 {
 				t.Errorf("%s, lag %v: moved by %.2f, %d corrections", c.name, lag, worst, corrections)
+			}
+		}
+	}
+}
+
+// On honey, soul sand, with an item in use and on a diagonal the client walks as fast as the server's player by
+// itself: it is moved when that begins and ends, not every tick.
+func TestLoopPace(t *testing.T) {
+	for _, c := range []struct {
+		name, ground string
+		keys         byte
+		sprint, eat  bool
+		most         int // teleports
+	}{
+		{"stone", "stone", keyForward, false, false, 0}, {"stone, sprinting", "stone", keyForward, true, false, 2},
+		{"stone, diagonal", "stone", keyForward | keyLeft, false, false, 8}, {"stone, sneaking diagonal", "stone", keyForward | keyLeft | keyShift, false, false, 8},
+		{"honey", "honey_block", keyForward, false, false, 12}, {"soul sand", "soul_sand", keyForward, false, false, 12},
+		{"honey, sprinting", "honey_block", keyForward, true, false, 12}, {"eating", "stone", keyForward, false, true, 12},
+		{"eating, diagonal", "stone", keyForward | keyRight, false, true, 12}, {"eating on soul sand", "soul_sand", keyForward, false, true, 16},
+	} {
+		for _, lag := range [][2]int{{0, 0}, {1, 1}, {2, 4}} {
+			m := map[[3]int]string{}
+			box(m, "stone", 0, 63, 0, 31, 63, 63)
+			box(m, c.ground, 0, 63, 8, 31, 63, 63)
+			l := newLoop(t, m, mgl64.Vec3{12.5, 64, 4.5}, lag[0], lag[1])
+			l.keys = c.keys
+			for i := range 110 {
+				if c.eat && i == 20 {
+					l.use("minecraft:apple", 0)
+				}
+				l.step(c.sprint && !l.using)
+				if loopShow {
+					fmt.Printf("%3d cli %.3f %.4f srv %.3f %.4f tp %d pace %.4f\n", l.n, l.cli.Pos, l.cli.Vel, l.srv.Pos, l.srv.Vel, l.teleports, 1+l.p.mv.pace.off)
+				}
+			}
+			fmt.Printf("pace %-26s lag %v: %d teleports, largest %.3f, %d corrections, apart %.4f, pace %.4f\n", c.name, lag, l.teleports, l.worstMove, l.corrections, l.tail, 1+l.p.mv.pace.off)
+			if l.teleports > c.most || l.corrections > 0 {
+				t.Errorf("%s, lag %v: %d teleports, %d corrections", c.name, lag, l.teleports, l.corrections)
+			}
+		}
+	}
+}
+
+// Hits right after a slowed walk, or during it: the pace of that walk does not go into the fight.
+func TestLoopComboPace(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		before     byte
+		eat, still bool // eats before the hits; stands between
+		eats       bool // and goes on during them
+	}{{"sneaked", keyForward | keyLeft | keyShift, false, true, false}, {"sneaked, no stop", keyForward | keyLeft | keyShift, false, false, false},
+		{"ate", keyForward, true, true, false}, {"ate, no stop", keyForward, true, false, false}, {"eating", keyForward, true, false, true}} {
+		for _, lag := range [][2]int{{0, 0}, {1, 1}, {2, 4}} {
+			worst, corrections := 0.0, 0
+			for every := 10; every <= 13; every++ {
+				m := map[[3]int]string{}
+				box(m, "stone", 0, 63, 0, 31, 63, 63)
+				l := newLoop(t, m, mgl64.Vec3{8.5, 64, 20.5}, lag[0], lag[1])
+				const from = 60
+				for i := range from + 8*every + 60 {
+					switch {
+					case i < 45:
+						l.keys = c.before
+					case i < from && c.still:
+						l.keys = 0
+					case i < from+8*every+30:
+						l.keys = keyForward
+					default:
+						l.keys = 0
+					}
+					if c.eat && i == 10 {
+						l.use("minecraft:apple", 0)
+					}
+					if i == 45 && c.eat && !c.eats {
+						l.use("", 0)
+					}
+					if i >= from && i < from+8*every && (i-from)%every == 0 {
+						l.hit(mgl32.Vec3{0, 0.4, -0.35})
+					}
+					if i == from {
+						l.worstMove = 0
+					}
+					l.step(i >= from && i < from+8*every+30 && !c.eats)
+					if loopShow {
+						fmt.Printf("%3d cli %.3f %.4f srv %.3f %.4f tp %d pace %.4f\n", l.n, l.cli.Pos, l.cli.Vel, l.srv.Pos, l.srv.Vel, l.teleports, p1(l))
+					}
+				}
+				worst, corrections = max(worst, l.worstMove), corrections+l.corrections
+			}
+			fmt.Printf("combo after %-17s lag %v: corrections %d, largest step %.3f\n", c.name, lag, corrections, worst)
+			// Farther away the first hit is there before the pace is back.
+			if most := 0.15 + 0.03*float64(lag[0]+lag[1]); worst > most || corrections > 0 {
+				t.Errorf("%s, lag %v: moved by %.2f, %d corrections", c.name, lag, worst, corrections)
+			}
+		}
+	}
+}
+
+func p1(l *loop) float64 { return 1 + l.p.mv.pace.off }
+
+// The pace goes to the client as its walking speed and, for the field of view, in the abilities. A player that may
+// fly gets none: the abilities would undo a flight just begun.
+func TestPacePackets(t *testing.T) {
+	for _, flies := range []bool{false, true} {
+		p, _ := blockPlayer(t, floor("honey_block", 63))
+		p.self.speed, p.self.mayFly = 0.1, flies
+		p.mv.reset(mgl64.Vec3{8.5, 63.9375, 8.5}, 0, 0)
+		var speed, walk []float64
+		for i := range 6 {
+			p.java.out = nil
+			tick(t, p, keyForward, mgl64.Vec3{8.5, 63.9375, 8.5 + float64(i)*0.05}, 0, 0, true)
+			for _, o := range p.java.out {
+				r := wire.NewReader(o.w.B)
+				switch o.id {
+				case latest.ClientboundPlayUpdateAttributes:
+					r.VarInt()
+					r.VarInt()
+					r.VarInt()
+					speed = append(speed, r.Float64())
+				case latest.ClientboundPlayPlayerAbilities:
+					r.Byte()
+					r.Float32()
+					walk = append(walk, float64(r.Float32()))
+				}
+			}
+		}
+		if flies && len(speed)+len(walk) > 0 {
+			t.Errorf("may fly: speeds %v, abilities %v", speed, walk)
+		}
+		if !flies && (len(speed) != 1 || len(walk) != 1 || math.Abs(speed[0]-0.0473) > 1e-3 || math.Abs(speed[0]-walk[0]) > 1e-6) {
+			t.Errorf("speeds %v, abilities %v", speed, walk)
+		}
+	}
+}
+
+// A switch to another server in full motion, with another world there. The new server's player goes on with the speed it
+// was saved with, which nobody tells. Its blocks come some ticks later. Nothing of the old server is to stay.
+func TestLoopSwitch(t *testing.T) {
+	type change struct {
+		name   string
+		ground string
+		to     mgl64.Vec3
+		vel    bdsphys.Vec3
+		shown  int // ticks until the blocks are there
+		later  int // and from then until the client has them
+	}
+	cases := []change{
+		{"at rest", "stone", mgl64.Vec3{8.5, 60, 8.5}, bdsphys.Vec3{0, restFall, 0}, 8, 0},
+		{"in a jump", "stone", mgl64.Vec3{8.5, 61.17, 8.5}, bdsphys.Vec3{0, -0.1, 0.27}, 8, 0},
+		{"in a jump, slow", "stone", mgl64.Vec3{8.5, 61.17, 8.5}, bdsphys.Vec3{0, -0.1, 0.27}, 20, 0},
+		{"onto honey", "honey_block", mgl64.Vec3{8.5, 61, 8.5}, bdsphys.Vec3{0, -0.1, 0.2}, 8, 0},
+	}
+	// The server's word comes for any of the inputs that waited, the last one too.
+	for shown := 2; shown < 20; shown++ {
+		cases = append(cases, change{fmt.Sprintf("in a jump, %d and 20", shown), "stone", mgl64.Vec3{8.5, 61.17, 8.5}, bdsphys.Vec3{0, -0.1, 0.27}, shown, 20})
+	}
+	for _, c := range cases {
+		for _, lag := range [][2]int{{0, 0}, {1, 1}, {2, 4}} {
+			old := map[[3]int]string{}
+			box(old, "stone", 0, 63, 0, 47, 63, 47)
+			l := newLoop(t, old, mgl64.Vec3{8.5, 64, 8.5}, lag[0], lag[1])
+			p := l.p
+			m := &p.mv
+			l.keys = keyForward | keyJump
+			for range 25 {
+				l.step(true)
+			}
+			m.gliding, m.use.srv, m.use.cli = true, true, true // whatever it was at
+			l.hit(mgl32.Vec3{0.4, 0.4, 0})
+			l.step(true)
+
+			next := map[[3]int]string{}
+			box(next, c.ground, 0, 59, 0, 47, 59, 47)
+			other, _ := blockPlayer(t, next)
+			for _, q := range other.world.cols {
+				q.sent = true
+			}
+			rem := other.rem
+			rem.p = p
+			rem.gd.PlayerPosition = vec32(c.to.Add(mgl64.Vec3{0, eyeHeight, 0}))
+			l.toSrv, l.toUs, l.push, l.uses, l.slow, l.off, l.since = nil, nil, nil, nil, 0, 0, 0
+			p.cmds = newCommands(p)
+			p.enterRemote(rem, false)
+			l.take = func() (out []*packet.PlayerAuthInput) {
+				for _, pk := range rem.testOut {
+					if in, ok := pk.(*packet.PlayerAuthInput); ok {
+						out = append(out, in)
+					}
+				}
+				rem.testOut = nil
+				return
+			}
+			p.javaLoaded, p.self.mode = true, GameSurvival
+			l.all = &moveWorld{w: other.world, pal: p.rem.pal, known: map[uint32]moveBlock{}}
+			l.srv = bdsphys.State{Pos: vec3f(c.to), Vel: c.vel, Width: 0.6, Height: 1.8, NoAccept: 20}
+			l.cli = javaphys.State{Pos: l.cli.Pos}
+			l.keys, l.teleports, l.corrections, l.worstMove = 0, 0, 0, 0
+			for i := range 70 {
+				if i == c.shown {
+					for at, q := range other.world.cols {
+						q.sent = false
+						p.world.cols[at] = q
+					}
+				}
+				if i == c.shown+c.later {
+					for _, q := range other.world.cols {
+						q.sent = true
+					}
+					l.worstMove = 0 // what was on its way from the old server does not count
+				}
+				p.releaseTeleport()
+				if i > 45 {
+					l.keys = keyForward
+				}
+				l.step(false)
+				if loopShow {
+					fmt.Printf("%3d cli %.3f %.4f srv %.3f %.4f sim %.3f follow %v tp %d corr %d\n", i, l.cli.Pos, l.cli.Vel, l.srv.Pos, l.srv.Vel, m.sim.srv.Pos, m.sim.follow, l.teleports, l.corrections)
+				}
+				if m.gliding || m.use.srv || m.use.cli || m.sim.arc > 0 {
+					t.Fatalf("%s: something of the old server is left", c.name)
+				}
+			}
+			still := math.Abs(l.tail - float64(lag[0])*0.2159*boolf(c.ground == "stone"))
+			fmt.Printf("switch %-20s lag %v: %d corrections, %d teleports, largest relative step %.3f, apart %.3f\n", c.name, lag, l.corrections, l.teleports, l.worstMove, l.tail)
+			most := 0.15
+			if lag[0] > 1 && c.shown+c.later < 20 && c.vel[2] != 0 {
+				most = 1.4 // the server's first word of where its player is comes after the client was put there
+			}
+			if l.worstMove > most || l.corrections > 1 || still > 0.15 {
+				t.Errorf("%s, lag %v: moved by %.3f, %d corrections, %.3f apart", c.name, lag, l.worstMove, l.corrections, l.tail)
+			}
+		}
+	}
+}
+
+func boolf(b bool) float64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// A flight on an elytra in survival mode: opened by the second press of the jump key, landed, opened again.
+// The server opens it by its own rule, from the key alone.
+func TestLoopGlide(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		mode int32
+		off  int // the tick the elytra comes off in
+		tap  int // and that of another press
+	}{{"survival", GameSurvival, 0, 0}, {"survival, another press", GameSurvival, 0, 60}, {"creative", GameCreative, 0, 60},
+		{"elytra off", GameSurvival, 60, 0}, {"rocket", GameSurvival, 0, 0}} {
+		for _, lag := range [][2]int{{0, 0}, {1, 1}, {2, 4}} {
+			m := map[[3]int]string{}
+			box(m, "stone", 0, 63, 0, 15, 63, 140)
+			l := newLoop(t, m, mgl64.Vec3{8.5, 64, 2.5}, lag[0], lag[1])
+			p := l.p
+			for x := int32(-1); x <= 3; x++ { // room to fly on
+				for z := int32(4); z <= 9; z++ {
+					if at := (ChunkPos{x, z}); p.world.cols[at] == nil {
+						p.world.cols[at] = &column{c: chunk.New(p.world.reg, p.world.r)}
+					}
+					p.world.cols[ChunkPos{x, z}].sent = true
+				}
+			}
+			p.self.mode = c.mode
+			p.win = newWindows(p)
+			p.rem.gd.Items = append(p.rem.gd.Items, protocol.ItemEntry{Name: "minecraft:elytra", RuntimeID: 21})
+			slot := slotKey{protocol.ContainerArmor, 1}
+			p.win.auth[slot] = protocol.ItemInstance{StackNetworkID: 1, Stack: protocol.ItemStack{ItemType: protocol.ItemType{NetworkID: 21}, Count: 1}}
+			l.pitch = 10
+			start := mgl64.Vec3{8.5, 84, 2.5}
+			l.cli.Pos, l.cli.OnGround, l.said = javaphys.Vec3(start), false, start
+			l.srv.Pos, l.srv.OnGround = vec3f(start), false
+			p.mv.reset(start, 0, 0)
+			p.mv.sim.cli.OnGround, p.mv.sim.srv.OnGround, p.mv.onGround = false, false, false
+			opened, folded, glided, told := 0, 0, 0, []int(nil)
+			for i := range 170 {
+				key := i == 8 || c.tap != 0 && i == c.tap || c.off == 0 && c.tap == 0 && (i == 130 || i == 136)
+				if l.keys = 0; key {
+					l.keys = keyJump
+				}
+				if c.off != 0 && i == c.off {
+					p.win.auth[slot] = protocol.ItemInstance{}
+				}
+				// The client opens it by itself and says so.
+				if key && !l.cli.OnGround && !l.cli.Gliding && c.off == 0 || i == 8 {
+					l.cli.Gliding = true
+					javaIn(t, p, latest.ServerboundPlayPlayerCommand, func(w *wire.Writer) {
+						w.VarInt(1)
+						w.VarInt(latest.PlayerCommandStartFallFlying)
+						w.VarInt(0)
+					})
+				}
+				if c.name == "rocket" { // used after input 20, it pushes 25 ticks
+					const id, ticks = 77, 25
+					switch i {
+					case 20 + 1:
+						l.fire(ticks)
+					case 20 + 1 + lag[0] + lag[1] + 1:
+						p.mv.rocket, p.ents.shown[id] = id, &entity{}
+						l.cli.BoostTicks = ticks
+					case 20 + 1 + lag[0] + lag[1] + 1 + ticks:
+						delete(p.ents.shown, id)
+					}
+				}
+				was := p.mv.gliding
+				take := l.take
+				l.take = func() []*packet.PlayerAuthInput {
+					out := take()
+					for _, in := range out {
+						opened += int(boolf(in.InputData.Load(packet.InputFlagStartGliding)))
+						folded += int(boolf(in.InputData.Load(packet.InputFlagStopGliding)))
+						if in.InputData.Load(packet.InputFlagStartGliding) && !in.InputData.Load(packet.InputFlagJumping) {
+							t.Errorf("%s: StartGliding without the jump key", c.name)
+						}
+					}
+					return out
+				}
+				l.step(false)
+				l.take = take
+				if was && !p.mv.gliding {
+					told = append(told, i+lag[1])
+				}
+				for _, at := range told {
+					if at == i {
+						l.cli.Gliding = false
+					}
+				}
+				if l.srv.Gliding {
+					glided++
+				}
+				if loopShow {
+					fmt.Printf("%3d cli %.3f %.4f %v srv %.3f %.4f %v tp %d corr %d\n", i, l.cli.Pos, l.cli.Vel, l.cli.Gliding, l.srv.Pos, l.srv.Vel, l.srv.Gliding, l.teleports, l.corrections)
+				}
+			}
+			fmt.Printf("glide %-24s lag %v: %d ticks, opened %d, folded %d, %d corrections, %d teleports, largest step %.3f, apart %.3f\n", c.name, lag, glided, opened, folded, l.corrections, l.teleports, l.worstMove, l.tail)
+			corrections, step := 0, 0.35
+			if c.off != 0 && lag[0]+lag[1] > 0 {
+				corrections, step = 2, 1.2 // the bridge hears of it later than the server
+			}
+			if c.name == "rocket" {
+				step = 1.7 // its push reaches the client that much later
+			}
+			if glided < 40 || opened != folded || l.corrections > corrections || l.worstMove > step || l.tail > 0.1 {
+				t.Errorf("%s, lag %v", c.name, lag)
 			}
 		}
 	}

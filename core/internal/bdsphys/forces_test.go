@@ -68,6 +68,8 @@ func TestForcesSneakLate(t *testing.T) {
 	forcesNear(t, "sneaking", forcesRun(s, at, ahead).Pos[2]-0.5, (walk-0.5)*0.3)
 	forcesNear(t, "tick that stops", forcesRun(s, at, stop).Pos[2]-0.5, (walk-0.5)*0.3)
 	at.SwiftSneak = 3
+	forcesNear(t, "swift sneak III, too early", forcesRun(s, at, ahead).Pos[2]-0.5, (walk-0.5)*0.3)
+	s.SwiftReady = true
 	forcesNear(t, "swift sneak III", forcesRun(s, at, ahead).Pos[2]-0.5, (walk-0.5)*0.75)
 }
 
@@ -121,4 +123,12 @@ func TestForcesFlyStop(t *testing.T) {
 	// The smallest wish a client sends to say it stands, 0.01, still counts as one.
 	got := forcesRun(s, Default(), Input{Move: [2]float32{0.01, 0}}).Vel[2]
 	forcesNear(t, "a wish of 0.01", got, 0.4*0.91)
+}
+
+func TestForcesLongMove(t *testing.T) {
+	s := forcesStanding()
+	s.Vel, s.OnGround = Vec3{30, 0, 40}, false
+	got := forcesRun(s, Default(), Input{})
+	forcesNear(t, "x", got.Pos[0]-s.Pos[0], 9.6)
+	forcesNear(t, "z", got.Pos[2]-s.Pos[2], 12.8)
 }

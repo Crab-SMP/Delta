@@ -165,7 +165,7 @@ func (t *tick) swimControl() {
 	s := t.s
 	// A held jump key takes the look's part away: the player swims straight up.
 	if s.Swimming && s.InWater && !t.in.Jump {
-		look := -sin32(t.in.Pitch)
+		look := tableSin(t.in.Pitch * -0.017453292)
 		k := float32(0.06)
 		switch {
 		case s.Flying:
@@ -182,9 +182,6 @@ func (t *tick) swimControl() {
 		} else {
 			s.Vel[1] = 0 // looking up with the head at the surface
 		}
-	}
-	if t.in.Sneak && s.InWater && !s.Flying {
-		s.Vel[1] -= 0.04
 	}
 	t.swimTrigger()
 }
@@ -268,13 +265,13 @@ func (t *tick) lavaDrag() {
 // A swimming player has no gravity in water, sprinting or not makes no difference.
 func (t *tick) waterGravity() {
 	if !t.noGravity && !t.s.Swimming && t.at.Levitation == 0 {
-		t.s.Vel[1] -= 0.005
+		t.fall(0.005)
 	}
 }
 
 func (t *tick) lavaGravity() {
 	if !t.noGravity && t.at.Levitation == 0 {
-		t.s.Vel[1] -= 0.02
+		t.fall(0.02)
 	}
 }
 
@@ -368,4 +365,11 @@ func unit(v Vec3) Vec3 {
 		return Vec3{}
 	}
 	return Vec3{v[0] / l, v[1] / l, v[2] / l}
+}
+
+// sinkKey: the sink key in water acts before the jump and before swim control.
+func (t *tick) sinkKey() {
+	if t.in.Sneak && t.s.InWater && !t.s.Flying {
+		t.s.Vel[1] -= 0.04
+	}
 }

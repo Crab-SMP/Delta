@@ -41,6 +41,11 @@ func (p *Player) useSent(name string) {
 		return // the client keeps asking while the key is held
 	}
 	m.use.sent, m.use.name = m.tick, name
+	if name == "minecraft:firework_rocket" && m.sim.srv.Gliding {
+		// It pushes from the next input on. How long, the server says soon (serverBoosts).
+		m.sim.srv.BoostTicks = max(m.sim.srv.BoostTicks, boostGuess)
+		m.boostGuess = m.tick + boostGuess
+	}
 	if (hungerFoods[name] || slowUses[name]) && name != m.use.refused {
 		m.use.srv, m.use.cli, m.use.asked = true, true, true
 	}

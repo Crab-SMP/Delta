@@ -36,5 +36,5 @@ func (p *Player) debugInput(pk *packet.PlayerAuthInput) {
 		}
 	}
 	p.log.Info("MV input", "tick", pk.Tick, "pos", fmt.Sprintf("%.4f %.4f %.4f", pk.Position[0], pk.Position[1]-eyeHeight, pk.Position[2]),
-		"delta", fmt.Sprintf("%.4f %.4f %.4f", pk.Delta[0], pk.Delta[1], pk.Delta[2]), "yaw", pk.Yaw, "mv", pk.MoveVector, "flags", strings.Join(names, ","))
+		"delta", fmt.Sprintf("%.4f %.4f %.4f", pk.Delta[0], pk.Delta[1], pk.Delta[2]), "yaw", pk.Yaw, "pitch", pk.Pitch, "mv", pk.MoveVector, "flags", strings.Join(names, ","))
 }
