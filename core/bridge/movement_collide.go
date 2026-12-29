@@ -137,6 +137,10 @@ func (p *Player) assistCollide() bool {
 		// BDS's player is down already. The client gets there by itself; pushed, it would not land.
 		c.side[1], d[1] = d[1], 0
 	}
+	if m.onGround && !ground && left[1] < 0 && d[1] > 0 && d[1] < landMax {
+		// The client is down first: a jump off a chest is that much higher on BDS.
+		c.side[1], d[1] = d[1], 0
+	}
 	if on && d.Len() < collideFit {
 		c.on, c.ticks = false, 0 // the client has it
 		return true
@@ -165,11 +169,15 @@ func (p *Player) assistCollide() bool {
 		dv[0], dv[2] = dv[0]*h, dv[2]*h
 	}
 	if debugMove {
-		p.log.Info("MV collide", "tick", m.tick+1, "client", move, "srv", srv, "off", d, "dv", dv, "ticks", c.ticks)
+		p.log.Info("MV collide", "tick", m.tick+1, "client", move, "srv", srv, "off", d, "dv", dv, "ticks", c.ticks, "at", m.lastPos, "v", v, "boxes", c.near[0])
 	}
-	m.lift = m.lift.Add(d)
+	// The step is from where BDS was told the player is: what it stood higher goes with it, or the
+	// client ends in the floor.
+	m.lift = m.lift.Add(d).Add(m.stand)
+	m.stand = mgl64.Vec3{}
 	m.liftNew = true
-	if off := p.takeLift(); off != (mgl64.Vec3{}) || dv != (mgl64.Vec3{}) {
+	off := p.takeStep()
+	if off != (mgl64.Vec3{}) || dv != (mgl64.Vec3{}) {
 		p.moveClient(off, dv, relDX|relDY|relDZ)
 		if dv != (mgl64.Vec3{}) {
 			c.id = m.pending[len(m.pending)-1].id
@@ -177,6 +185,24 @@ func (p *Player) assistCollide() bool {
 	}
 	m.slowBlk = slowState{last: srv, ground: ground}
 	return true
+}
+
+// takeStep is takeLift for a step up: there is room to the side once the player is up there.
+func (p *Player) takeStep() mgl64.Vec3 {
+	m := &p.mv
+	lift := m.lift
+	if lift[1] <= 0 {
+		return p.takeLift()
+	}
+	m.lift = mgl64.Vec3{0, lift[1], 0}
+	up := p.takeLift()
+	rest := m.lift
+	pos := m.pos
+	m.pos = pos.Add(up).Add(rest)
+	m.lift = mgl64.Vec3{lift[0], 0, lift[2]}
+	off := p.takeLift().Add(up)
+	m.pos, m.lift = pos, m.lift.Add(rest)
+	return off
 }
 
 // collideFrom takes the speed for the next tick from the client's own movement.
