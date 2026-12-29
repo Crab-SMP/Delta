@@ -76,6 +76,7 @@ type movement struct {
 	climb   climbState
 	water   waterState // movement_water.go
 	slowBlk slowState  // movement_blocks.go
+	cut     cutLoss    // movement_sprint.go
 	// lift, stand, edge: how far the position told to BDS is from the client's (movement_offset.go).
 	lift, stand, edge mgl64.Vec3
 	liftNew           bool // lift is of this tick
@@ -502,7 +503,7 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 			off[i] = 0
 		}
 	}
-	m.climb, m.water, m.slowBlk = climbState{}, waterState{}, slowState{}
+	m.climb, m.water, m.slowBlk, m.cut = climbState{}, waterState{}, slowState{}, cutLoss{}
 	// The client itself stands lift and edge away from what BDS was told: it goes to the server's
 	// place (next to an edge the difference alone would push it off).
 	extra := m.lift.Add(m.edge)
@@ -607,6 +608,7 @@ func (p *Player) sendInput() {
 	p.assistClimb()
 	p.assistWater()
 	p.assistSlowBlocks()
+	p.assistCutSprint()
 	p.settleLift()
 	pos := m.at()
 	if p.self.sleeping {
@@ -669,7 +671,7 @@ func (p *Player) sendInput() {
 		sneaking = false
 	}
 	if sneaking {
-		mv = mv.Mul(0.3)
+		mv = mv.Mul(sneakInput)
 	}
 	if m.edgeLate {
 		sneaking = false
@@ -727,6 +729,7 @@ func (p *Player) sendInput() {
 		flags.Set(packet.InputFlagStartJumping)
 	}
 	m.wasJumpKey = jumpKey
+	groundBefore := m.wasOnGround
 	m.wasOnGround = m.onGround
 	if sneaking {
 		flags.Set(packet.InputFlagSneaking)
@@ -827,7 +830,8 @@ func (p *Player) sendInput() {
 	// BDS gliding with it.
 	inMv := mv
 	if cutSprint && inMv.Len() > 0.7071 {
-		inMv = inMv.Mul(0.70 / inMv.Len())
+		inMv = inMv.Mul(cutInput / inMv.Len())
+		p.lostToCut(delta, groundBefore)
 	}
 	if p.self.flying && mv == (mgl32.Vec2{}) && delta.Len() > 1e-4 {
 		if m.glideSign >= 0 {
@@ -858,6 +862,12 @@ func (p *Player) sendInput() {
 	if stopDead && !m.ahead.on {
 		p.startDrift(m.tick, mgl64.Vec3{}, mgl64.Vec3{-vel[0], 0, -vel[2]}, mgl64.Vec3{})
 	}
+	analogue := inMv
+	if sneaking {
+		// BDS moves the player by the analogue vector and slows it for sneaking itself
+		// (PlayerMovement::calculateMoveVector): sent slowed, it sneaked at 0.3 of the sneak speed.
+		analogue = inMv.Mul(1 / sneakInput)
+	}
 	yaw, pitch := m.yaw, m.pitch
 	look := lookVec(yaw, pitch)
 	pk := &packet.PlayerAuthInput{
@@ -866,8 +876,8 @@ func (p *Player) sendInput() {
 		HeadYaw:            yaw,
 		Position:           vec32(pos.Add(mgl64.Vec3{0, eyeHeight, 0})),
 		MoveVector:         inMv,
-		RawMoveVector:      inMv,
-		AnalogueMoveVector: inMv,
+		RawMoveVector:      analogue,
+		AnalogueMoveVector: analogue,
 		InputMode:          packet.InputModeMouse,
 		PlayMode:           packet.PlayModeScreen, // what a Windows PC sends
 		InteractionModel:   packet.InteractionModelCrosshair,
