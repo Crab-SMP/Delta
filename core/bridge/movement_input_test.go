@@ -131,6 +131,9 @@ func TestMovementInput(t *testing.T) {
 	if math.Abs(float64(sneak.MoveVector[1])-0.3) > 1e-6 {
 		t.Errorf("sneak move vector %v, want 0.3 forward", sneak.MoveVector)
 	}
+	if math.Abs(float64(sneak.AnalogueMoveVector[1])-1) > 1e-6 {
+		t.Errorf("sneak analogue vector %v, want 1 forward: BDS slows it itself", sneak.AnalogueMoveVector)
+	}
 	tick(t, p, 0, mgl64.Vec3{0.5, 64, 1.25}, 0, 10, true)
 	if s := take()[0]; !s.InputData.Load(packet.InputFlagStopSneaking) || s.InputData.Load(packet.InputFlagSneaking) {
 		t.Error("releasing sneak: no StopSneaking")

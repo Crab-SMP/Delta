@@ -33,9 +33,8 @@ func TestHeldJumpWhileFalling(t *testing.T) {
 	}
 }
 
-// Flying down onto the ground with the sneak key held ends the flight; BDS lets the player slide
-// on then, so the Java client keeps its speed. On the ground the same key stops both.
-func TestSneakWhenLanding(t *testing.T) {
+// A client that starts to sneak slides on, standing or landing: BDS does the same.
+func TestSneakSlidesOn(t *testing.T) {
 	for _, stood := range []bool{false, true} {
 		p, take := movePlayer(t)
 		p.self.mode, p.self.mayFly = GameCreative, true
@@ -43,12 +42,10 @@ func TestSneakWhenLanding(t *testing.T) {
 		take()
 		p.java.out = nil
 		tick(t, p, keyForward|keyShift, mgl64.Vec3{0.5, 64, 0.9}, 0, 0, true)
-		stopped := false
 		for _, o := range p.java.out {
-			stopped = stopped || o.id == latest.ClientboundPlayPlayerPosition
-		}
-		if stopped != stood {
-			t.Errorf("stood %v: client stopped %v", stood, stopped)
+			if o.id == latest.ClientboundPlayPlayerPosition || o.id == latest.ClientboundPlaySetEntityMotion {
+				t.Errorf("stood %v: client moved or stopped", stood)
+			}
 		}
 	}
 }

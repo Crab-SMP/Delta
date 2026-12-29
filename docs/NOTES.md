@@ -70,8 +70,10 @@ where the code is, and how to test it.
   sprinting and BDS still sprints: BDS ends the sprint there (in the air that input changes the
   speed by under 0.01 blocks). Bot tests: wall-diagonal jumps 9 -> 0 corrections per 8 s, 2x2
   pillar corner 2-4 -> 0, flat, stairs, head-on and shallow walls 0.
-- Java 26.x keeps sprinting while crouching; BDS ends the sprint. When a player starts sneaking on
-  the ground BDS stops them dead: the bridge stops the Java client too.
+- Java 26.x keeps sprinting while crouching; BDS ends the sprint.
+- BDS moves a player by `AnalogueMoveVector` and slows a sneaking one by 0.3 itself
+  (`PlayerMovement::calculateMoveVector`), so that vector is sent unslowed; `MoveVector` is slowed.
+  With both slowed BDS went half as fast as the client: 0.6 blocks behind after 10 ticks, corrected.
 - Bedrock resolves collisions in the order Y, X, Z; Java does the larger horizontal axis first.
   This can still cause small corrections at corners.
 - **Where the two games move a player differently, the bridge does the difference itself** instead of
@@ -97,8 +99,6 @@ where the code is, and how to test it.
   input with it that finds the player on the ground, and its player may be down before the client is
   (or stand right after a teleport into the air). Falling and landing with the key held say nothing;
   water, lava, powder snow, climbing and flying do get the key.
-- Flying down onto the ground ends the flight in Java. With the sneak key still held BDS does not
-  stop the player in that tick, as it does when one that stands starts to sneak: it slides on.
 - BDS answers each RequestAbility with two UpdateAbilities. They are not passed back to the client
   that asked: with ping it may have changed its mind since.
 - For small differences BDS takes the client's position but keeps its own speed. A missed impulse

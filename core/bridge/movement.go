@@ -754,7 +754,6 @@ func (p *Player) sendInput() {
 	if jumped && m.waterGrav == waterOut && (!p.self.flying || m.flyChange == 1) {
 		flags.Set(packet.InputFlagStartJumping)
 	}
-	stood := m.wasOnGround && m.onGround
 	m.wasJumpKey = jumpKey
 	m.wasOnGround = m.onGround
 	if sneaking {
@@ -763,18 +762,9 @@ func (p *Player) sendInput() {
 		flags.Set(packet.InputFlagSneakCurrentRaw)
 		flags.Set(packet.InputFlagWantDown)
 	}
-	stopDead := false
 	if sneaking && !m.wasSneaking {
 		flags.Set(packet.InputFlagStartSneaking)
 		flags.Set(packet.InputFlagSneakPressedRaw)
-		if stood {
-			// BDS stops a player that starts sneaking on the ground dead (its horizontal speed
-			// goes, then it builds up the sneak speed), while the Java client slides on with
-			// its momentum: a sprinting player was 0.6 blocks ahead some ticks later and
-			// corrected. The Java client's speed goes too. Not in the tick of a landing (flying
-			// down onto the ground with the sneak key held is one): BDS lets that one slide on.
-			stopDead = true
-		}
 	} else if !sneaking && m.wasSneaking {
 		flags.Set(packet.InputFlagStopSneaking)
 		flags.Set(packet.InputFlagSneakReleasedRaw)
@@ -887,8 +877,11 @@ func (p *Player) sendInput() {
 	m.lastSaid = said
 	m.history[m.tick%historyLen] = sentTick{tick: m.tick, pos: said, vel: vel, ground: ground, in: in}
 	pos = said
-	if stopDead && !m.ahead.on {
-		p.startDrift(m.tick, mgl64.Vec3{}, mgl64.Vec3{-vel[0], 0, -vel[2]}, mgl64.Vec3{})
+	// BDS moves the player by the analogue vector and slows a sneaking one itself
+	// (PlayerMovement::calculateMoveVector). Given the slowed one it slowed it twice and fell behind.
+	analogue := inMv
+	if sneaking {
+		analogue = analogue.Mul(1 / 0.3)
 	}
 	yaw, pitch := m.yaw, m.pitch
 	look := lookVec(yaw, pitch)
@@ -899,7 +892,7 @@ func (p *Player) sendInput() {
 		Position:           vec32(pos.Add(mgl64.Vec3{0, eyeHeight, 0})),
 		MoveVector:         inMv,
 		RawMoveVector:      inMv,
-		AnalogueMoveVector: inMv,
+		AnalogueMoveVector: analogue,
 		InputMode:          packet.InputModeMouse,
 		PlayMode:           packet.PlayModeScreen, // what a Windows PC sends
 		InteractionModel:   packet.InteractionModelCrosshair,
