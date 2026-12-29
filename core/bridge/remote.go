@@ -198,7 +198,7 @@ func (p *Player) dialWatched(ctx context.Context, target string, seen func(int))
 		// Endstone [proxies.endgate] (endgate.go): keep the derived XUID in the login (it becomes
 		// the signed xid claim) and let the NetherNet dial rewrite the login with the forwarding key.
 		d.KeepXBLIdentityData = true
-		if !strings.HasPrefix(target, netherNetPrefix) && !(lg.endgate.sign != nil && strings.HasPrefix(target, "tcp:")) {
+		if !strings.HasPrefix(target, netherNetPrefix) && !(lg.endgate.sign != nil && (strings.HasPrefix(target, "tcp:") || strings.HasPrefix(target, rakNetSignedPrefix))) {
 			return nil, fmt.Errorf("endgate forwarding needs this server on transport=nethernet (target %s)", target)
 		}
 		ctx = withEndgate(ctx, lg.endgate)
@@ -217,9 +217,16 @@ func (p *Player) dialWatched(ctx context.Context, target string, seen func(int))
 		}
 	} else if a, ok := strings.CutPrefix(addr, netherNetPrefix); ok {
 		network, addr = netherNetNetwork, netherNetURL(a) // nethernet.go
+	} else if a, ok := strings.CutPrefix(addr, rakNetSignedPrefix); ok {
+		network, addr = rakNetSignedNetwork, a // waterdog.go
 	}
 	if !strings.Contains(addr, ":") {
 		addr += ":19132"
+	}
+	if lg.dialGate != nil {
+		if err := lg.dialGate(ctx); err != nil {
+			return nil, err
+		}
 	}
 	start := time.Now()
 	conn, err := d.DialContext(ctx, network, addr)

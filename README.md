@@ -141,6 +141,40 @@ Velocity server entries on one port, e.g. `locals = { "127.0.0.2" = "lobby" }`).
 Behind Velocity (`velocity_secret_file`), as built in or as a plugin, Delta leaves `/server`, `/send`
 and `/glist` to the proxy and skips Beacon's ban and mute checks, which the proxy does (HybridAuth).
 
+## WaterdogPE
+
+Delta also comes as a [WaterdogPE](https://github.com/WaterdogPE/WaterdogPE) plugin: one jar, and
+Java players join the proxy's default server and switch servers like its Bedrock players. Nothing is
+installed on the servers behind it. Built and tested with WaterdogPE 2.0.4-SNAPSHOT (commit
+`6ecfe54`) and Bedrock 1.26.70 (protocol 2259); only the latest WaterdogPE is supported. Tested on
+Windows x86-64; the jar also carries the Linux x86-64 core, not run on Linux yet.
+
+1. Put `delta-waterdog-<version>.jar` into the proxy's `plugins/` folder.
+2. Leave `online_mode: true` in the proxy's `config.yml`.
+3. Start the proxy and open TCP port 25565. Settings are in `plugins/delta/config.yml`.
+
+**Logins.** The proxy would refuse Java players, who have no Xbox Live login. So once Delta's login
+check is in place, the plugin switches `online_mode` off for that run (in memory, the file is not
+changed) and checks every login itself: Xbox players pass, and Delta's own Java players, whose login
+carries a claim signed with a secret made at each start. Everyone else is refused, and so is any
+login whose check fails. If the plugin is missing or does not load, the proxy stays in online mode.
+**The one unsafe setup is `online_mode: false` in the proxy's `config.yml`**: then the proxy takes
+any name whenever Delta does not load (Delta says so in the log).
+
+- A Java player has the same derived XUID and UUID as in Delta's other forms. Servers behind the
+  proxy get them in the login the proxy sends, as for a Bedrock player.
+- The proxy's permissions go by name, and Java and Bedrock players share the names. Keep
+  `account_mode: online`, and remember that a Java name can equal another person's gamertag.
+- The proxy sees every Java player at its own machine's address. With `use_login_extras: true` the
+  servers get the Java player's address as `Waterdog_IP`; do not ban this machine's address.
+- Forced hosts work with the address a Java player types.
+- The proxy's resource packs are converted for Java players.
+- Delta reaches the proxy on its own listener, over NetherNet, or over RakNet with
+  `transport: raknet`.
+
+Build: `./build-waterdog.sh` (JDK 17+, Go, Python 3) writes `dist/delta-waterdog-<version>.jar`;
+`build.sh` and `build-windows.sh` run it too.
+
 ## xuidforward
 
 Delta includes [xuidforward](https://github.com/ezchr/xuidforward). If you use it:
@@ -178,7 +212,8 @@ Delta includes [xuidforward](https://github.com/ezchr/xuidforward). If you use i
 ## Building
 
 Linux x86-64, Go 1.26+, Python 3: `VERSION=<version> ./build.sh` writes
-`dist/endstone_delta-<version>-py3-none-linux_x86_64.whl`.
+`dist/endstone_delta-<version>-py3-none-linux_x86_64.whl`, and with a JDK the
+[WaterdogPE](#waterdogpe) jar.
 
 ## Credits
 

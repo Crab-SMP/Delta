@@ -163,7 +163,7 @@ func bedrockLanguage(locale string) string {
 // loginServerAddress is the address a client puts in its login for target, in the form the
 // 1.26.70 client sends for a join by address: "https://<host>:<port>:<port>".
 func loginServerAddress(target string) string {
-	addr := strings.TrimPrefix(strings.TrimPrefix(target, "tcp:"), netherNetPrefix)
+	addr := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(target, "tcp:"), netherNetPrefix), rakNetSignedPrefix)
 	if !strings.Contains(addr, ":") {
 		addr += ":19132"
 	}

@@ -1,0 +1,4 @@
+name: Delta
+version: "@VERSION@"
+author: ezchr
+main: io.github.ezchr.delta.waterdog.DeltaPlugin

@@ -1106,3 +1106,39 @@ rotation check) is ClientPredictedVehicle: riding only.
 - A vehicle the server moves (not one the Java player steers): the Java client sends no position while it sits
   in one, so `moveEntity` moves the player's own position and the chunk centre with the vehicle. Without that the
   chunks stayed those around the place they got on.
+
+## Delta for WaterdogPE (2026-12-29)
+
+`waterdog/` is the plugin jar, `core/cmd/waterdog-plugin` the core it starts, `bridge/waterdog.go`
+the login. WaterdogPE 2.0.4-SNAPSHOT `6ecfe54`, BDS 1.26.70.3.
+
+- **Login.** With `online_mode: true` a login without Xbox Live is refused before any plugin event.
+  `setOnlineMode(false)` is a public setter and the config is saved only when it is loaded, so the
+  plugin turns it off in memory after subscribing its check. `PreClientDataSetEvent` (claim checked
+  and removed, identity set) and `PlayerAuthenticatedEvent` (refuse) fire on one thread. A handler
+  that throws does not stop the login, so the refusal is set on every path but the good one.
+- **Claim** (`DeltaClaim` client data): HMAC-SHA256 over identity, login key, time and nonce. Over
+  NetherNet the proxy has already bound the login key to the transport identity; that check
+  (`TransportIdentityBinding.mismatch`) consumes the binding, so the plugin compares the claim's key
+  with `NetherNetChildChannel.PLAYER_INFO` and asks for state `ACCEPTED`. A RakNet listener shows a
+  plugin no login key: there the claim has single use, 30 seconds and this machine's address.
+- **What else `online_mode` changes** in the proxy: the NetherNet advertisement then also says it
+  takes self-signed logins (online auth stays on, so a signed-in client should still send its Xbox
+  token; not seen with a real client), and the client data JWT's signature is no longer checked
+  (RakNet encryption and the NetherNet identity binding still tie the login to its key; only
+  `upstream_encryption: false` on RakNet loses that).
+- **Identity.** For a token login the proxy takes a UUID from the XUID; the plugin sets Delta's. A
+  server behind the proxy saw the same XUID, UUID and SelfSignedId at every join of a Java player
+  (`Waterdog_XUID` and `Waterdog_IP` with login extras, no `Waterdog_Auth`). An offline-mode BDS logs
+  an empty XUID for the proxy's logins and keeps its saves by the SelfSignedId's player.
+- **Proxy switches.** Its dimension changes name no loading screen. Without a loading screen report
+  the new server moves the player but ignores every click; a report sent at once reaches BDS before
+  the proxy has finished the switch and BDS kicks. Delta reports it a second after the last change.
+- **Throttles.** All Java players come from one address: the core spaces its logins and the plugin
+  takes a checked one off `login_throttle` and `connection_throttle`. Eight joins at once pass.
+- `proxy.getBindAddress()` is unresolved (`getAddress()` is null). `lang.ini` turns command
+  permission names into others: `/server` needs `waterdog.player.transfer`.
+- **Testing.** Proxy, two BDS with flat worlds, jbbot. jbbot needs `-blocks`, or its fly and
+  movement physics have no floor and it draws constant corrections. Its `COMMANDS malformed` line on
+  the newest Java version is its own decoder (26.3 parser ids). A small gophertunnel listener as a
+  third server shows what a server behind the proxy is told.
