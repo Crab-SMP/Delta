@@ -131,7 +131,9 @@ where the code is, and how to test it.
   measured on BDS with a bot walking against them and landing on them. BDS / Java: chests side
   0.025 / 0.0625 and top 0.95 / 0.875; honey and cactus top 1 / 0.9375; anvil one full box / its steps;
   dragon egg full width / 0.0625 in; lectern top 0.9 / 0.875; lantern 0.5 / 0.5625; bell 0.8125 / 1;
-  trapdoor 0.1825 / 0.1875. Walls, panes and bars are the same in both. No answer (ok = false): custom
+  trapdoor 0.1825 / 0.1875. A wall is one box around all its arms on BDS (`WallBlock::getCollisionShape`:
+  0.25 to 0.75, out to 0 or 1 where it connects, 0.3125 to 0.6875 if straight and without a post), so
+  the inside of a wall corner is solid. Panes and bars are the same in both. No answer (ok = false): custom
   blocks, scaffolding, powder snow, moving blocks, dripstone, sulfur spikes, bamboo. A new block list
   needs a new file; the test says so.
 - Known to be left: honey blocks, anvils (BDS has a wider box), sprinting on and off while jumping in

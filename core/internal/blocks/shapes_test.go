@@ -17,6 +17,13 @@ func TestBoxes(t *testing.T) {
 			}
 			t.Fatalf("no boxes for %s %v: shapes.bin.gz has to be made again", s.Name, s.Properties)
 		}
+		if q := s.Properties; s.Name == "minecraft:cobblestone_wall" && q["wall_connection_type_west"] == "short" && q["wall_connection_type_south"] == "short" &&
+			q["wall_connection_type_north"] == "none" && q["wall_connection_type_east"] == "none" {
+			// BDS has one box around both arms.
+			if len(b) != 1 || b[0] != (Box{0, 0, 0.25, 0.75, 1.5, 1}) || len(j) < 2 {
+				t.Fatal(b, j)
+			}
+		}
 		if seen[s.Name] {
 			continue
 		}
