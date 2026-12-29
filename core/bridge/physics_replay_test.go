@@ -284,13 +284,27 @@ type recInput struct {
 
 var (
 	inputLine = regexp.MustCompile(`MV input .*?tick=(\d+) pos="(\S+) (\S+) (\S+)" delta="\S+ \S+ \S+" yaw=(\S+) mv="\[(\S+) (\S+)\]" flags=(\S*)`)
-	rowLine   = regexp.MustCompile(`(?:MVS |;)(\d+) (\S+) (\S+) (\S+) (\S+) (\S+) (\S+) ([g-])\S*`)
+	rowLine   = regexp.MustCompile(`(?:MVS |;)(\d+) (\S+) (\S+) (\S+) (\S+) (\S+) (\S+) ([gG-])\S*`)
 )
 
 func num(s string) float64 { v, _ := strconv.ParseFloat(s, 64); return v }
 
+// What the server did to the player, by the last tick before it.
+var (
+	motionLine = regexp.MustCompile(`motion.*? vel="\[(\S+) (\S+) (\S+)\]" tick=(\d+)`)
+	movedLine  = regexp.MustCompile(`server moved us .*?pos="\[(\S+) (\S+) (\S+)\]" mode=\d+ tick=(\d+)`)
+)
+
 func readInputs(file string) (out []recInput) {
 	b, _ := os.ReadFile(file)
+	motion, moved := map[int]*bdsphys.Vec3{}, map[int]*bdsphys.Vec3{}
+	var teleport *bdsphys.Vec3
+	for re, to := range map[*regexp.Regexp]map[int]*bdsphys.Vec3{motionLine: motion, movedLine: moved} {
+		for _, m := range re.FindAllStringSubmatch(string(b), -1) {
+			t, _ := strconv.Atoi(m[4])
+			to[t+1] = &bdsphys.Vec3{float32(num(m[1])), float32(num(m[2])), float32(num(m[3]))}
+		}
+	}
 	for _, l := range strings.Split(string(b), "\n") {
 		m := inputLine.FindStringSubmatch(l)
 		if m == nil {
@@ -301,7 +315,14 @@ func readInputs(file string) (out []recInput) {
 		for _, f := range strings.Split(m[8], ",") {
 			r.flags[f] = true
 		}
+		r.in.Motion = motion[r.tick]
+		if v := moved[r.tick]; v != nil {
+			teleport = v
+		}
 		has := func(f string) bool { return r.flags[f] }
+		if has("HandledTP") { // the server moves the player when the client answers
+			r.in.Teleport, teleport = teleport, nil
+		}
 		r.mv = [2]float32{float32(num(m[6])), float32(num(m[7]))}
 		in := &r.in
 		in.Yaw = float32(num(m[5]))
@@ -317,6 +338,7 @@ func readInputs(file string) (out []recInput) {
 		in.StartFly, in.StopFly = has("StartFly"), has("StopFly")
 		in.StartSwim, in.StopSwim = has("29"), has("30")
 		in.Ascend, in.Descend = has("WantUp"), has("WantDown")
+		in.AscendSlow, in.DescendSlow = has("WantUpSlow"), has("WantDownSlow")
 		in.AscendBlock, in.DescendBlock = has("21"), has("22")
 		out = append(out, r)
 	}
@@ -338,7 +360,7 @@ func readRows(file string) (out []recRow) {
 			continue
 		}
 		last = n
-		out = append(out, recRow{mgl64.Vec3{num(m[2]), num(m[3]), num(m[4])}, m[8] == "g", mgl64.Vec3{num(m[5]), num(m[6]), num(m[7])}})
+		out = append(out, recRow{mgl64.Vec3{num(m[2]), num(m[3]), num(m[4])}, m[8] != "-", mgl64.Vec3{num(m[5]), num(m[6]), num(m[7])}})
 	}
 	return out
 }
@@ -496,7 +518,10 @@ func (r *replay) run() {
 		}
 		r.err[0] = append(r.err[0], d)
 		r.err[1] = append(r.err[1], srv.pos.Sub(a.pos).Len())
-		s.Pos, a.pos = f32(srv.pos), srv.pos
+		if d > 1e-4 { // else the log's digits would only take some away
+			s.Pos = f32(srv.pos)
+		}
+		a.pos = srv.pos
 		keep := forks[:0]
 		for _, f := range forks {
 			if f.left > 0 {

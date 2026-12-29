@@ -78,7 +78,7 @@ func TestForcesFlyKeys(t *testing.T) {
 	s = forcesRun(s, Default(), Input{})
 	forcesNear(t, "no key", s.Pos[1], 110+0.15+0.24+0.144)
 	s = State{Pos: Vec3{0.5, 110, 0.5}, Width: 0.6, Height: 1.8, Flying: true}
-	forcesNear(t, "down", forcesRun(s, Default(), Input{Descend: true}).Pos[1], 110-0.15)
+	forcesNear(t, "down", forcesRun(s, Default(), Input{DescendSlow: true}).Pos[1], 110-0.15)
 }
 
 func TestForcesFlySprint(t *testing.T) {
@@ -103,4 +103,13 @@ func TestForcesJumpSpeed(t *testing.T) {
 	at.JumpBoost = 2
 	s := forcesRun(forcesStanding(), at, Input{Jump: true})
 	forcesNear(t, "jump boost II", s.Pos[1], 100.62)
+}
+
+// Without the move keys a flyer's sideways speed drops to 0.75 of what the air leaves.
+func TestForcesFlyStop(t *testing.T) {
+	s := State{Pos: Vec3{0.5, 110, 0.5}, Vel: Vec3{0, 0, 0.4}, Width: 0.6, Height: 1.8, Flying: true}
+	forcesNear(t, "no keys", forcesRun(s, Default(), Input{}).Vel[2], 0.4*0.91*0.75)
+	// The smallest wish a client sends to say it stands, 0.01, still counts as one.
+	got := forcesRun(s, Default(), Input{Move: [2]float32{0.01, 0}}).Vel[2]
+	forcesNear(t, "a wish of 0.01", got, 0.4*0.91)
 }

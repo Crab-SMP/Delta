@@ -79,21 +79,37 @@ func (t *tick) flyKeys() {
 	if !t.s.Flying {
 		return
 	}
-	switch in := t.in; {
-	case in.Ascend && in.Descend:
+	in := t.in
+	if in.Ascend && in.Descend {
 		t.s.Vel[1] = 0
-	case in.Ascend:
-		t.s.Vel[1] += 0.15 * t.at.VerticalFly
-	case in.Descend:
-		t.s.Vel[1] -= 0.15 * t.at.VerticalFly
+		return
 	}
+	var v float32 // the keys held add up
+	if in.Ascend {
+		v += 0.15
+	}
+	if in.AscendSlow {
+		v += 0.05
+	}
+	if in.Descend {
+		v -= 0.22
+	}
+	if in.DescendSlow {
+		v -= 0.15
+	}
+	t.s.Vel[1] += v * t.at.VerticalFly
 }
 
-// flySpeed sets t.speed while flying.
+// flySpeed sets t.speed while flying, and the drag of a flyer that wishes to go nowhere.
 func (t *tick) flySpeed() {
 	t.speed = t.at.FlySpeed
 	if t.s.Sprinting {
 		t.speed *= 2
+	}
+	// Without the keys the sideways speed dies faster. (A creative player: 0.375, and the same on the
+	// way up and down; there is no field for that yet.)
+	if m := t.in.Move; abs(m[0]) < 0.01 && abs(m[1]) < 0.01 {
+		t.friction = 0.75
 	}
 }
 

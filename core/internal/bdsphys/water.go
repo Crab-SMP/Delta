@@ -136,7 +136,8 @@ func (t *tick) swimUp() bool {
 // swimControl: a swimming player's vertical velocity follows the look; the sneak key sinks in water.
 func (t *tick) swimControl() {
 	s := t.s
-	if s.Swimming {
+	// A held jump key takes the look's part away: the player swims straight up.
+	if s.Swimming && s.InWater && !t.in.Jump {
 		look := -sin32(t.in.Pitch)
 		k := float32(0.06)
 		switch {

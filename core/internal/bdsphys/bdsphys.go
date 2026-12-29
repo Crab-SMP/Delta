@@ -77,6 +77,8 @@ type Input struct {
 	StartGlide, StopGlide, StartCrawl, StopCrawl   bool
 	// Ascend and Descend are the fly and scaffolding keys (jump and sneak on a keyboard).
 	Ascend, Descend bool
+	// The slow ones: down slow is what flies down like a Java client does.
+	AscendSlow, DescendSlow bool
 	// AscendBlock and DescendBlock are the client's "wants to go up/down in a block" flags.
 	AscendBlock, DescendBlock bool
 
