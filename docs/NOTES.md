@@ -112,6 +112,22 @@ where the code is, and how to test it.
   speed it came some ticks late (ping) and took away a jump made since, and each such correction
   caused the next one. Differences under 0.0001 are left out: they are float32 rounding, and a client
   a hair inside the floor sinks through it.
+- **Sneaking**: BDS moves a player by the analogue vector and multiplies it by 0.3 itself while the
+  player sneaks (`PlayerMovement::calculateMoveVector`); `MoveVector` is the slowed one. It also cuts
+  the vector to length 1, so BDS sneaks diagonally at 0.065 a tick where Java does 0.092. On open
+  ground BDS takes over the client's position every fourth tick then, and nothing is corrected.
+- The input cut to 0.70 (above) costs BDS 0.03 blocks in its tick and about 0.065 in all. That was
+  enough to put the two players on different sides of the next corner: the client gives way by as much
+  (`movement_sprint.go`).
+- **Block boxes** (`internal/blocks/shapes.go`): `shapes.bin.gz` has the collision boxes of every state
+  of `block_states.nbt`, in its order, for both games. The Java ones are read out of the client jar
+  (`getCollisionShape`), the Bedrock ones come from the block data of 1.26.x; the kinds that differ were
+  measured on BDS with a bot walking against them and landing on them. BDS / Java: chests side
+  0.025 / 0.0625 and top 0.95 / 0.875; honey and cactus top 1 / 0.9375; anvil one full box / its steps;
+  dragon egg full width / 0.0625 in; lectern top 0.9 / 0.875; lantern 0.5 / 0.5625; bell 0.8125 / 1;
+  trapdoor 0.1825 / 0.1875. Walls, panes and bars are the same in both. No answer (ok = false): custom
+  blocks, scaffolding, powder snow, moving blocks, dripstone, sulfur spikes, bamboo. A new block list
+  needs a new file; the test says so.
 - Known to be left: honey blocks, anvils (BDS has a wider box), sprinting on and off while jumping in
   shallow water.
 - End gateways are solid on BDS but not on Java: walking into one gets corrected.
