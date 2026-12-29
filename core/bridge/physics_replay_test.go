@@ -485,9 +485,7 @@ func (r *replay) run() {
 	var forks []fork
 	calm := 0 // ticks on the ground: the speed at the start is a guess
 	old := func(a *ahead, in *recInput, sprint bool) {
-		sin, cos := math.Sincos(float64(in.in.Yaw) * math.Pi / 180)
-		l, f := float64(in.mv[0])*moveAccel, float64(in.mv[1])*moveAccel
-		r.p.stepAhead(a, moveInput{accel: mgl64.Vec3{l*cos - f*sin, 0, f*cos + l*sin}, yaw: in.in.Yaw, sprint: sprint, jump: in.in.Jump})
+		r.p.stepAhead(a, moveInput{move: [2]float64{float64(in.in.Move[0]), float64(in.in.Move[1])}, yaw: in.in.Yaw, pitch: in.in.Pitch, sprint: sprint, sneak: in.in.Sneak, jump: in.in.Jump})
 	}
 	for i := first + 1; i < len(r.in); i++ {
 		in := &r.in[i]

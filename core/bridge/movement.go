@@ -912,10 +912,8 @@ func (p *Player) sendInput() {
 		}
 		inMv = mgl32.Vec2{0.0101 * m.glideSign, 0}
 	}
-	in := moveInput{accel: m.inputAccel(), yaw: m.yaw, sprint: sprinting, jump: flags.Load(packet.InputFlagJumping)}
-	if sneaking != (m.keys&keyShift != 0) {
-		in.accel = in.accel.Mul(1 / 0.3)
-	}
+	in := m.goesOn()
+	in.jump = flags.Load(packet.InputFlagJumping)
 	inAir := m.air.on || m.ahead.on
 	said := p.runAhead(pos, vel, in)
 	m.fresh = false

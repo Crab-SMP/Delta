@@ -71,8 +71,8 @@ func (p *Player) waterIn(pos mgl64.Vec3, r, lo, hi, surface float64) bool {
 	return false
 }
 
-// inputAccel is the speed the move keys add in a tick in the air or in water.
-func (m *movement) inputAccel() mgl64.Vec3 {
+// keysMove is the move the keys ask for: left and forward, up to a length of 1.
+func (m *movement) keysMove() [2]float64 {
 	var f, l float64
 	if m.keys&keyForward != 0 {
 		f++
@@ -89,12 +89,27 @@ func (m *movement) inputAccel() mgl64.Vec3 {
 	if n := math.Hypot(f, l); n > 1 {
 		f, l = f/n, l/n
 	}
-	a := moveAccel
+	return [2]float64{l, f}
+}
+
+// goesOn is the input of a client that goes on as it does now, without jumping.
+func (m *movement) goesOn() moveInput {
+	return moveInput{move: m.keysMove(), yaw: m.yaw, pitch: m.pitch, sprint: m.sprinting, sneak: m.wasSneaking}
+}
+
+// accelTo is the speed a move adds in a tick in the air or in water.
+func accelTo(move [2]float64, yaw float32) mgl64.Vec3 {
+	sin, cos := math.Sincos(float64(yaw) * math.Pi / 180)
+	return mgl64.Vec3{(move[0]*cos - move[1]*sin) * moveAccel, 0, (move[1]*cos + move[0]*sin) * moveAccel}
+}
+
+// inputAccel is that of the keys held now.
+func (m *movement) inputAccel() mgl64.Vec3 {
+	a := accelTo(m.keysMove(), m.yaw)
 	if m.keys&keyShift != 0 {
-		a *= 0.3
+		return a.Mul(0.3)
 	}
-	sin, cos := math.Sincos(float64(m.yaw) * math.Pi / 180)
-	return mgl64.Vec3{(l*cos - f*sin) * a, 0, (f*cos + l*sin) * a}
+	return a
 }
 
 // javaAccel is inputAccel as the Java client has it: it stretches a diagonal input again after its 0.98,

@@ -4,6 +4,8 @@ import (
 	"math"
 
 	"github.com/go-gl/mathgl/mgl64"
+
+	"delta/core/internal/bdsphys"
 )
 
 // What the server does to the player reaches the Java client some ticks late: a ping's worth of
@@ -115,10 +117,16 @@ func (p *Player) clientRoom(d mgl64.Vec3) mgl64.Vec3 {
 		return d
 	}
 	a := ahead{pos: m.pos, vel: m.history[m.tick%historyLen].vel, ground: m.onGround}
-	in := moveInput{accel: m.inputAccel(), yaw: m.yaw, sprint: m.sprinting}
+	in := m.goesOn()
 	for i := 0; i <= m.lagTicks()+3; i++ {
 		if p.boxesNear(a.pos, d) {
-			d = stepOut(m.col.near[1], a.pos, d)
+			o := stepOut(m.col.near[1], a.pos, d)
+			for i := range d {
+				if o[i] != d[i] { // the server counts in fewer digits: stay a hair away
+					o[i] -= math.Copysign(min(1e-6, math.Abs(o[i])), o[i])
+				}
+			}
+			d = o
 		}
 		p.stepAhead(&a, in)
 	}
@@ -199,7 +207,7 @@ func (p *Player) startAir(t uint64, pos, vel mgl64.Vec3, ground bool) {
 	}
 	m.air = airState{on: true, srv: a}
 	m.lastSaid = a.pos
-	p.giveAir(moveInput{accel: m.inputAccel(), yaw: m.yaw, sprint: m.sprinting})
+	p.giveAir(m.goesOn())
 }
 
 // giveAir sends the client to where the server's player will be when it gets it.
@@ -305,9 +313,10 @@ type ahead struct {
 	pos    mgl64.Vec3
 	vel    mgl64.Vec3
 	ground bool
-	since  uint64 // the input the motion came after
-	id     int32  // the teleport that gives the client the motion
-	gone   bool   // the client has it
+	body   bdsphys.State // the rest the server knows of it
+	since  uint64        // the input the motion came after
+	id     int32         // the teleport that gives the client the motion
+	gone   bool          // the client has it
 	// placed: the client is being put at an absolute place. Until it is there no keys are told, so the
 	// server's player waits for it (or falls ahead of it).
 	placed bool
@@ -445,16 +454,12 @@ func (p *Player) runLanding(pos mgl64.Vec3) mgl64.Vec3 {
 	return pos
 }
 
-// moveInput is what an input made the server's player do.
-type moveInput struct {
-	accel        mgl64.Vec3 // of the move keys in the air
-	yaw          float32
-	sprint, jump bool
-}
-
 // accelOf is what the move keys of an input add to the speed.
 func (p *Player) accelOf(in moveInput, ground bool) mgl64.Vec3 {
-	acc := in.accel
+	acc := accelTo(in.move, in.yaw)
+	if in.sneak {
+		acc = acc.Mul(sneakInput)
+	}
 	if in.sprint {
 		acc = acc.Mul(1.3)
 	}
@@ -462,53 +467,6 @@ func (p *Player) accelOf(in moveInput, ground bool) mgl64.Vec3 {
 		acc = acc.Mul(groundAccel * p.self.speed / 0.1)
 	}
 	return acc
-}
-
-// stepAhead moves the server's player by one input.
-func (p *Player) stepAhead(a *ahead, in moveInput) {
-	v := a.vel
-	drag := p.dragOf(a.ground)
-	if a.ground && in.jump {
-		v[1] = 0.42
-		if in.sprint {
-			v = v.Add(jumpBoostVec(in.yaw))
-		}
-	}
-	v = v.Add(p.accelOf(in, a.ground))
-	if p.boxesNear(a.pos, v) {
-		var got mgl64.Vec3
-		got, v, a.ground = collideBedrock(p.mv.col.near[0], a.pos, v, a.ground)
-		a.pos = a.pos.Add(got)
-		a.vel = mgl64.Vec3{v[0] * drag[0], (v[1] - 0.08) * 0.98, v[2] * drag[2]}
-		return
-	}
-	// A block whose shape is not known: whole blocks.
-	was := a.pos
-	y := was[1] + v[1]
-	a.ground = false
-	if v[1] <= 0 {
-		for top := math.Floor(was[1] + 1e-3); top > y-1; top-- { // the first floor on the way
-			if p.floorUnder(was, top-0.01) {
-				if y <= top {
-					y, v[1], a.ground = min(top, was[1]), 0, true
-				}
-				break
-			}
-		}
-	} else if p.solidUnder(was, y+1.8) {
-		y, v[1] = was[1], 0
-	}
-	a.pos[1] = y
-	for _, i := range []int{0, 2} {
-		to := a.pos
-		to[i] += v[i]
-		if p.fits(to) {
-			a.pos = to
-		} else {
-			v[i] = 0
-		}
-	}
-	a.vel = mgl64.Vec3{v[0] * drag[0], (v[1] - 0.08) * 0.98, v[2] * drag[2]}
 }
 
 // endsApart reports whether two players that go on with the same keys are at different places once both

@@ -115,6 +115,7 @@ type Player struct {
 	world   *World        // chunks of the dimension the player is in (world.go)
 	self    selfState     // own state on the server (self.go)
 	mv      movement      // own movement (movement.go)
+	bds     bdsWorld      // the blocks as the server's movement sees them
 	ents    *Entities     // entity id map (entities.go, milestone 2)
 	win     *Windows      // windows and inventories (windows.go, milestone 3)
 	cmds    *Commands     // the server's commands (commands.go, milestone 4)

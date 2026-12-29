@@ -132,7 +132,7 @@ func TestTeleportOntoSlab(t *testing.T) {
 	}
 	p.mv.reset(to, 0, 0)
 	p.mv.ahead = ahead{on: true, pos: to, vel: mgl64.Vec3{0, -0.0784, 0}, ground: true}
-	in := moveInput{accel: mgl64.Vec3{0, 0, 0.0196}}
+	in := moveInput{move: [2]float64{0, 1}}
 	for i := 0; i < 10; i++ {
 		p.stepAhead(&p.mv.ahead, in)
 	}
@@ -166,7 +166,7 @@ func TestTeleportOntoScaffolding(t *testing.T) {
 		}
 		a := ahead{pos: to, vel: mgl64.Vec3{0, -0.0784, 0}, ground: c.stands}
 		for i := 0; i < 10; i++ {
-			p.stepAhead(&a, moveInput{accel: mgl64.Vec3{0, 0, 0.0196}})
+			p.stepAhead(&a, moveInput{move: [2]float64{0, 1}, sneak: c.keys&keyShift != 0})
 		}
 		if up := a.pos[1] == c.y && a.ground; up != c.stands || a.pos[2] < 2.3 {
 			t.Errorf("y %v, keys %d: ten ticks later at %v, on the ground %v", c.y, c.keys, a.pos, a.ground)
@@ -195,7 +195,7 @@ func TestTeleportFromAirAndGround(t *testing.T) {
 			t.Errorf("on the ground before %v: %+v", ground, a)
 		}
 	}
-	in := moveInput{accel: mgl64.Vec3{0, 0, 0.0196}}
+	in := moveInput{move: [2]float64{0, 1}}
 	m.ahead = ahead{on: true, pos: to, ground: true, since: m.tick}
 	if said := p.runAhead(to, mgl64.Vec3{}, in); said[2] < 9.09 {
 		t.Errorf("an input that is not dropped moved to %v", said)
