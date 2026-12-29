@@ -316,6 +316,9 @@ func (fs *fontSim) render(c *Compiled) *image.NRGBA {
 				}
 				if g.space {
 					x += g.advance
+					if run.Bold {
+						x++ // the client's extra pixel, a space's too
+					}
 					continue
 				}
 				dw, dh := int(float64(g.cw)*g.scale+0.5), int(float64(g.ch)*g.scale+0.5)
