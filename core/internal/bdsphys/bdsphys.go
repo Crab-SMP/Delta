@@ -189,6 +189,9 @@ type State struct {
 
 	// Bounced is the part of the velocity the last tick's bounce gave.
 	Bounced Vec3
+
+	// SwiftReady: the sneak factor has the Swift Sneak level.
+	SwiftReady bool
 }
 
 // Horizontal reports whether the last move was stopped sideways.
@@ -238,13 +241,14 @@ type tick struct {
 	room  float32 // how far a block the player is inside of may push it out
 	stuck bool
 
+	crawled   bool
 	noGravity bool // climbing: no gravity and no vertical drag this tick
 	boxes     []Box
 }
 
 // Step gives the state after one tick.
 func Step(s State, in *Input, at *Attributes, w World) State {
-	t := &tick{s: &s, in: in, at: at, w: w, sneaked: s.Sneaking}
+	t := &tick{s: &s, in: in, at: at, w: w, sneaked: s.Sneaking, crawled: s.Crawling}
 	if in.Teleport != nil { // the server drops the input after a teleport
 		s.Pos, s.Vel, s.NoAccept = *in.Teleport, Vec3{}, acceptWait
 		t.receive()

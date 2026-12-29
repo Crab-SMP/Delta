@@ -68,6 +68,8 @@ func TestForcesSneakLate(t *testing.T) {
 	forcesNear(t, "sneaking", forcesRun(s, at, ahead).Pos[2]-0.5, (walk-0.5)*0.3)
 	forcesNear(t, "tick that stops", forcesRun(s, at, stop).Pos[2]-0.5, (walk-0.5)*0.3)
 	at.SwiftSneak = 3
+	forcesNear(t, "swift sneak III, too early", forcesRun(s, at, ahead).Pos[2]-0.5, (walk-0.5)*0.3)
+	s.SwiftReady = true
 	forcesNear(t, "swift sneak III", forcesRun(s, at, ahead).Pos[2]-0.5, (walk-0.5)*0.75)
 }
 

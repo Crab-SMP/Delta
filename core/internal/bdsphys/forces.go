@@ -57,6 +57,9 @@ func (t *tick) toggles() {
 // wish sets t.local.
 func (t *tick) wish() {
 	s := t.s
+	// The level reaches the factor two ticks after the sneaking or crawling.
+	ready := s.SwiftReady
+	s.SwiftReady = t.sneaked || t.crawled
 	if s.Gliding && !s.InWater && !s.InLava && !s.Flying {
 		t.local = Vec3{} // the keys do nothing on an elytra
 		return
@@ -68,7 +71,10 @@ func (t *tick) wish() {
 	// The slowing starts with the key and ends a tick after it: it looks at the sneaking of the tick before
 	// and at the keys.
 	if (t.sneaked || t.in.Sneak || t.in.Descend || s.Crawling) && !s.Swimming && !s.Flying && !s.InWater {
-		k := min(0.3+0.15*float32(t.at.SwiftSneak), 1)
+		k := float32(0.3)
+		if ready {
+			k = min(k+0.15*float32(t.at.SwiftSneak), 1)
+		}
 		m[0], m[1] = m[0]*k, m[1]*k
 	}
 	t.local = Vec3{m[0], 0, m[1]}
