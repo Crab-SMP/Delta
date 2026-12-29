@@ -22,7 +22,9 @@ func TestJumpDownOnlyWithoutFlight(t *testing.T) {
 	} {
 		p, take := movePlayer(t)
 		p.self.mode, p.self.mayFly = c.mode, c.mayFly
-		tick(t, p, keyJump, mgl64.Vec3{0.5, 64, 0.5}, 0, 0, true)
+		tick(t, p, 0, mgl64.Vec3{0.5, 64, 0.5}, 0, 0, true)
+		take()
+		tick(t, p, keyJump, mgl64.Vec3{0.5, 64.42, 0.5}, 0, 0, false)
 		in := take()
 		if len(in) != 1 {
 			t.Fatalf("%s: %d inputs, want 1", c.name, len(in))
