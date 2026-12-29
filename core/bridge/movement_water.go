@@ -4,6 +4,8 @@ import (
 	"math"
 
 	"github.com/go-gl/mathgl/mgl64"
+
+	"delta/core/internal/bdsphys"
 )
 
 // The water's surface. The Java client swims as long as its feet are in water. BDS only looks at
@@ -27,10 +29,10 @@ type waterState struct {
 	synced bool       // the client was given it on leaving the water
 	ticks  int
 	exit   bool // BDS throws the player up at the wall after the last tick
+	body   bdsphys.State
 }
 
 const (
-	swimUp     = 0.04
 	waterDrag  = 0.8
 	sprintDrag = 0.9
 	waterPull  = 0.005
@@ -151,13 +153,21 @@ func (p *Player) assistWater() {
 	}
 	srv, java := p.bdsWet(m.lastPos), p.javaWet(m.lastPos)
 	jump := m.keys&keyJump != 0
+	in := m.goesOn()
+	in.jump = jump
+	// The server's player after this tick.
+	pos, vel, ground, body := m.lastPos, w.vel, false, w.body
+	if w.known && (srv || java || w.active) {
+		p.stepBDS(bdsBody{&pos, &vel, &ground, &body}, in)
+	}
+	thrown := srv && float32(vel[1]) == float32(wallExit)
 	swimUpwards := srv && java && m.sprinting && jump
 	// The client was thrown up at a wall and BDS's player was not (it came from above the water).
 	hop := !w.active && w.known && java && !w.exit && move[1] > 0.29 && move[1] < 0.35 && w.vel[1] < 0.2
 	if !w.active {
 		if !w.known || srv == java && !w.exit && !swimUpwards && !hop {
-			*w = waterState{known: true, vel: m.slow(move, java)}
-			if srv && p.thrownUp() {
+			*w = waterState{known: true, vel: m.slow(move, java), body: body}
+			if thrown {
 				w.vel[1], w.exit = wallExit, true
 			}
 			return
@@ -165,39 +175,18 @@ func (p *Player) assistWater() {
 		w.active, w.exit = true, false
 	}
 	w.ticks++
-	v := w.vel.Add(m.inputAccel())
-	if srv && jump {
-		v[1] += swimUp
-	} else if srv && m.sprinting {
-		if look := float64(lookVec(m.yaw, m.pitch)[1]); look <= 0 || p.isWater(m1(m.lastPos, 0.9)) {
-			k := 0.06
-			if look < -0.2 {
-				k = 0.085
-			}
-			v[1] += (look - v[1]) * k
-		}
-	}
-	if m.hCollision {
-		v[0], v[2] = move[0], move[2] // the walls stop both
-	}
-	d := v.Sub(move)
+	d := pos.Sub(m.at())
 	if d.Len() > 0.7 || w.ticks > 60 && !swimUpwards {
-		*w = waterState{known: true, vel: m.slow(move, java)}
+		*w = waterState{known: true, vel: m.slow(move, java), body: body}
 		return
 	}
 	want := d[1]
 	d[1] = p.clearStep(want)
 	d = p.clearSide(d)
-	landed := want != d[1]
-	if landed {
-		v[1] = 0
-	}
-	w.vel = m.slow(v, srv)
-	if w.exit = srv && p.thrownUp(); w.exit {
-		w.vel[1] = wallExit
-	}
+	landed := ground || want != d[1]
+	w.vel, w.body, w.exit = vel, body, thrown
 	if srv == java && !w.exit && !swimUpwards && !landed && d.Len() < climbEps {
-		*w = waterState{known: true, vel: w.vel}
+		*w = waterState{known: true, vel: w.vel, body: body}
 		if d.Len() < 1e-6 {
 			return
 		}
@@ -213,29 +202,9 @@ func (p *Player) assistWater() {
 	// Out of the water on both: only drag and gravity from here on, so the client gets the
 	// server's speed for the tick it applies this in.
 	w.synced = true
-	vel := w.vel
+	in.jump = false
 	for i := 1; i < int(math.Round(max(1, min(m.tpLag, 10)))); i++ {
-		vel = m.slow(vel.Add(m.inputAccel()), false)
+		p.stepBDS(bdsBody{&pos, &vel, &ground, &body}, in)
 	}
 	p.shiftClient(d, vel, 0)
-}
-
-// thrownUp reports whether BDS throws a player in water up after this tick: it is at a wall, and its
-// box 0.6 higher is clear of blocks and water.
-func (p *Player) thrownUp() bool {
-	m := &p.mv
-	if !m.hCollision {
-		// It may still be a hair away from the wall that stopped the server's player.
-		a := m.inputAccel()
-		if a = a.Mul(0.003 / moveAccel); p.clearSide(a) == a {
-			return false
-		}
-	}
-	for _, dy := range []float64{0.6, 1.5, 2.4} {
-		at := m1(m.at(), dy)
-		if p.isWater(at) || p.solidUnder(at, at[1]) {
-			return false
-		}
-	}
-	return true
 }

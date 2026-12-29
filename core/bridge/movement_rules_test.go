@@ -20,6 +20,8 @@ func blockPlayer(t *testing.T, blocks map[[3]int]string) (*Player, func() []*pac
 		switch name {
 		case "ladder":
 			state = map[string]any{"facing_direction": int32(2)}
+		case "water":
+			state = map[string]any{"liquid_depth": int32(0)}
 		case "chest":
 			state = map[string]any{"minecraft:cardinal_direction": "north"}
 		}
