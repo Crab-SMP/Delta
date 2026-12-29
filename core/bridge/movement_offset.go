@@ -119,7 +119,14 @@ func (p *Player) standOffset() {
 		m.edgeLate = false
 	}
 	if !m.onGround {
-		return // a jump off a chest starts and stays that much higher
+		// A jump off a chest starts and stays that much higher. Coming down on something else the
+		// client gets the height, or it lands a tick before BDS's player and jumps without it.
+		if m.stand[1] != 0 && m.pos.Add(m.stand)[1] < m.lastPos[1] && p.overOther() {
+			m.lift = m.lift.Add(m.stand)
+			m.liftNew = true
+			m.stand = mgl64.Vec3{}
+		}
+		return
 	}
 	m.stand = mgl64.Vec3{}
 	for _, dx := range []float64{0, -playerHalf, playerHalf} {
@@ -161,6 +168,26 @@ func (p *Player) stands(pos mgl64.Vec3, half float64) bool {
 					return true
 				}
 			}
+		}
+	}
+	return false
+}
+
+// overOther reports whether the player is about to land, and not on a block that is higher on BDS.
+func (p *Player) overOther() bool {
+	for dy := -0.25; dy > -1.5; dy -= 0.5 {
+		found := false
+		for _, dx := range []float64{0, -playerHalf, playerHalf} {
+			for _, dz := range []float64{0, -playerHalf, playerHalf} {
+				at := p.mv.pos.Add(mgl64.Vec3{dx, dy, dz})
+				if name := p.blockName(at); taller(name, 0.875) != 0 || taller(name, 0.9375) != 0 {
+					return false
+				}
+				found = found || p.solidAt(at)
+			}
+		}
+		if found {
+			return true
 		}
 	}
 	return false
