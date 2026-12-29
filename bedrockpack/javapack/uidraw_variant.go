@@ -166,6 +166,31 @@ func (lib *uiLib) cutPicture(im DrawImage, x, y, w, h, cy, ch float64) (DrawImag
 	return part, true
 }
 
+// cutFrame is the nine-slice im, already only as high as it shows, with its top and bottom
+// borders cut by as many units as the panel cuts off the frame there: the client's frame goes on
+// under the edge. Until a form asked for that variant (PicWants) the frame is drawn closed.
+func (lib *uiLib) cutFrame(im DrawImage, top, bottom int) DrawImage {
+	t := lib.textures[im.Tex]
+	tw, th, ok := (engineTextures{lib}).Size(im.Tex)
+	if t == nil || !ok || unscaled(im.Tex) != im.Tex {
+		return im
+	}
+	nine, y0, y1 := t.nine, 0, th
+	if k := min(top, nine[1]); k > 0 {
+		y0, nine[1] = k, nine[1]-k
+	}
+	if k := min(bottom, nine[3]); k > 0 {
+		y1, nine[3] = th-k, nine[3]-k
+	}
+	if nine == t.nine || y1 <= y0 {
+		return im
+	}
+	part := im
+	part.Tex = variantKey(variantKey(im.Tex, fmt.Sprintf("c0,%d,%d,%d", y0, tw, y1)), fmt.Sprintf("n%d,%d,%d,%d", nine[0], nine[1], nine[2], nine[3]))
+	part.cut, part.whole = true, &im
+	return part
+}
+
 // cropStep is the #c step keeping fractions fx0..fx1, fy0..fy1 of a w x h texture.
 func cropStep(w, h int, fx0, fy0, fx1, fy1 float64) string {
 	x0, y0 := int(math.Round(fx0*float64(w))), int(math.Round(fy0*float64(h)))

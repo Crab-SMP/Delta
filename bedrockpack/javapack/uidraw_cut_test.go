@@ -26,3 +26,24 @@ func TestCutPicture(t *testing.T) {
 		t.Fatalf("wants %v", w)
 	}
 }
+
+// A frame cut by a scrolling panel loses as much of the border on the cut side as is cut off;
+// closed until that variant has glyphs.
+func TestCutFrame(t *testing.T) {
+	lib := loadUILib([]*Source{{files: map[string][]byte{"ui/server_form.json": []byte(`{"namespace":"server_form"}`),
+		"textures/row.png": solidPNG(8, 8, color.NRGBA{255, 255, 255, 255}), "textures/row.json": []byte(`{"nineslice_size":[2,1,2,3]}`)}}})
+	im := picture("textures/row", 0, 40, 90, 10, 0)
+	part := lib.cutFrame(im, 0, 9)
+	if part.Tex != "textures/row#c0,0,8,5#n2,1,2,0" || !part.cut || part.whole == nil || part.whole.Tex != "textures/row" {
+		t.Fatalf("cut at the bottom: %+v", part)
+	}
+	if p := lib.cutFrame(im, 0, 1); p.Tex != "textures/row#c0,0,8,7#n2,1,2,2" {
+		t.Fatalf("one unit of the bottom border cut: %+v", p)
+	}
+	if part = lib.cutFrame(im, 4, 0); part.Tex != "textures/row#c0,1,8,8#n2,0,2,3" {
+		t.Fatalf("cut at the top: %+v", part)
+	}
+	if v := lib.makeVariant(part.Tex); v == nil || !v.isNine {
+		t.Fatalf("variant %+v", v)
+	}
+}
