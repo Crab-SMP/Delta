@@ -85,6 +85,9 @@ where the code is, and how to test it.
     not known, a teleport waits for its chunks, the player rides, sleeps, is dead or a spectator, or the
     client stands on something the bridge does not know (`borne`).
   - After a hit the client is left alone while it flies the same arc some ticks later.
+    A hit in the tick one of the two lands in brakes only that one: the arcs end up to a block apart. Then the
+    client gets another speed sideways (`bend`), not the server's place: that is a jump of 1 to 3 blocks,
+    most of it only the time the hit was on its way.
   - After a teleport to where no chunks are yet, the inputs sent meanwhile are run again once they are there
     (`catchUp`): the server had the blocks all the time.
   - While a teleport is on its way to the client no keys are told. The server takes a forward key that comes

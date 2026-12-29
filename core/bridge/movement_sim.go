@@ -45,6 +45,7 @@ const (
 	// alone unless the two end up more than arcApart apart.
 	arcTicks = 20
 	arcApart = 0.15
+	bendMost = 0.6 // blocks a tick its speed is changed by at most for that
 	// taller is how much higher or wider a block may be for one game (chests, honey): both stand at it.
 	taller    = 0.13
 	edgeApart = 0.03 // and how much further out over an edge a sneaking player gets on Java
@@ -429,6 +430,15 @@ func (p *Player) settle() {
 		return
 	}
 	d := apart(&b, ji.Shift)
+	if s.arc > 0 {
+		end := apart(&then, ji.Shift)
+		if p.bend(b, end, w, &bat, &jat, ji) {
+			return
+		}
+		if end.Len() < d.Len() && !(b.srv.OnGround && b.cli.OnGround) {
+			return // at a wall: less is left to make up for when both are down
+		}
+	}
 	if d.Len() > bigCorrection {
 		p.placeAt(vec3d(b.srv.Pos), vec3d(b.srv.Vel), m.yaw, m.pitch)
 		return
@@ -443,6 +453,45 @@ func (p *Player) settle() {
 		p.log.Info("MV client moved", "tick", m.tick, "lag", m.lagTicks(), "by", d, "speed", dv, "server", s.srv.Pos, "client", s.cli.Pos)
 	}
 	p.nudge(d, dv, false)
+}
+
+// bend gives the client of a hit the speed sideways that lets its arc end where the server's player is then (off
+// is what it would lack). The two lose different speed when only one of them is on the ground as the hit comes.
+// It is not put where the server's player is now: most of that is only the time the hit needed.
+func (p *Player) bend(b both, off mgl64.Vec3, w *moveWorld, bat *bdsphys.Attributes, jat *javaphys.Attributes, ji javaphys.Input) bool {
+	lands := func(dv mgl64.Vec3) mgl64.Vec3 {
+		o := b
+		o.cli.Vel = javaphys.Vec3(mgl64.Vec3(o.cli.Vel).Add(dv))
+		for range arcTicks {
+			p.runBoth(&o, w, bat, jat, ji)
+		}
+		return apart(&o, ji.Shift)
+	}
+	var dv mgl64.Vec3
+	for _, i := range [2]int{0, 2} {
+		if math.Abs(off[i]) < arcApart/3 {
+			continue
+		}
+		// The faster, the farther, but not in proportion: a wall takes speed away.
+		lo, hi := 0.0, math.Copysign(bendMost, off[i])
+		for range 8 {
+			dv[i] = (lo + hi) / 2
+			if e := lands(dv)[i]; e*off[i] > 0 {
+				lo = dv[i]
+			} else {
+				hi = dv[i]
+			}
+		}
+	}
+	off = lands(dv)
+	if off.Len() >= arcApart {
+		return false
+	}
+	if debugMove {
+		p.log.Info("MV client bent", "tick", p.mv.tick, "speed", dv, "left", off)
+	}
+	p.nudge(mgl64.Vec3{}, dv, false)
+	return true
 }
 
 // aim is the speed to give the client with a step so that its first tick after it ends where the server's

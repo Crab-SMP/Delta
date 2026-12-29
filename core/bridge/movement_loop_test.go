@@ -564,3 +564,50 @@ func movePacket(o *wire.Writer, pos mgl64.Vec3, yaw, pitch float32) {
 	o.Float32(pitch)
 	o.Byte(0)
 }
+
+// Hits one after the other, some of them in the tick one of the two players lands in: the client flies on by
+// itself, it is not put forward to where the server's player is.
+func TestLoopCombo(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		keys byte
+		hit  mgl32.Vec3
+		wall bool
+	}{{"running", keyForward, mgl32.Vec3{0, 0.4, -0.35}, false}, {"standing", 0, mgl32.Vec3{0, 0.4, -0.35}, false},
+		{"from the side", keyForward, mgl32.Vec3{0.2, 0.36, -0.25}, false}, {"jumping", keyForward | keyJump, mgl32.Vec3{0, 0.4, -0.35}, false},
+		{"at a wall", keyForward, mgl32.Vec3{0, 0.4, -0.35}, true}} {
+		for _, lag := range [][3]int{{0, 0}, {1, 0}, {1, 1}, {1, 2}, {2, 4}} {
+			worst, corrections := 0.0, 0
+			for every := 10; every <= 15; every++ {
+				m := map[[3]int]string{}
+				box(m, "stone", 0, 63, 0, 31, 63, 63)
+				if c.wall {
+					box(m, "stone", 0, 64, 28, 31, 67, 28)
+				}
+				l := newLoop(t, m, mgl64.Vec3{8.5, 64, 30.5}, lag[0], lag[1])
+				for i := range 20 + 8*every + 60 {
+					if i >= 20 && i < 20+8*every && (i-20)%every == 0 {
+						l.hit(c.hit)
+					}
+					runs := i > 22 && i < 20+8*every+30
+					l.keys = 0
+					if runs {
+						l.keys = c.keys
+					}
+					l.step(runs && c.keys != 0)
+					if loopShow {
+						fmt.Printf("%3d cli %.3f %.4f srv %.3f %.4f tp %d corr %d\n", l.n, l.cli.Pos, l.cli.Vel, l.srv.Pos, l.srv.Vel, l.teleports, l.corrections)
+					}
+				}
+				worst, corrections = max(worst, l.worstMove), corrections+l.corrections
+				if l.tail > 0.1 {
+					t.Errorf("%s, every %d, lag %v: %.3f apart in the end", c.name, every, lag, l.tail)
+				}
+			}
+			fmt.Printf("combo %-14s lag %v: corrections %d, largest step %.3f\n", c.name, lag, corrections, worst)
+			if worst > 0.2 || corrections > 0 {
+				t.Errorf("%s, lag %v: moved by %.2f, %d corrections", c.name, lag, worst, corrections)
+			}
+		}
+	}
+}
