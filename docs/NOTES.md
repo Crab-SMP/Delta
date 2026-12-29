@@ -93,8 +93,14 @@ where the code is, and how to test it.
   - Chests are 0.95 high on BDS and 0.875 on Java; a sneaking player is held 0.275 out over an edge
     against 0.3 (`movement_offset.go`). One that starts to sneak further out than that cannot move at
     all on BDS, so BDS hears of the sneaking once there is ground under it.
-- The jump key held down is only told to BDS while the client goes up: BDS jumped again from slab
-  edges and steps, a block above the client.
+- The jump key held down is only told to BDS while the client goes up (`Jumping`): BDS jumps in any
+  input with it that finds the player on the ground, and its player may be down before the client is
+  (or stand right after a teleport into the air). Falling and landing with the key held say nothing;
+  water, lava, powder snow, climbing and flying do get the key.
+- Flying down onto the ground ends the flight in Java. With the sneak key still held BDS does not
+  stop the player in that tick, as it does when one that stands starts to sneak: it slides on.
+- BDS answers each RequestAbility with two UpdateAbilities. They are not passed back to the client
+  that asked: with ping it may have changed its mind since.
 - For small differences BDS takes the client's position but keeps its own speed. A missed impulse
   therefore shows up 4 to 7 ticks later, as a sudden jump: look for the cause that far back.
 - **What the server does reaches the client a ping late, and the difference grows until then**
