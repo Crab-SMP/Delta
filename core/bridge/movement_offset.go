@@ -18,7 +18,7 @@ import (
 // hangs over an edge more than BDS lets it.
 
 // at is the feet position BDS is told.
-func (m *movement) at() mgl64.Vec3 { return m.pos.Add(m.lift).Add(m.stand).Add(m.edge) }
+func (m *movement) at() mgl64.Vec3 { return m.pos.Add(m.lift).Add(m.stand).Add(m.edge).Add(m.col.side) }
 
 // shiftClient moves the player by off for BDS, and the client with it as far as there is room. vel is
 // the speed the client gets; rel says which parts of it are relative.

@@ -230,7 +230,7 @@ func init() {
 	})
 	OnBedrock(packet.IDUpdateAttributes, func(p *Player, pk *packet.UpdateAttributes) {
 		if pk.EntityRuntimeID == p.rem.gd.EntityRuntimeID {
-			p.updateSelfAttributes(pk.Attributes)
+			p.updateSelfAttributes(pk.Attributes, pk.Tick)
 		}
 	})
 	OnBedrock(packet.IDSetPlayerGameType, func(p *Player, pk *packet.SetPlayerGameType) { p.setGameType(pk.GameType) })
@@ -371,7 +371,7 @@ func (p *Player) setHealth(health, maxHealth float32) {
 }
 
 // updateSelfAttributes applies the player's own attributes.
-func (p *Player) updateSelfAttributes(attrs []protocol.Attribute) {
+func (p *Player) updateSelfAttributes(attrs []protocol.Attribute, tick uint64) {
 	s := &p.self
 	var health, food, xp, move bool
 	for _, a := range attrs {
@@ -399,11 +399,11 @@ func (p *Player) updateSelfAttributes(attrs []protocol.Attribute) {
 			s.xpProgress = a.Value
 			xp = true
 		case "minecraft:movement":
-			p.mv.srvSprint = sprintModifier(a)
-			p.sprintJumpVerdict(p.mv.srvSprint)
+			p.mv.srvSprint, p.mv.srvSprintAt = sprintModifier(a), tick
+			p.sprintJumpVerdict(p.mv.srvSprint, tick)
 			speed := baseMovement(a)
 			if debugMove {
-				p.log.Info("MV movement attribute", "value", a.Value, "default", a.Default, "modifiers", a.Modifiers, "base", speed)
+				p.log.Info("MV movement attribute", "value", a.Value, "default", a.Default, "modifiers", a.Modifiers, "base", speed, "tick", tick, "ourTick", p.mv.tick)
 			}
 			if d := speed - s.speed; d > 1e-4 || d < -1e-4 {
 				s.speed = speed
