@@ -140,8 +140,8 @@ func stepOut(boxes []aabb, pos, d mgl64.Vec3) mgl64.Vec3 {
 		lo := pos.Add(d).Sub(mgl64.Vec3{bodyHalf, 0, bodyHalf})
 		hi := pos.Add(d).Add(mgl64.Vec3{bodyHalf, bodyHeight, bodyHalf})
 		for _, o := range boxes {
-			if o.max[0] <= lo[0]+collideEps || o.min[0] >= hi[0]-collideEps || o.max[1] <= lo[1]+collideEps ||
-				o.min[1] >= hi[1]-collideEps || o.max[2] <= lo[2]+collideEps || o.min[2] >= hi[2]-collideEps {
+			if o.max[0] <= lo[0]+slack(lo[0]) || o.min[0] >= hi[0]-slack(hi[0]) || o.max[1] <= lo[1]+slack(lo[1]) ||
+				o.min[1] >= hi[1]-slack(hi[1]) || o.max[2] <= lo[2]+slack(lo[2]) || o.min[2] >= hi[2]-slack(hi[2]) {
 				continue
 			}
 			if d[i] < 0 {

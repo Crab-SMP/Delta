@@ -49,3 +49,33 @@ func TestCollideStep(t *testing.T) {
 		t.Error("landing height", got[1])
 	}
 }
+
+// Positions from BDS are float32: a player at a wall can be a hair inside of it and still stops there.
+func TestCollideFloat32(t *testing.T) {
+	for _, at := range []float64{0, 1000, -1000, 20000} {
+		wall := []aabb{{mgl64.Vec3{at, 0, -5}, mgl64.Vec3{at + 1, 5, 5}}}
+		for _, off := range []float64{-bodyHalf, 1 + bodyHalf} { // west of it, east of it
+			pos := mgl64.Vec3{float64(float32(at + off)), 0, 0}
+			v := mgl64.Vec3{math.Copysign(0.07, -off), 0, 0.07}
+			if got, _, _ := collideBedrock(wall, pos, v, true); math.Abs(got[0]) > slack(at) || got[2] != 0.07 {
+				t.Errorf("wall at %v, player at %v: moved %v", at, pos[0], got)
+			}
+		}
+	}
+}
+
+// The slack for rounded positions must not let a player through the thinnest block, a pane's side.
+func TestCollideThin(t *testing.T) {
+	for _, at := range []float64{0, 1000, 10000, 100000, 1000000} {
+		pane := []aabb{{mgl64.Vec3{at + 0.4375, 0, -5}, mgl64.Vec3{at + 0.5625, 5, 5}}}
+		pos := mgl64.Vec3{float64(float32(at + 0.4375 - bodyHalf)), 0, 0}
+		for range 40 {
+			got, _, _ := collideBedrock(pane, pos, mgl64.Vec3{0.28, 0, 0}, true)
+			next := pos.Add(got)
+			pos[0] = float64(float32(next[0]))
+		}
+		if pos[0] > at+0.4375-bodyHalf+slack(at) {
+			t.Errorf("pane at %v: the player got to %v", at, pos[0])
+		}
+	}
+}

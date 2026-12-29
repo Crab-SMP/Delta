@@ -312,18 +312,22 @@ func addBoxes(to []aabb, bs []blocks.Box, at mgl64.Vec3) []aabb {
 	return to
 }
 
+// slack is how far past a block's side a player there still stands at it. BDS's positions are float32:
+// at x 1000 they are up to 0.00003 off, and a player that far inside a wall would walk on through it.
+func slack(at float64) float64 { return min(collideEps+1.2e-7*math.Abs(at), 0.05) }
+
 // clip is how far a player at pos gets along one axis.
 func clip(boxes []aabb, pos mgl64.Vec3, axis int, d float64) float64 {
 	lo := pos.Sub(mgl64.Vec3{bodyHalf, 0, bodyHalf})
 	hi := pos.Add(mgl64.Vec3{bodyHalf, bodyHeight, bodyHalf})
 	a, b := (axis+1)%3, (axis+2)%3
 	for _, o := range boxes {
-		if o.max[a] <= lo[a]+collideEps || o.min[a] >= hi[a]-collideEps || o.max[b] <= lo[b]+collideEps || o.min[b] >= hi[b]-collideEps {
+		if o.max[a] <= lo[a]+slack(lo[a]) || o.min[a] >= hi[a]-slack(hi[a]) || o.max[b] <= lo[b]+slack(lo[b]) || o.min[b] >= hi[b]-slack(hi[b]) {
 			continue
 		}
-		if d > 0 && o.min[axis] >= hi[axis]-collideEps {
+		if d > 0 && o.min[axis] >= hi[axis]-slack(hi[axis]) {
 			d = min(d, max(0, o.min[axis]-hi[axis]))
-		} else if d < 0 && o.max[axis] <= lo[axis]+collideEps {
+		} else if d < 0 && o.max[axis] <= lo[axis]+slack(lo[axis]) {
 			d = max(d, min(0, o.max[axis]-lo[axis]))
 		}
 	}
