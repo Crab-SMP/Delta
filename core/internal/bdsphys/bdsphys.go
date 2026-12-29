@@ -108,6 +108,7 @@ type Attributes struct {
 
 	DepthStrider, SwiftSneak, SoulSpeed uint8
 	LeatherBoots                        bool
+	Weaving                             bool // webs hold less
 	NoClip                              bool
 	Creative                            bool // stops faster in flight
 	DolphinBoost                        bool // swimming goes twice as fast
