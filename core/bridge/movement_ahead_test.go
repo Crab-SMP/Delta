@@ -114,3 +114,61 @@ func TestTeleportWhileRunning(t *testing.T) {
 		t.Errorf("no tick named: %v", a.pos)
 	}
 }
+
+// TestTeleportOntoSlab: the floor is where the block ends, not at the next whole height.
+func TestTeleportOntoSlab(t *testing.T) {
+	p, take := movePlayer(t)
+	stoneFloor(t, p)
+	slab := p.rem.pal.ServerToIndex(uint32(rid(t, p, "minecraft:smooth_stone_slab")))
+	for x := uint8(0); x < 16; x++ {
+		for z := uint8(0); z < 16; z++ {
+			p.world.cols[ChunkPos{0, 0}].c.SetBlock(x, 64, z, 0, slab)
+		}
+	}
+	p.self.speed = 0.1
+	to := mgl64.Vec3{8.5, 64.5, 2}
+	if !p.standsAt(to) || p.standsAt(to.Add(mgl64.Vec3{0, 0.5, 0})) {
+		t.Fatal("floor of the slab")
+	}
+	p.mv.reset(to, 0, 0)
+	p.mv.ahead = ahead{on: true, pos: to, vel: mgl64.Vec3{0, -0.0784, 0}, ground: true}
+	in := moveInput{accel: mgl64.Vec3{0, 0, 0.0196}}
+	for i := 0; i < 10; i++ {
+		p.stepAhead(&p.mv.ahead, in)
+	}
+	if a := p.mv.ahead; math.Abs(a.pos[1]-64.5) > 1e-6 || !a.ground || a.pos[2] < 3 {
+		t.Fatalf("walked ten ticks on slabs to %v, on the ground %v", a.pos, a.ground)
+	}
+	take()
+}
+
+// TestTeleportFromAirAndGround: a player who was in the air starts with no speed down, one on the
+// ground keeps its resting speed; the input BDS drops moves nobody.
+func TestTeleportFromAirAndGround(t *testing.T) {
+	p, _ := movePlayer(t)
+	stoneFloor(t, p)
+	p.self.speed = 0.1
+	p.mv.reset(mgl64.Vec3{8.5, 64, 2}, 0, 0)
+	for i := 0; i < 4; i++ {
+		tick(t, p, keyForward, mgl64.Vec3{8.5, 64, 2 + 0.2*float64(i)}, 0, 0, true)
+	}
+	m := &p.mv
+	to := mgl64.Vec3{8.5, 64, 9}
+	e := &m.history[m.tick%historyLen]
+	for _, ground := range []bool{true, false} {
+		e.ground = ground
+		a := p.runOn(to, m.tick)
+		if a.ground != ground || (a.vel[1] == 0) == ground || a.skip != m.tick+1 {
+			t.Errorf("on the ground before %v: %+v", ground, a)
+		}
+	}
+	in := moveInput{accel: mgl64.Vec3{0, 0, 0.0196}}
+	m.ahead = ahead{on: true, pos: to, ground: true, since: m.tick}
+	if said := p.runAhead(to, mgl64.Vec3{}, in); said[2] < 9.09 {
+		t.Errorf("an input that is not dropped moved to %v", said)
+	}
+	m.ahead = ahead{on: true, pos: to, ground: true, since: m.tick, skip: m.tick}
+	if said := p.runAhead(to, mgl64.Vec3{}, in); said != to {
+		t.Errorf("the dropped input moved to %v", said)
+	}
+}
