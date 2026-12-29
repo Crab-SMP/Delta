@@ -183,9 +183,6 @@ func (t *tick) swimControl() {
 			s.Vel[1] = 0 // looking up with the head at the surface
 		}
 	}
-	if t.in.Sneak && s.InWater && !s.Flying {
-		s.Vel[1] -= 0.04
-	}
 	t.swimTrigger()
 }
 
@@ -368,4 +365,11 @@ func unit(v Vec3) Vec3 {
 		return Vec3{}
 	}
 	return Vec3{v[0] / l, v[1] / l, v[2] / l}
+}
+
+// sinkKey: the sink key in water acts before the jump and before swim control.
+func (t *tick) sinkKey() {
+	if t.in.Sneak && t.s.InWater && !t.s.Flying {
+		t.s.Vel[1] -= 0.04
+	}
 }

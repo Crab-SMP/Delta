@@ -247,6 +247,16 @@ func Step(s State, in *Input, at *Attributes, w World) State {
 	t := &tick{s: &s, in: in, at: at, w: w, sneaked: s.Sneaking}
 	if in.Teleport != nil { // the server drops the input after a teleport
 		s.Pos, s.Vel, s.NoAccept = *in.Teleport, Vec3{}, acceptWait
+		t.receive()
+		t.senseWater()
+		t.toggles()
+		t.wish()
+		t.flyKeys()
+		t.scaffoldKeys()
+		t.sinkKey()
+		t.jump()
+		t.swimControl()
+		t.climbFlags()
 		return s
 	}
 	t.receive()    // forces: teleports and velocities from the server
@@ -258,8 +268,9 @@ func Step(s State, in *Input, at *Attributes, w World) State {
 	t.useSlow(in.UseModifier)
 	t.flyKeys()      // forces: up and down while flying
 	t.scaffoldKeys() // climb: up and down in scaffolding
-	t.jump()         // lead: jumping; calls water's swimUp
-	t.swimControl()  // water: swimming where the player looks, the sink key
+	t.sinkKey()
+	t.jump()        // lead: jumping; calls water's swimUp
+	t.swimControl() // water: swimming where the player looks, the sink key
 	t.yBefore = s.Pos[1]
 	t.how = t.travelType()
 	t.speedOf()

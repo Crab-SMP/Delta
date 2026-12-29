@@ -77,7 +77,7 @@ func TestWaterJumpAndSneak(t *testing.T) {
 		t.Errorf("jump in water: %v", tk.s.Vel[1])
 	}
 	tk = waterTick(s, Input{Sneak: true}, w)
-	tk.swimControl()
+	tk.sinkKey()
 	if !close32(tk.s.Vel[1], -0.04) {
 		t.Errorf("sneak in water: %v", tk.s.Vel[1])
 	}
@@ -192,5 +192,21 @@ func TestWaterSneakKeepsPace(t *testing.T) {
 	}
 	if a, b := run(true), run(false); a != b || a <= 0 {
 		t.Errorf("sneaking %v, not sneaking %v", a, b)
+	}
+}
+
+// The input after a teleport is not travelled, but its keys count: sinking and the push of the jump key are there after it.
+func TestWaterTeleportKeys(t *testing.T) {
+	w := pool{below: 10}
+	at, to := Default(), Vec3{0.5, 5, 0.5}
+	for _, c := range []struct {
+		in   Input
+		want float32
+	}{{Input{}, 0}, {Input{Jump: true}, 0.04}, {Input{Sneak: true}, -0.04}} {
+		c.in.Teleport = &to
+		s := Step(player(0.5, 60, 0.5), &c.in, &at, w)
+		if s.Pos != to || !close32(s.Vel[1], c.want) {
+			t.Errorf("jump %v sneak %v: at %v, speed %v", c.in.Jump, c.in.Sneak, s.Pos, s.Vel)
+		}
 	}
 }
