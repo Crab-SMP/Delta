@@ -97,6 +97,10 @@ func (p *Player) assistCollide() bool {
 		}
 		own, miss = left, move.Sub(java)
 	}
+	if from != m.lastPos && !p.boxesNear(m.lastPos, v) { // the client may still be a jump above it
+		p.collideFrom(move)
+		return false
+	}
 	srv, left, ground := collideBedrock(c.near[0], m.lastPos, v, c.ground)
 	for i := range miss {
 		if math.Abs(srv[i]-v[i]) > collideEps {
