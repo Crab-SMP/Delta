@@ -388,7 +388,11 @@ func (p *Player) teleportTo(pos mgl64.Vec3, yaw, pitch float32) { p.teleportFrom
 func (p *Player) teleportFrom(t uint64, pos mgl64.Vec3, yaw, pitch float32) {
 	m := &p.mv
 	m.teleported, m.waking = true, false
+	if m.sim.since = t; t == 0 || t > m.tick {
+		m.sim.since = m.tick
+	}
 	if at := vec3f(pos); t == 0 || !p.serverDid(t, nil, &at) {
+		m.sim.since = 0
 		m.sim.srv = bdsphys.Respawned(m.sim.srv, at)
 		m.sim.motion, m.sim.teleport = nil, nil
 	}
@@ -427,9 +431,16 @@ func (p *Player) releaseTeleport() {
 	if h == nil || !p.shown(h.pos) && time.Since(h.since) < heldTimeout {
 		return
 	}
+	p.catchUp() // while it still counts as held
 	p.mv.held = nil
 	if debugMove {
 		p.log.Info("MV held teleport released", "pos", h.pos, "waited", time.Since(h.since).Round(time.Millisecond))
+	}
+	if m := &p.mv; !m.sim.follow {
+		m.yaw, m.pitch = h.yaw, h.pitch
+		at, vel := p.placed()
+		p.placeAt(at, vel, h.yaw, h.pitch)
+		return
 	}
 	p.placeAt(h.pos, mgl64.Vec3{0, restFall, 0}, h.yaw, h.pitch)
 }
@@ -484,6 +495,15 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 		return // the positions said since already have it
 	}
 	if !ok || m.sim.follow || m.history[pk.Tick%historyLen].follow {
+		if t := m.sim.since; t != 0 && ok && pk.Tick > t {
+			e := &m.history[pk.Tick%historyLen]
+			e.srv.Pos, e.srv.Vel, e.srv.OnGround = vec3f(srv), bdsphys.Vec3(pk.Delta), pk.OnGround
+			m.sim.since = pk.Tick
+		}
+		if m.held != nil {
+			m.held.pos, m.pos, p.self.pos = srv, srv, srv
+			return
+		}
 		// Nothing was run here: the client moves on from the server's place as it did from its own.
 		if off.Len() > bigCorrection || !ok {
 			m.sim.srv.Pos, m.sim.srv.Vel, m.sim.srv.OnGround = vec3f(srv), bdsphys.Vec3(pk.Delta), pk.OnGround

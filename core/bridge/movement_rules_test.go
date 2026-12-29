@@ -12,8 +12,7 @@ import (
 func blockPlayer(t *testing.T, blocks map[[3]int]string) (*Player, func() []*packet.PlayerAuthInput) {
 	t.Helper()
 	p, take := movePlayer(t)
-	col := &column{c: chunk.New(p.world.reg, p.world.r)}
-	p.world.cols[ChunkPos{0, 0}] = col
+	p.world.cols[ChunkPos{0, 0}] = &column{c: chunk.New(p.world.reg, p.world.r)}
 	for at, name := range blocks {
 		var state map[string]any
 		switch name {
@@ -28,7 +27,11 @@ func blockPlayer(t *testing.T, blocks map[[3]int]string) (*Player, func() []*pac
 		if !ok {
 			t.Fatalf("no block %s", name)
 		}
-		col.c.SetBlock(uint8(at[0]), int16(at[1]), uint8(at[2]), 0, i)
+		c := ChunkPos{int32(at[0] >> 4), int32(at[2] >> 4)}
+		if p.world.cols[c] == nil {
+			p.world.cols[c] = &column{c: chunk.New(p.world.reg, p.world.r)}
+		}
+		p.world.cols[c].c.SetBlock(uint8(at[0]&15), int16(at[1]), uint8(at[2]&15), 0, i)
 	}
 	return p, take
 }

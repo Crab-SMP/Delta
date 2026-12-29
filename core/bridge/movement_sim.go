@@ -35,6 +35,7 @@ type moveSim struct {
 	last             bdsphys.Input // of the last input, without what only starts or stops something
 	borne            bool          // the client stands where no block is that the bridge knows: on a boat and the like
 	arc              int           // ticks until a hit's arc is over for both
+	since            uint64        // the input before a teleport, or a correction after it, to where blocks are missing (0: none)
 }
 
 const (
@@ -127,15 +128,48 @@ func (p *Player) clientTick() mgl64.Vec3 {
 	return said.Sub(from)
 }
 
+// away reports whether the client is still where it was before the server moved it somewhere else.
+func (m *movement) away() bool {
+	return m.held != nil || len(m.pending) > 0 && m.pending[len(m.pending)-1].absolute
+}
+
+// catchUp runs the inputs again that a teleport had to wait in for the blocks there, once they are known: the
+// server had them all the time.
+func (p *Player) catchUp() {
+	m := &p.mv
+	t := m.sim.since
+	if t == 0 || m.tick < t+2 || p.follows() {
+		return
+	}
+	m.sim.since = 0
+	if m.history[t%historyLen].tick != t {
+		return // too long ago
+	}
+	waited := false
+	for i := t + 1; i <= m.tick; i++ {
+		if e := &m.history[i%historyLen]; e.tick == i && e.follow {
+			e.follow, waited = false, true
+		}
+	}
+	if waited {
+		p.rerun(t)
+		m.sim.follow = false
+	}
+}
+
 // follows reports whether the server's player can only be taken from the client in this tick.
 func (p *Player) follows() bool {
 	m := &p.mv
 	w := p.moves()
-	if w == nil || m.held != nil || p.self.sleeping || p.self.dead || p.self.mode == GameSpectator || p.ents.ride.uniq != 0 {
+	if w == nil || p.self.sleeping || p.self.dead || p.self.mode == GameSpectator || p.ents.ride.uniq != 0 {
 		return true
 	}
 	w.unknown = false
-	for _, at := range []mgl64.Vec3{vec3d(m.sim.srv.Pos), mgl64.Vec3(m.sim.cli.Pos)} {
+	places := []mgl64.Vec3{vec3d(m.sim.srv.Pos), mgl64.Vec3(m.sim.cli.Pos)}
+	if m.away() {
+		places = places[:1]
+	}
+	for _, at := range places {
 		for _, dx := range []float64{-0.4, 0.4} {
 			for _, dz := range []float64{-0.4, 0.4} {
 				for _, dy := range []float64{-0.1, 0.9, 1.8} {
@@ -147,7 +181,7 @@ func (p *Player) follows() bool {
 	if w.unknown {
 		return true
 	}
-	return m.sim.borne
+	return m.sim.borne && !m.away()
 }
 
 // serverTick runs the server's player over an input and gives the place to say in it.
@@ -166,8 +200,11 @@ func (p *Player) serverTick(in bdsphys.Input) mgl64.Vec3 {
 	if in.Riptide > 0 {
 		s.arc = arcTicks // the client launches itself
 	}
+	p.catchUp()
 	s.follow = p.follows()
-	if s.follow {
+	if s.follow && m.away() {
+		s.srv.Pos, s.srv.Vel = vec3f(m.pos), bdsphys.Vec3{} // see catchUp
+	} else if s.follow {
 		fly, glide, sprint, sneak := p.self.flying, m.gliding, m.sprinting, in.Sneak
 		s.srv = bdsphys.State{Pos: vec3f(m.pos), Vel: vec3f(mgl64.Vec3(s.cli.Vel)), OnGround: m.onGround, Width: 0.6, Height: 1.8,
 			Flying: fly, Gliding: glide, Sprinting: sprint, Sneaking: sneak, NoAccept: s.srv.NoAccept, Credit: s.srv.Credit}

@@ -53,6 +53,8 @@ type loop struct {
 	quiet int // ticks without a correction after the last one
 	since int // inputs since a push or a teleport
 
+	all *moveWorld // the server's blocks, when the bridge does not have all of them
+
 	corrections, teleports int
 	worst, worstMove       float64 // told against the server; the client's largest step by a teleport
 	tail                   float64 // the client from the server's player at the end
@@ -216,7 +218,11 @@ func (l *loop) serve(pk *packet.PlayerAuthInput) {
 		l.drops = false
 		return
 	}
-	l.srv = bdsphys.Step(l.srv, &in, &at, l.blocks())
+	w := l.all
+	if w == nil {
+		w = l.blocks()
+	}
+	l.srv = bdsphys.Step(l.srv, &in, &at, w)
 	d := vec3d(l.srv.Pos).Sub(vec3d(told)).Len()
 	if l.since > 2*(l.up+l.down)+3 {
 		l.worst = max(l.worst, d)
@@ -310,6 +316,57 @@ func (l *loop) shove(d, v bdsphys.Vec3) {
 		l.srv.Vel[i] += v[i]
 	}
 	l.since = 22
+}
+
+// A teleport to where no chunks are yet, and the ones it comes from go: nothing is to be made of the time
+// between, no fall either.
+func TestLoopFarTeleport(t *testing.T) {
+	for i := range 9 {
+		lag, to := [][2]int{{0, 0}, {1, 2}, {2, 4}}[i%3], []mgl64.Vec3{{40.5, 63, 40.5}, {40.5, 60, 40.5}, {40.5, 64.5, 40.5}}[i/3]
+		m := map[[3]int]string{}
+		box(m, "stone", 0, 63, 0, 15, 63, 15)
+		box(m, "stone", 32, 59, 32, 47, 59, 47)
+		if i < 3 {
+			box(m, "water", 32, 60, 32, 47, 64, 47)
+		}
+		l := newLoop(t, m, mgl64.Vec3{8.5, 64, 8.5}, lag[0], lag[1])
+		cols := map[ChunkPos]*column{}
+		for c, q := range l.p.world.cols {
+			cols[c] = q
+		}
+		full := *l.p.world
+		full.cols = cols
+		l.all = &moveWorld{w: &full, pal: l.p.rem.pal, known: map[uint32]moveBlock{}}
+		show := func(x int32, on bool) {
+			for c, q := range cols {
+				if near := c[0] >= x-1 && c[0] <= x+1; near && on {
+					l.p.world.cols[c] = q
+				} else if near && !on {
+					delete(l.p.world.cols, c)
+				}
+			}
+		}
+		show(2, false)
+		for i := range 60 {
+			switch i {
+			case 5:
+				l.teleport(to)
+			case 5 + lag[0] + 3:
+				show(0, false)
+			case 5 + lag[0] + 12:
+				show(2, true)
+			}
+			l.p.releaseTeleport()
+			l.step(false)
+			if loopShow {
+				fmt.Printf("%3d cli %.3f %.4f srv %.3f %.4f told %.3f v %.3f follow %v tp %d corr %d\n", l.n, l.cli.Pos, l.cli.Vel, l.srv.Pos, l.srv.Vel, l.p.mv.lastPos, l.p.mv.sim.srv.Vel, l.p.mv.sim.follow, l.teleports, l.corrections)
+			}
+		}
+		fmt.Printf("far teleport to %v, lag %v: corrections %d, told off by %.4f, %d teleports, largest step %.3f, apart at the end %.3f\n", to, lag, l.corrections, l.worst, l.teleports, l.worstMove, l.tail)
+		if i < 6 && (l.corrections > 0 || l.worst > 0.1) || l.corrections > 2 || l.tail > 0.06 { // into the air: it cannot know how far it falls
+			t.Errorf("%v lag %v: %d corrections, told %.3f from the server's player, client %.3f at the end", to, lag, l.corrections, l.worst, l.tail)
+		}
+	}
 }
 
 // What the server does by itself costs a correction. It is to stay at that one.
