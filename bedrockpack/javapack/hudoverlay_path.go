@@ -18,7 +18,7 @@ const (
 	// hudPathPictures is the most pictures a bound texture picks from, and hudPathSide the most
 	// pixels a side of their glyphs (they are all in the client's memory).
 	hudPathPictures = 64
-	hudPathSide     = 64
+	hudPathSide     = 48
 )
 
 // hudPathDir is the Dir of a HudClip whose glyphs are pictures by their paths.
@@ -69,7 +69,12 @@ func (ui *hudUI) switched(name string, paths []string, node map[string]any, px, 
 	if bw <= 0 || bh <= 0 {
 		return false
 	}
-	f := math.Min(hudDetail, hudPathSide/math.Max(bw, bh))
+	// No finer than the pictures are, nor than the glyphs' limit.
+	finest := 0.0
+	for _, src := range pics {
+		finest = math.Max(finest, math.Min(float64(src.Bounds().Dx())/bw, float64(src.Bounds().Dy())/bh))
+	}
+	f := min(hudDetail, finest, hudPathSide/math.Max(bw, bh))
 	gw, gh := max(1, int(math.Round(bw*f))), max(1, int(math.Round(bh*f)))
 	c := &HudClip{Dir: hudPathDir, N: len(pics), Paths: kept, Cols: min(len(pics), max(1, 1024/gw))}
 	sheet := image.NewNRGBA(image.Rect(0, 0, c.Cols*gw, (c.N+c.Cols-1)/c.Cols*gh))

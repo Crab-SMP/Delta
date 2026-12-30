@@ -107,7 +107,7 @@ func (ui *hudUI) item(c *jsonui.Control, x, y, w, h lin, layer float64) {
 	if len(files) > 1 {
 		e.Moving = java
 	}
-	ui.gamePictures(e, x, y, w, h, c.Alpha, layer)
+	ui.gamePictures(e, x, y, w, h, hudAlpha(c), layer)
 	ui.items++
 }
 
