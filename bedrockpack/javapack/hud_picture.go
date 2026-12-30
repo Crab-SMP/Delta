@@ -22,23 +22,44 @@ const hudDetail = 6
 // hudPicturePixels is the most pixels of a picture at hudDetail; a larger one has half of it.
 const hudPicturePixels = 4 << 20
 
-// tiles adds a picture at x, y, w by h.
+// tiles adds a picture at x, y, w by h: a nine-slice as its parts, a tiled one as its tiles,
+// any other stretched or fitted to its box.
 func (ui *hudUI) tiles(name, tex string, node map[string]any, src *image.NRGBA, x, y, w, h lin, layer float64) bool {
 	gw, gh := w.A*hudLayoutW1+w.B, h.A*hudLayoutH1+h.B // its size in GUI pixels
 	if gw <= 0 || gh <= 0 {
 		return false
 	}
 	fixed := w.A == 0 && h.A == 0
-	t := ui.b.lib().textures[strings.ToLower(trimPicExt(tex))]
-	switch tiled, _ := node["tiled"].(bool); {
-	case t != nil && t.isNine:
-		if fixed {
-			// Smaller than its borders, or very large: the whole picture stretched.
-			if r := nineResize(src, t.nine, int(math.Round(gw)), int(math.Round(gh))); r != nil {
-				src = r
+	nine, base, isNine := [4]int{}, [2]int{}, false
+	if t := ui.b.lib().textures[strings.ToLower(trimPicExt(tex))]; t != nil {
+		nine, base, isNine = t.nine, t.base, t.isNine
+	}
+	if own := nineOf(node["nineslice_size"]); own != nil && *own != [4]int{} {
+		nine, isNine = *own, true
+	}
+	if bw, bh, ok := numPair(node["base_size"]); ok && bw > 0 && bh > 0 {
+		base = [2]int{int(bw), int(bh)}
+	}
+	tiled := node["tiled"] != nil && node["tiled"] != false
+	switch {
+	case isNine:
+		if ui.ninths(name, tex, node, src, nine, base, x, y, w, h, gw, gh, layer) {
+			return true
+		}
+	case tiled:
+		sx, sy := 1.0, 1.0
+		if a, c, ok := numPair(node["tiled_scale"]); ok && a > 0 && c > 0 {
+			sx, sy = a, c
+		}
+		tw := max(1, int(math.Round(float64(src.Bounds().Dx())*sx)))
+		th := max(1, int(math.Round(float64(src.Bounds().Dy())*sy)))
+		if big := tileImage(src, tw, th, max(1, int(math.Round(gw))), max(1, int(math.Round(gh)))); big != nil {
+			src = big
+			if !fixed {
+				ui.report(name, "a tiled picture as large as the screen has it at one size")
 			}
 		}
-	case fixed && !tiled && node["keep_ratio"] != false && node["fill"] != true && node["nineslice_size"] == nil:
+	case fixed && node["keep_ratio"] != false && node["fill"] != true:
 		// Bedrock keeps a picture's shape, in the middle of its box, unless told not to.
 		sw, sh := float64(src.Bounds().Dx()), float64(src.Bounds().Dy())
 		if f := min(gw/sw, gh/sh); f > 0 {
@@ -47,6 +68,73 @@ func (ui *hudUI) tiles(name, tex string, node map[string]any, src *image.NRGBA, 
 			w, h, gw, gh = lin{0, nw}, lin{0, nh}, nw, nh
 		}
 	}
+	return ui.place(name, tex, node, src, x, y, w, h, gw, gh, layer)
+}
+
+// ninths adds a nine-slice as its parts: the corners at their size, the edges stretched one way,
+// the middle both, so the borders are right at any size of the box. The borders are nine's GUI
+// pixels on the screen and, in the picture, as many of its pixels as base_size makes of them.
+// False when the box is smaller than its borders, or the overlay is full.
+func (ui *hudUI) ninths(name, tex string, node map[string]any, src *image.NRGBA, nine [4]int, base [2]int, x, y, w, h lin, gw, gh float64, layer float64) bool {
+	sw, sh := src.Bounds().Dx(), src.Bounds().Dy()
+	fx, fy := 1.0, 1.0
+	if base[0] > 0 && base[1] > 0 {
+		fx, fy = float64(sw)/float64(base[0]), float64(sh)/float64(base[1])
+	}
+	l, t, r, b := float64(nine[0]), float64(nine[1]), float64(nine[2]), float64(nine[3])
+	sl, st, sr, sb := int(math.Round(l*fx)), int(math.Round(t*fy)), int(math.Round(r*fx)), int(math.Round(b*fy))
+	if l+r > gw || t+b > gh || sl+sr > sw || st+sb > sh || len(ui.ov.Elems)+9 > hudMaxElems {
+		return false
+	}
+	// A border as wide as the picture leaves no middle: its last column or row is stretched.
+	mid := func(size, a, z int) (int, int) {
+		if a+z < size {
+			return a, size - z
+		}
+		m := max(0, min(a, size)-1)
+		return m, m + 1
+	}
+	mx0, mx1 := mid(sw, sl, sr)
+	my0, my1 := mid(sh, st, sb)
+	xs := [3][2]int{{0, sl}, {mx0, mx1}, {sw - sr, sw}}
+	ys := [3][2]int{{0, st}, {my0, my1}, {sh - sb, sh}}
+	at := [3][2]lin{{x, {0, l}}, {x.add(lin{0, l}), w.add(lin{0, -l - r})}, {x.add(w).add(lin{0, -r}), {0, r}}}
+	down := [3][2]lin{{y, {0, t}}, {y.add(lin{0, t}), h.add(lin{0, -t - b})}, {y.add(h).add(lin{0, -b}), {0, b}}}
+	added := false
+	for j, row := range ys {
+		for i, col := range xs {
+			pw, ph := at[i][1], down[j][1]
+			dw, dh := pw.A*hudLayoutW1+pw.B, ph.A*hudLayoutH1+ph.B
+			if col[1] <= col[0] || row[1] <= row[0] || dw <= 0 || dh <= 0 {
+				continue
+			}
+			part := crop(src, image.Rect(col[0], row[0], col[1], row[1]))
+			added = ui.place(name, tex, node, part, at[i][0], down[j][0], pw, ph, dw, dh, layer) || added
+		}
+	}
+	return added
+}
+
+// tileImage is src repeated in tiles of tw x th GUI pixels from the top left of a box of w x h,
+// at src's own detail; nil when that is too large a picture.
+func tileImage(src *image.NRGBA, tw, th, w, h int) *image.NRGBA {
+	sw, sh := src.Bounds().Dx(), src.Bounds().Dy()
+	f := max(1, min(4, max((sw+tw-1)/tw, (sh+th-1)/th)))
+	if w*h > hudPicturePixels/(f*f) {
+		return nil
+	}
+	big := image.NewNRGBA(image.Rect(0, 0, w*f, h*f))
+	for y := range h * f {
+		sy := (2*(y%(th*f)) + 1) * sh / (2 * th * f)
+		for x := range w * f {
+			big.SetNRGBA(x, y, src.NRGBAAt((2*(x%(tw*f))+1)*sw/(2*tw*f), sy))
+		}
+	}
+	return big
+}
+
+// place adds a picture stretched to x, y, w, h (gw x gh GUI pixels), cut into glyphs.
+func (ui *hudUI) place(name, tex string, node map[string]any, src *image.NRGBA, x, y, w, h lin, gw, gh float64, layer float64) bool {
 	detail := float64(hudDetail)
 	if gw*gh*detail*detail > hudPicturePixels {
 		detail /= 2

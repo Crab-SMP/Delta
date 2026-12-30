@@ -3,6 +3,7 @@ package javapack
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -359,5 +360,43 @@ func TestHudSprites(t *testing.T) {
 	}
 	if res.Empty() {
 		t.Error("a pack with its own hearts is not empty")
+	}
+}
+
+// A nine-slice as wide as a part of the screen is drawn as its nine parts, its borders from a
+// sidecar's base_size in the picture's own pixels; a control's own nineslice_size does the same.
+// A tiled picture repeats.
+func TestHudOverlayNineAndTiled(t *testing.T) {
+	sizes := func(res *Result, name string) []string {
+		files := unzipAll(t, res.Zip)
+		var out []string
+		for _, e := range res.HudOverlay.Elems {
+			if e.Name == name {
+				c, err := png.DecodeConfig(bytes.NewReader(files["assets/delta/textures/"+e.Tex+".png"]))
+				if err != nil {
+					t.Fatal(err)
+				}
+				out = append(out, fmt.Sprintf("%dx%d", c.Width, c.Height))
+			}
+		}
+		return out
+	}
+	res := hudTestConvert(t, `
+	 "wide":{"type":"image","texture":"textures/frame","size":["50%",20]},
+	 "own":{"type":"image","texture":"textures/plain","size":[40,20],"nineslice_size":[2,3]},
+	 "strip":{"type":"image","texture":"textures/plain","size":[24,16],"tiled":true}`,
+		[]string{"wide", "own", "strip"}, map[string]any{
+			"pack/textures/frame.png":  solidPic(32, 32, color.NRGBA{10, 20, 30, 255}),
+			"pack/textures/frame.json": `{"nineslice_size":3,"base_size":[16,16]}`,
+			"pack/textures/plain.png":  solidPic(8, 8, color.NRGBA{40, 50, 60, 255}),
+		})
+	if got := sizes(res, "wide"); len(got) != 9 || got[0] != "6x6" || got[4] != "20x20" || got[8] != "6x6" {
+		t.Errorf("sidecar nine-slice: %v", got)
+	}
+	if got := sizes(res, "own"); len(got) != 9 || got[0] != "2x3" || got[4] != "4x2" {
+		t.Errorf("the control's nine-slice: %v", got)
+	}
+	if got := sizes(res, "strip"); len(got) != 1 || got[0] != "24x16" {
+		t.Errorf("tiled: %v", got)
 	}
 }

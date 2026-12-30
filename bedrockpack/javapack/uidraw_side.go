@@ -598,21 +598,6 @@ func sideLookOf(key string) (string, sideLook) {
 	return p[0], l
 }
 
-// tileBands cuts a picture of tiles of img, tw x th GUI pixels each from the top left, drawn
-// w x h GUI pixels.
-func (ab *atlasBuilder) tileBands(img *image.NRGBA, tw, th, w, h int) []bandPiece {
-	sw, sh := img.Bounds().Dx(), img.Bounds().Dy()
-	f := max(1, min(4, max((sw+tw-1)/tw, (sh+th-1)/th)))
-	big := image.NewNRGBA(image.Rect(0, 0, w*f, h*f))
-	for y := range h * f {
-		sy := (2*(y%(th*f)) + 1) * sh / (2 * th * f)
-		for x := range w * f {
-			big.SetNRGBA(x, y, img.NRGBAAt((2*(x%(tw*f))+1)*sw/(2*tw*f), sy))
-		}
-	}
-	return ab.cutSharp(big, w, h, f)
-}
-
 // ---- the atlas ----
 
 // drawSidebar builds the sidebar's own glyphs and fonts when a pack changes how it looks.
@@ -745,8 +730,10 @@ func (b *builder) drawSidebar() {
 		})
 		pi := &plainInfo{sw: img.Bounds().Dx(), sh: img.Bounds().Dy(), sizes: map[[2]int][]bandPiece{}}
 		for _, sz := range sizes[:min(len(sizes), 32)] {
-			if look.tw > 0 {
-				pi.sizes[sz] = ab.tileBands(img, look.tw, look.th, sz[0], sz[1])
+			if big := (*image.NRGBA)(nil); look.tw > 0 {
+				if big = tileImage(img, look.tw, look.th, sz[0], sz[1]); big != nil {
+					pi.sizes[sz] = ab.cutSharp(big, sz[0], sz[1], big.Bounds().Dx()/sz[0])
+				}
 			} else {
 				pi.sizes[sz] = ab.sharpBands(img, sz[0], sz[1])
 			}

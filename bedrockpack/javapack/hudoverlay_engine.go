@@ -167,7 +167,7 @@ func (ui *hudUI) engineElems(cs []*jsonui.Control, own map[*jsonui.Control]strin
 				continue
 			}
 			node := map[string]any{"texture": tex, "uv": c.Props["uv"], "uv_size": c.Props["uv_size"], "alpha": hudAlpha(c)}
-			for _, k := range []string{"nineslice_size", "tiled", "clip_ratio", "clip_direction", "grayscale", "keep_ratio", "fill"} {
+			for _, k := range []string{"nineslice_size", "base_size", "tiled", "tiled_scale", "clip_ratio", "clip_direction", "grayscale", "keep_ratio", "fill"} {
 				if v, ok := c.Props[k]; ok {
 					node[k] = v
 				}

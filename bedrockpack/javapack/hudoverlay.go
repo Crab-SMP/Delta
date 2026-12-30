@@ -272,8 +272,15 @@ func (o *HudOverlay) Pieces(g HudGlobals, bar string) []HudPiece {
 			if len(e.Files) > 0 {
 				glyph, adv = e.frame(g)
 			}
-			out = append(out, HudPiece{Text: glyph, Font: e.Font, Color: cmp.Or(e.Color, "#FFFFFF"), NoShadow: true},
-				HudPiece{Text: HudSpace(-adv), Font: HudSpaceFont})
+			colour := cmp.Or(e.Color, "#FFFFFF")
+			if len(e.Files) > 0 {
+				out = append(out, HudPiece{Text: glyph, Font: e.Font, Color: colour, NoShadow: true},
+					HudPiece{Text: HudSpace(-adv), Font: HudSpaceFont})
+			} else if n := len(out); n > 0 && out[n-1].Font == e.Font && out[n-1].Color == colour {
+				out[n-1].Text += glyph + HudSpace(-adv)
+			} else {
+				out = append(out, HudPiece{Text: glyph + HudSpace(-adv), Font: e.Font, Color: colour, NoShadow: true})
+			}
 			continue
 		}
 		lines := strings.Split(strings.ReplaceAll(DropUnassigned(txt), "\r", ""), "\n")
@@ -495,7 +502,9 @@ func (ui *hudUI) finish() {
 		ui.writeFont(k, &elems[k])
 	}
 	if len(ui.pictures) > 0 {
-		b.json("assets/"+Namespace+"/font/hud/pictures.json", map[string]any{"providers": ui.pictures})
+		// With the spaces, so that pictures of one colour are one piece of the line.
+		providers := append([]any{map[string]any{"type": "space", "advances": hudSpaceAdvances()}}, ui.pictures...)
+		b.json("assets/"+Namespace+"/font/hud/pictures.json", map[string]any{"providers": providers})
 	}
 	ui.writeSpaces()
 	b.hudShaders(lays)
@@ -978,11 +987,13 @@ func (ui *hudUI) image(name string, node, vars map[string]any, px, py lin, wp, h
 		src = crop(src, src.Bounds())
 		grayscale(src)
 	}
-	if _, ok := node["nineslice_size"]; ok {
-		ui.report(name, "nineslice picture is stretched")
-	}
-	if t, _ := value(node, vars, "tiled").(bool); t {
-		ui.report(name, "tiled picture is stretched")
+	if !ui.ov.Engine {
+		if _, ok := node["nineslice_size"]; ok {
+			ui.report(name, "nineslice picture is stretched")
+		}
+		if t, _ := value(node, vars, "tiled").(bool); t {
+			ui.report(name, "tiled picture is stretched")
+		}
 	}
 	if auto {
 		w, h = lin{0, float64(src.Bounds().Dx())}, lin{0, float64(src.Bounds().Dy())}
@@ -1192,9 +1203,13 @@ func (ui *hudUI) writeFont(k int, e *HudElem) {
 			ui.b.json("assets/"+Namespace+"/font/hud/e"+strconv.Itoa(k)+".json", map[string]any{"providers": provs})
 			return
 		}
-		e.Font, e.Glyph = Namespace+":hud/pictures", k
+		g := k
+		if g >= 0x100 {
+			g += 0x200 // past the spaces' characters
+		}
+		e.Font, e.Glyph = Namespace+":hud/pictures", g
 		ui.pictures = append(ui.pictures, map[string]any{"type": "bitmap", "file": Namespace + ":" + e.Tex + ".png",
-			"height": e.GlyphH, "ascent": 7 - region, "chars": []string{hudGlyph(k)}})
+			"height": e.GlyphH, "ascent": 7 - region, "chars": []string{hudGlyph(g)}})
 		return
 	}
 	var chars []string
