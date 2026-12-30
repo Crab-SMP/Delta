@@ -751,6 +751,23 @@ func resolveLines(all []*uiEmit, lines, maxDY int) {
 	}
 }
 
+// italicShift is how far an italic text in a font dy pixels down is moved right. The client
+// slants a letter about the line's top, not about the letter's (BakedSheetGlyph.shearTop and
+// shearBottom: 1 - 0.25 * the glyph's top and bottom in its font), so in a shifted font the
+// letters would drift left by a quarter of the offset. Bedrock slants a letter about its
+// middle, a pixel over 8.
+func italicShift(dy, ts int) int {
+	up, h := dy, textHeight(ts)
+	if f := faceOf(ts); f != nil && f.ten {
+		h = tenHeight(sizeOf(ts))
+	} else if sizeOf(ts) == textSmall {
+		up++ // the small fonts sit a pixel lower
+	}
+	// Bedrock's middle is h/16 right of the pen, the client's 1 - up/4 - h/8.
+	v := 0.25*float64(up) + 0.1875*float64(h) - 1
+	return int(math.Ceil(v - 0.5))
+}
+
 // line builds one line: its click areas, then its glyphs.
 func (a *DrawAtlas) line(row, width int, es []*uiEmit, hits []DrawHit) []DrawRun {
 	var out []DrawRun
@@ -823,11 +840,15 @@ func (a *DrawAtlas) line(row, width int, es []*uiEmit, hits []DrawHit) []DrawRun
 			cursor = e.x + e.advance
 			continue
 		}
-		move(e.x - cursor)
 		dy := e.drawDY()
 		if dy < 0 && !e.isText {
 			dy = 0
 		}
+		x := e.x
+		if e.italic && e.isText {
+			x += italicShift(min(dy, uiMaxDY), e.small)
+		}
+		move(x - cursor)
 		font := UIFont(min(dy, uiMaxDY))
 		switch f := faceOf(e.small); {
 		case f != nil && f.ten:
@@ -840,7 +861,7 @@ func (a *DrawAtlas) line(row, width int, es []*uiEmit, hits []DrawHit) []DrawRun
 			font = LargeFont(min(dy, uiMaxDY))
 		}
 		push(DrawRun{Text: e.text, Font: font, Color: e.color, Bold: e.bold, Italic: e.italic, Shadow: e.shadow, Click: -1})
-		cursor = e.x + e.advance
+		cursor = x + e.advance
 	}
 	move(lineWidth - cursor)
 	return out

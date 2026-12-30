@@ -1,6 +1,7 @@
 package javapack
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/ezchr/delta/bedrockpack/jsonui"
@@ -48,5 +49,46 @@ func TestOtherScriptsUseUnifont(t *testing.T) {
 func TestLastFormatKeepsColourOverUnknownCode(t *testing.T) {
 	if got := lastFormat("§a§lx §zy §Az"); got != "§a§l" {
 		t.Errorf("lastFormat = %q", got)
+	}
+}
+
+// drawnX is where a compiled line draws the first occurrence of s, from the line's start.
+func drawnX(t *testing.T, line []DrawRun, s string) int {
+	t.Helper()
+	x := 0
+	for _, r := range line {
+		for i, c := range r.Text {
+			if strings.HasPrefix(r.Text[i:], s) {
+				return x
+			}
+			switch {
+			case c >= spaceBase && c < spaceBase+10:
+				x += 1 << (c - spaceBase)
+			case c >= spaceBase+16 && c < spaceBase+26:
+				x -= 1 << (c - spaceBase - 16)
+			default:
+				x += runeAdvance(c, r.Bold, textNormal)
+			}
+		}
+	}
+	t.Fatalf("%q is not on the line", s)
+	return 0
+}
+
+// The client slants a shifted font's letters about the line's top, which moves them left by a
+// quarter of the offset: italic text is moved back.
+func TestItalicInShiftedFonts(t *testing.T) {
+	for dy, want := range map[int]int{0: 0, 1: 1, 2: 1, 4: 1, 5: 2, 8: 2, 12: 3, 17: 5} {
+		if got := italicShift(dy, textNormal); got != want {
+			t.Errorf("italicShift(%d) = %d, want %d", dy, got, want)
+		}
+	}
+	a := &DrawAtlas{}
+	c := a.Compile(&DrawList{W: 100, H: 18, Texts: []DrawText{
+		{X: 10, Y: 8, W: 40, Text: "§oab", Color: [3]float64{1, 1, 1}},
+		{X: 60, Y: 8, W: 40, Text: "cd", Color: [3]float64{1, 1, 1}},
+	}, Ops: []int{-1, -2}})
+	if x, y := drawnX(t, c.Lines[0], "ab"), drawnX(t, c.Lines[0], "cd"); x != 12 || y != 60 {
+		t.Errorf("italic at %d, upright at %d", x, y)
 	}
 }
