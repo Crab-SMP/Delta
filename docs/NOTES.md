@@ -1145,6 +1145,59 @@ and, where there was none, the layout helper's own rasterizer. What was learned:
 * A capture of a window of odd height can be a pixel off the helper at the edges of a scrolling
   view.
 
+Drawing what Perlin paints, not a second reading of the rules:
+
+* The helper is built with a small patch (`jsonui-helper/patches`) that records what Perlin's
+  rasterizer paints: pictures with their source part, letters at their places, fills and
+  gradients, in paint order. `delta-jsonui --check` replays the list and compares the pixels with
+  the rasterizer's own picture. With such a helper drawn screens come from that list (cropping,
+  uv, clip ratios, nine-slices, grayscale and text layout are Perlin's), and click areas from the
+  control tree. `DELTA_JSONUI_PAINT=0` draws from the control tree again, to compare. The rules in
+  Go remain for the Go engine and for a helper without the list.
+* 327 rules of the rasterizer were listed against our drawing: 71 the same, 169 different, 78
+  missing, 9 impossible on Java (most of the last: no bilinear filtering, no hover or focus
+  state, no free letter sizes).
+* Java paints a dialog body line by line (each line its own text; a later overlapping one goes
+  above), glyphs within a line in string order (checked on 26.3). An icon is one glyph standing
+  above its line, so something drawn over it from an upper line was lost; such an icon hangs from
+  that line, if its foot stays within 18 px of the line's top.
+* Click areas follow the game's hit test: none for disabled controls, kept at alpha 0, cut by
+  clipping panels, the higher layer wins; a 9 px line goes to the topmost area covering half of it
+  or half of itself.
+* Pictures: a control's own `nineslice_size` with a margin makes a nine-slice (`keep_ratio` and
+  `fill` do not apply to it), a clipped nine-slice keeps the border on the side kept, a negative
+  `uv_size` mirrors, `base_size` sets the source margins (margin x uv / base), the fourth part of a
+  colour fades. A `base_size` of the picture's own size must not stretch a clipped part back.
+* Text from the paint list is placed glyph by glyph (no wrapping or section codes read in Go).
+  Java slants italic about the line's top, so fonts shifted down need their x corrected; text has
+  no alpha, so translucent labels are darkened.
+* HUD overlay: pictures follow the same sprite rules (the game's UI textures and the client's
+  extension order, colour, parents' alpha, uv, clip_ratio also when bound, grayscale, nine-slices
+  as parts, tiled). A texture built by a binding picks among up to 64 pictures under its prefix. A
+  title kept by a `visibility_changed` preserve binding is remembered by the bridge. A control
+  belongs to the sidebar by what it reads, not by its name. A pack's own heart, armour, food,
+  bubble, crosshair and jump bar pictures replace Java's. Positions are still fixed at conversion.
+* Libraries of the same pack and game must name the same letter faces: the game's own sidebar was
+  read without them and every text then differed from the pack's, so an unchanged sidebar was
+  drawn instead of left to Java.
+* Against the 26.70 client two engine faults matter for text: tall `default8` letter cells (the
+  `.json` gives 8 x 12, read as square) and label lines being 10 units with the cell in the middle.
+  Until the engine has both, a paint list carries its text wrong for packs that use that font.
+* At GUI scale 1 the rasterizer snaps a rect to whole units, which can be half a unit off what a
+  client at scale 2 shows. Java places glyphs at whole units either way.
+
+Checking the paint list route:
+
+* Check the first conversion too. The pass that looks for picture sizes must add Go's pictures
+  where a form's data hides a control (nothing of it is painted); a frame whose rows a scrolling
+  panel hides stands in whole until its part has glyphs; the rasterizer rounds each part of a
+  nine-slice on its own, so parts can overlap by a pixel.
+* The Unicode pages' letters have a font of the normal size only. At another size such a line is
+  drawn in the client's letters, each after the other by its own width.
+* Over one pack's screens, the mean share of pixels off by more than a pixel was 2.5%
+  before this work and 0.3% after (1.0% with a helper without the paint list, where the two engine
+  faults above remain).
+
 Painting whole screens into pictures with the rasterizer would not help: a form's title, text and
 buttons arrive when it is opened, Java takes no new textures then, and a screen is about 0.4 MB of
 texture memory at GUI scale 1 (1.7 MB at 2) for every state it can be in. The parts that do not
