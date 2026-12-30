@@ -207,11 +207,12 @@ func (b *builder) hudOverlayPerlin() bool {
 		at2[keys2[i]] = c
 	}
 	cs, keys := hudKeyed(root1)
+	side := b.lib().sideOnly()
 	own := map[*jsonui.Control]string{}
 	rect1, rect2 := map[*jsonui.Control][4]float64{}, map[*jsonui.Control][4]float64{}
 	for i, c := range cs {
 		c2 := at2[keys[i]]
-		if vanilla[keys[i]] || c2 == nil || !hudDraws(c) || perlinReadsScoreboard(c) {
+		if vanilla[keys[i]] || c2 == nil || !hudDraws(c) || hudInSidebar(c, keys[i], side) {
 			continue
 		}
 		own[c], rect1[c], rect2[c] = keys[i], c.Rect, c2.Rect
@@ -228,22 +229,6 @@ func (b *builder) hudOverlayPerlin() bool {
 	ui.ov.Perlin = true
 	ui.finish()
 	return true
-}
-
-// perlinReadsScoreboard reports whether a control of the helper's tree or one it is in shows the
-// scoreboard (its bound properties or its name): the sidebar's controls stay Java's sidebar.
-func perlinReadsScoreboard(c *jsonui.Control) bool {
-	for p := c; p != nil; p = p.Parent {
-		if strings.Contains(p.Name, "scoreboard") || strings.Contains(p.Name, "sidebar") {
-			return true
-		}
-		for k := range p.Bag {
-			if sideBinding.MatchString(k) || strings.Contains(k, "scoreboard") {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // hudItemPlaces places the items that are shown with no text of the server's where the HUD has

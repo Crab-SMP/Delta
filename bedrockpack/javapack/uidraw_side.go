@@ -192,15 +192,23 @@ func (lib *uiLib) modifiedInner(def map[string]any, path []string, over map[stri
 // readsSide reports whether a control or one inside it reads the scoreboard; own leaves out the
 // game's sidebar control (by name).
 func (lib *uiLib) readsSide(v any, own bool, depth int) bool {
+	return lib.reads(v, sideBinding, own, depth)
+}
+
+// hudTextBinding are the server's texts a HUD control can read.
+var hudTextBinding = regexp.MustCompile(`#hud_title_text_string|#hud_subtitle_text_string|#hud_actionbar_text_string`)
+
+// reads is readsSide for the names re matches.
+func (lib *uiLib) reads(v any, re *regexp.Regexp, own bool, depth int) bool {
 	if depth > 40 {
 		return false
 	}
 	switch t := v.(type) {
 	case string:
-		return sideBinding.MatchString(t)
+		return re.MatchString(t)
 	case []any:
 		for _, e := range t {
-			if lib.readsSide(e, own, depth+1) {
+			if lib.reads(e, re, own, depth+1) {
 				return true
 			}
 		}
@@ -210,11 +218,11 @@ func (lib *uiLib) readsSide(v any, own bool, depth int) bool {
 				if ref == sideControl && own {
 					continue
 				}
-				if base, _ := lib.resolved(ref, 0); base != nil && lib.readsSide(base, own, depth+1) {
+				if base, _ := lib.resolved(ref, 0); base != nil && lib.reads(base, re, own, depth+1) {
 					return true
 				}
 			}
-			if lib.readsSide(e, own, depth+1) {
+			if lib.reads(e, re, own, depth+1) {
 				return true
 			}
 		}
@@ -225,10 +233,21 @@ func (lib *uiLib) readsSide(v any, own bool, depth int) bool {
 // sideControls are the HUD's controls that show the scoreboard, nil when no pack changes how
 // it looks.
 func (lib *uiLib) sideControls() []any {
-	var out []any
+	out, _ := lib.sideRoots()
+	return out
+}
+
+// sideOnly are the paths (from the HUD's root panel) of the sidebar's controls that show nothing
+// of the server's texts: all of one is the sidebar's, its backgrounds too.
+func (lib *uiLib) sideOnly() []string {
+	_, paths := lib.sideRoots()
+	return paths
+}
+
+func (lib *uiLib) sideRoots() (out []any, only []string) {
 	packs := false
-	var collect func(def map[string]any, depth int)
-	collect = func(def map[string]any, depth int) {
+	var collect func(def map[string]any, at string, depth int)
+	collect = func(def map[string]any, at string, depth int) {
 		controls, _ := def["controls"].([]any)
 		for _, c := range controls {
 			cm, _ := c.(map[string]any)
@@ -238,7 +257,7 @@ func (lib *uiLib) sideControls() []any {
 				if body == nil || !lib.readsSide(one, false, 0) {
 					continue
 				}
-				_, ref, _ := strings.Cut(key, "@")
+				name, ref, _ := strings.Cut(key, "@")
 				inner := body
 				if ref != "" {
 					if base, _ := lib.resolved(ref, 0); base != nil {
@@ -246,16 +265,19 @@ func (lib *uiLib) sideControls() []any {
 					}
 				}
 				if ref != sideControl && depth < 8 && !lib.readsSide(one, true, 0) && inner["type"] != "image" && inner["size"] == nil {
-					collect(inner, depth+1) // a part of the HUD that holds the game's sidebar
+					collect(inner, at+name+"/", depth+1) // a part of the HUD that holds the game's sidebar
 					continue
 				}
 				out = append(out, one)
+				if !lib.reads(one, hudTextBinding, false, 0) {
+					only = append(only, at+name)
+				}
 				packs = packs || ref != sideControl
 			}
 		}
 	}
 	if root, _ := lib.resolved("hud.root_panel", 0); root != nil {
-		collect(root, 0)
+		collect(root, "", 0)
 	}
 	for full := range lib.defs {
 		if strings.HasPrefix(full, sideControl) && !lib.game[full] {
@@ -263,9 +285,9 @@ func (lib *uiLib) sideControls() []any {
 		}
 	}
 	if !packs {
-		return nil
+		return nil, nil
 	}
-	return out
+	return out, only
 }
 
 // sideMarkers are the texts the sidebar's controls cut out of its title and lines.

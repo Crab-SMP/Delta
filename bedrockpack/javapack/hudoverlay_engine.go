@@ -93,9 +93,10 @@ func (b *builder) hudOverlayEngine() bool {
 	}
 	vanilla := gameHudKeys(game)
 	cs, keys := hudKeyed(s.Root)
+	side := lib.sideOnly()
 	own := map[*jsonui.Control]string{}
 	for i, c := range cs {
-		if !vanilla[keys[i]] && hudDraws(c) && !c.IsTemplate && !hudReadsScoreboard(c) {
+		if !vanilla[keys[i]] && hudDraws(c) && !c.IsTemplate && !hudInSidebar(c, keys[i], side) {
 			own[c] = keys[i]
 		}
 	}
@@ -353,18 +354,35 @@ func (v *HudView) overlay(g HudGlobals, helper bool) map[string]HudVal {
 	return out
 }
 
-// hudReadsScoreboard reports whether a control or one it is in reads the scoreboard: the
-// sidebar's controls, which Java's sidebar shows (uidraw_side.go), not the overlay.
-func hudReadsScoreboard(c *jsonui.Control) bool {
+// hudInSidebar reports whether a control (key: its path) is the sidebar's, which Java's sidebar
+// shows (uidraw_side.go), not the overlay: it or one it is in reads the scoreboard, or it is in
+// a part of the HUD that is the sidebar's alone (side: uiLib.sideOnly). A control's name says
+// nothing: a panel called "sidebar" that shows a title is the overlay's.
+func hudInSidebar(c *jsonui.Control, key string, side []string) bool {
+	for _, p := range side {
+		if strings.Contains(strings.Replace(key, "#", "/#", 1), "root_panel/"+p+"/") {
+			return true
+		}
+	}
+	reads := func(s string) bool { return sideBinding.MatchString(s) || strings.Contains(s, "scoreboard") }
 	for p := c; p != nil; p = p.Parent {
 		for _, l := range p.Bindings {
 			for _, b := range l {
 				for _, s := range []string{b.Name, b.Override, b.Coll, b.SrcProp, b.Target} {
-					if sideBinding.MatchString(s) || strings.Contains(s, "scoreboard") {
+					if reads(s) {
 						return true
 					}
 				}
 			}
+		}
+		// The layout helper's controls have no bindings: what they wrote is in the bag.
+		for k := range p.Bag {
+			if reads(k) {
+				return true
+			}
+		}
+		if s, _ := p.Props["collection_name"].(string); reads(s) {
+			return true
 		}
 	}
 	return false

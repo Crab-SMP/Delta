@@ -221,3 +221,22 @@ func TestHudOverlayClip(t *testing.T) {
 		}
 	}
 }
+
+// A panel is the sidebar's by what it reads, not by its name: a title's panel called "sidebar"
+// is the overlay's, the scoreboard's panel is not, its background neither.
+func TestHudOverlaySidebarByReading(t *testing.T) {
+	res := hudTestConvert(t, `
+	 "my_sidebar":{"type":"image","texture":"textures/back","size":[60,20],"controls":[
+	  {"text":{"type":"label","text":"#hud_title_text_string","bindings":[{"binding_name":"#hud_title_text_string"}]}}]},
+	 "board":{"type":"panel","size":[60,30],"controls":[
+	  {"back":{"type":"image","texture":"textures/back","size":[60,30]}},
+	  {"head":{"type":"label","text":"#objective_sidebar_name","bindings":[{"binding_name":"#objective_sidebar_name"}]}}]}`,
+		[]string{"my_sidebar", "board"}, map[string]any{"pack/textures/back.png": solidPic(4, 4, color.NRGBA{0, 0, 0, 255})})
+	var names []string
+	for _, e := range res.HudOverlay.Elems {
+		names = append(names, e.Name)
+	}
+	if got := strings.Join(names, " "); got != "my_sidebar text" {
+		t.Errorf("elements %q, want the title's panel alone", got)
+	}
+}
