@@ -2017,7 +2017,8 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 				tex = t
 			}
 			tex = strings.ToLower(trimPicExt(tex))
-			if tex == "" || tex == "loading" || n.w < 1 || n.h < 1 {
+			// A picture thinner than a unit is still drawn, a pixel thin.
+			if tex == "" || tex == "loading" || n.w < 0.01 || n.h < 0.01 {
 				return
 			}
 			if b.paint != nil && !b.paint.own(b.lib, n, tex) {
@@ -2046,7 +2047,11 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 				}
 			}
 			var tint uint32
-			if c, ok := b.val(n, "color").([]any); ok && len(c) >= 3 {
+			color := b.val(n, "color")
+			if g, ok := color.(float64); ok {
+				color = []any{g, g, g} // a single number is a grey
+			}
+			if c, ok := color.([]any); ok && len(c) >= 3 {
 				for _, v := range c[:3] {
 					f, _ := v.(float64)
 					tint = tint<<8 | uint32(max(0, min(255, round(f*255))))
@@ -2065,11 +2070,14 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 			// A picture of the client's own (an item) is a glyph, with no variant of its own for
 			// the control's alpha: darkened instead, over what is mostly dark under it.
 			if b.data.Side == nil && n.ctl != nil && b.lib.textures[tex] == nil {
-				if a := jsonui.EffAlpha(n.ctl); a < 0.05 {
+				if a := b.pictureAlpha(n); a < 0.05 {
 					return
 				} else if a < 0.975 {
 					tint = darkened(tint, a)
 				}
+			}
+			if n.ctl != nil && b.data.Side == nil && b.pictureAlpha(n) < 0.025 {
+				return
 			}
 			x, w := n.x, n.w
 			if t := b.lib.textures[tex]; t != nil && !t.isNine && y == n.y && h == n.h {
@@ -2085,6 +2093,7 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 				}
 			}
 			im := picture(tex, x, y, w, h, tint)
+			im.W, im.H = max(im.W, 1), max(im.H, 1)
 			if sticks && !inClip(y, h) {
 				cy, ch, ok := cut(y, h)
 				if !ok {
@@ -2455,6 +2464,9 @@ func uiPictureFiles(s *Source) []string {
 // centres it, unless both ratios already match. fill: true (SpriteComponent::_drawFilled) covers
 // the rect and cuts the overhang from the picture, and a tiled picture repeats: both keep the rect.
 func keepRatio(b *uiBuild, n *uiInst, tex string, x, y, w, h float64) (float64, float64, float64, float64) {
+	if b.controlNine(n) != nil {
+		return x, y, w, h // a nine-slice, whatever the texture: it fills the rect
+	}
 	if v, ok := b.val(n, "keep_ratio").(bool); ok && !v {
 		return x, y, w, h
 	}

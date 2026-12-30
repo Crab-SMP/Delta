@@ -1314,7 +1314,8 @@ func staticImageSizesDirs(lib *uiLib, scales []float64) (map[string]map[[2]int]b
 				// keep_ratio (on by default) draws the picture at its own shape inside the
 				// control (SpriteComponent::_drawKeepRatio): made at that size too.
 				fit := sz
-				if t := lib.textures[k]; t != nil && !t.isNine && sz[0] > 0 && d["keep_ratio"] != false && d["fill"] != true && d["tiled"] == nil {
+				own := nineOf(d["nineslice_size"])
+				if t := lib.textures[k]; t != nil && !t.isNine && (own == nil || *own == [4]int{}) && sz[0] > 0 && d["keep_ratio"] != false && d["fill"] != true && d["tiled"] == nil {
 					if iw, ih, ok := (engineTextures{lib}).Size(k); ok && iw > 0 && ih > 0 {
 						s := math.Min(float64(sz[0])/float64(iw), float64(sz[1])/float64(ih))
 						fit = [2]int{round(s * float64(iw)), round(s * float64(ih))}

@@ -372,25 +372,30 @@ func (b *uiBuild) spriteVariant(n *uiInst, tex string, x, y, w, h float64) (stri
 		}
 		x, y, w, h = n.x+(q[0]-n.ctl.Rect[0])*b.scale, n.y+(q[1]-n.ctl.Rect[1])*b.scale, q[2]*b.scale, q[3]*b.scale
 		fx, fy := tw/q[8], th/q[9]
-		if w <= 0 || h <= 0 || q[6] <= 0 || q[7] <= 0 {
+		if w <= 0 || h <= 0 || q[6] == 0 || q[7] == 0 {
 			return tex, x, y, w, h, false
 		}
-		return b.variantSteps(n, t, tex, iw, ih, q[4]*fx, q[5]*fy, (q[4]+q[6])*fx, (q[5]+q[7])*fy), x, y, w, h, true
+		u0, u1, across := span(q[4]*fx, q[6]*fx)
+		v0, v1, down := span(q[5]*fy, q[7]*fy)
+		return b.variantSteps(n, t, tex, iw, ih, u0, v0, u1, v1, flip(across, down), nil), x, y, w, h, true
 	}
+	isNine := t.isNine || b.controlNine(n) != nil
 	u0, v0, u1, v1 := 0.0, 0.0, tw, th
-	if a, c, ok := numPair(b.propOrBound(n, "uv")); ok {
+	across, down := false, false
+	a, c, hasUV := numPair(b.propOrBound(n, "uv"))
+	if hasUV {
 		u0, v0 = a, c
-		if sw, sh, ok := numPair(b.propOrBound(n, "uv_size")); ok && sw > 0 && sh > 0 {
-			u1, v1 = u0+sw, v0+sh
-		}
-	} else if sw, sh, ok := numPair(b.propOrBound(n, "uv_size")); ok && sw > 0 && sh > 0 {
-		u1, v1 = sw, sh
+	}
+	if sw, sh, ok := numPair(b.propOrBound(n, "uv_size")); ok && sw != 0 && sh != 0 {
+		// A negative uv_size mirrors the part it spans.
+		u0, u1, across = span(u0, sw)
+		v0, v1, down = span(v0, sh)
 	}
 	u0, v0, u1, v1 = math.Max(0, u0), math.Max(0, v0), math.Min(tw, u1), math.Min(th, v1)
 	if u1 <= u0 || v1 <= v0 {
 		return tex, x, y, w, h, false
 	}
-	if f, _ := b.propOrBound(n, "fill").(bool); f && !t.isNine && w > 0 && h > 0 {
+	if f, _ := b.propOrBound(n, "fill").(bool); f && !isNine && w > 0 && h > 0 {
 		ra, ta := w/h, (u1-u0)/(v1-v0)
 		if ta > ra { // texture wider: cut its sides
 			cw := (v1 - v0) * ra
@@ -405,6 +410,49 @@ func (b *uiBuild) spriteVariant(n *uiInst, tex string, x, y, w, h float64) (stri
 	// clip_direction + clip_ratio
 	dir, _ := b.propOrBound(n, "clip_direction").(string)
 	r := jsonui.Num(b.propOrBound(n, "clip_ratio"))
+	var margins *[4]int // the slice's borders where the cut leaves not all of them
+	if dir != "" && r > 0 && r < 1 && isNine && !hasBase(t.base, iw, ih) {
+		m := t.nine
+		if cn := b.controlNine(n); cn != nil {
+			m = *cn
+		}
+		// The border on the side kept stays whole, the middle is cut by the ratio of the
+		// middle, whole texels, and the far border is not drawn.
+		cutAxis := func(p, size, q0, q1 float64, lo, hi int, keepEnd bool) (float64, float64, float64, float64, bool) {
+			mid, shown := q1-q0-float64(lo+hi), size-float64(lo+hi)*b.scale
+			if mid <= 0 || shown <= 0 {
+				return p, size, q0, q1, false
+			}
+			keep := 1 - math.Floor(r*mid)/mid
+			if keepEnd {
+				end := float64(hi)*b.scale + shown*keep
+				return p + size - end, end, q1 - float64(hi) - mid*keep, q1, true
+			}
+			return p, float64(lo)*b.scale + shown*keep, q0, q0 + float64(lo) + mid*keep, true
+		}
+		switch dir {
+		case "left", "right":
+			var ok bool
+			if x, w, u0, u1, ok = cutAxis(x, w, u0, u1, m[0], m[2], dir == "right"); ok {
+				if dir == "right" {
+					m[0] = 0
+				} else {
+					m[2] = 0
+				}
+				margins, r = &m, 0
+			}
+		case "up", "down":
+			var ok bool
+			if y, h, v0, v1, ok = cutAxis(y, h, v0, v1, m[1], m[3], dir == "down"); ok {
+				if dir == "down" {
+					m[1] = 0
+				} else {
+					m[3] = 0
+				}
+				margins, r = &m, 0
+			}
+		}
+	}
 	if dir != "" && r > 0 {
 		r = math.Min(r, 1)
 		cut := func(p0, p1, q0, q1 float64, keepEnd, centre bool) (float64, float64, float64, float64) {
@@ -439,33 +487,86 @@ func (b *uiBuild) spriteVariant(n *uiInst, tex string, x, y, w, h float64) (stri
 	// a static clips_children cut (plain pictures: a nine-slice is cut by its own bands)
 	if c := b.staticClip(n, b.scale); c != nil && w > 0 && h > 0 {
 		cx0, cy0, cx1, cy1 := math.Max(x, c[0]), math.Max(y, c[1]), math.Min(x+w, c[2]), math.Min(y+h, c[3])
-		if cx1-cx0 < 1 || cy1-cy0 < 1 {
+		if cx1-cx0 < math.Min(1, w)-0.01 || cy1-cy0 < math.Min(1, h)-0.01 {
 			return tex, x, y, w, h, false
 		}
-		if !t.isNine && (cx0 > x || cy0 > y || cx1 < x+w || cy1 < y+h) {
+		if !isNine && (cx0 > x || cy0 > y || cx1 < x+w || cy1 < y+h) {
 			du, dv := (u1-u0)/w, (v1-v0)/h
 			u0, u1 = u0+(cx0-x)*du, u0+(cx1-x)*du
 			v0, v1 = v0+(cy0-y)*dv, v0+(cy1-y)*dv
 			x, y, w, h = cx0, cy0, cx1-cx0, cy1-cy0
 		}
 	}
-	return b.variantSteps(n, t, tex, iw, ih, u0, v0, u1, v1), x, y, w, h, true
+	return b.variantSteps(n, t, tex, iw, ih, u0, v0, u1, v1, flip(across, down), margins), x, y, w, h, true
 }
 
-// variantSteps is the picture variant for the part u0, v0 .. u1, v1 of tex as the control draws it.
-func (b *uiBuild) variantSteps(n *uiInst, t *uiTexture, tex string, iw, ih int, u0, v0, u1, v1 float64) string {
+// span is a part of a texture from at, size long: its ends in order, and whether it runs
+// backwards.
+func span(at, size float64) (float64, float64, bool) {
+	if size < 0 {
+		return at + size, at, true
+	}
+	return at, at + size, false
+}
+
+// flip is the #m step's number for a picture mirrored across and down (0: neither).
+func flip(across, down bool) int {
+	f := 0
+	if across {
+		f |= 1
+	}
+	if down {
+		f |= 2
+	}
+	return f
+}
+
+// controlNine is the control's own nineslice_size, nil when it has none with a border: one of
+// all zeros leaves the texture's slice as it is.
+func (b *uiBuild) controlNine(n *uiInst) *[4]int {
+	if v := nineOf(b.propOrBound(n, "nineslice_size")); v != nil && *v != [4]int{} {
+		return v
+	}
+	return nil
+}
+
+// pictureAlpha is how opaque a picture is drawn: the control's effective alpha times the fourth
+// part of its color.
+func (b *uiBuild) pictureAlpha(n *uiInst) float64 {
+	a := jsonui.EffAlpha(n.ctl)
+	if c, ok := b.val(n, "color").([]any); ok && len(c) >= 4 {
+		if f, ok := c[3].(float64); ok {
+			a *= math.Max(0, math.Min(1, f))
+		}
+	}
+	return a
+}
+
+// variantSteps is the picture variant for the part u0, v0 .. u1, v1 of tex as the control draws
+// it, mirrored by m (flip), with margins in place of the slice's borders when given.
+func (b *uiBuild) variantSteps(n *uiInst, t *uiTexture, tex string, iw, ih int, u0, v0, u1, v1 float64, m int, margins *[4]int) string {
 	tw, th := float64(iw), float64(ih)
 	var steps []string
 	if u0 > 0 || v0 > 0 || u1 < tw || v1 < th {
 		steps = append(steps, cropStep(iw, ih, u0/tw, v0/th, u1/tw, v1/th))
 	}
-	if nine := nineOf(b.propOrBound(n, "nineslice_size")); nine != nil && (!t.isNine || *nine != t.nine) {
+	if m != 0 {
+		steps = append(steps, "m"+strconv.Itoa(m))
+	}
+	nine := b.controlNine(n)
+	if margins != nil {
+		nine = margins
+	}
+	if nine != nil && (!t.isNine || *nine != t.nine) {
 		steps = append(steps, fmt.Sprintf("n%d,%d,%d,%d", nine[0], nine[1], nine[2], nine[3]))
+	}
+	if bw, bh, ok := numPair(b.propOrBound(n, "base_size")); ok && (t.isNine || nine != nil) && hasBase([2]float64{bw, bh}, iw, ih) {
+		steps = append(steps, fmt.Sprintf("b%g,%g", bw, bh))
 	}
 	if jsonui.Truthy(b.propOrBound(n, "grayscale")) {
 		steps = append(steps, "g")
 	}
-	if a := jsonui.EffAlpha(n.ctl); a < 0.975 {
+	if a := b.pictureAlpha(n); a < 0.975 {
 		steps = append(steps, fmt.Sprintf("a%d", int(math.Round(a*20))*5))
 	}
 	if len(steps) > 0 {
