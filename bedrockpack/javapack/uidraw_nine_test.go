@@ -18,3 +18,17 @@ func TestNineLowerThanItsBorders(t *testing.T) {
 		}
 	}
 }
+
+// A tab's slanted end is made at every width forms asked for, however many titles there are.
+func TestVariedSizesWantedFirst(t *testing.T) {
+	wanted, seen := map[[2]int]bool{}, map[[2]int]bool{{30, 9}: true}
+	for w := 40; w < 140; w++ {
+		wanted[[2]int{w, 18}] = true
+	}
+	if got := variedSizes(wanted, seen); len(got) != 101 || !wanted[got[0]] {
+		t.Errorf("%d sizes from %v", len(got), got[0])
+	}
+	if got := variedSizes(nil, seen); len(got) != 1 {
+		t.Errorf("seen: %v", got)
+	}
+}

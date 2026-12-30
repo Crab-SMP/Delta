@@ -1,6 +1,7 @@
 package javapack
 
 import (
+	"cmp"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -289,6 +290,34 @@ func (a *DrawAtlas) uiLib() *uiLib {
 	return a.lib
 }
 
+// variedSizes are the sizes a frame with a varied middle is made at: those forms asked for (a title's
+// tab has one per title), as many as fit in 1M pixels, and 32 of the conversion's own screens (a
+// form that drew one of those did not ask for it).
+func variedSizes(wanted, seen map[[2]int]bool) [][2]int {
+	order := func(set map[[2]int]bool) (l [][2]int) {
+		for sz := range set {
+			l = append(l, sz)
+		}
+		slices.SortFunc(l, func(a, b [2]int) int { return cmp.Or(a[1]-b[1], a[0]-b[0]) })
+		return l
+	}
+	var out [][2]int
+	px := 0
+	for _, sz := range order(wanted) {
+		if px += sz[0] * sz[1]; px > 1<<20 {
+			break
+		}
+		out = append(out, sz)
+	}
+	own := order(seen)
+	for _, sz := range own[:min(len(own), 32)] {
+		if !slices.Contains(out, sz) {
+			out = append(out, sz)
+		}
+	}
+	return out
+}
+
 // picWants is Input.PicWants by texture.
 func (b *builder) picWants() map[string]map[[2]int]bool {
 	out := map[string]map[[2]int]bool{}
@@ -476,18 +505,7 @@ func (b *builder) drawScreens() {
 			if t.isNine && nineVaried(img, t.nine) {
 				// Rows and columns that differ in its middle (a slanted end): the picture itself,
 				// at the sizes the screens draw it at.
-				for _, set := range []map[[2]int]bool{seen[key], picWants[key]} {
-					for sz := range set {
-						p.sizes = append(p.sizes, sz)
-					}
-				}
-				sort.Slice(p.sizes, func(i, j int) bool {
-					return p.sizes[i][1] < p.sizes[j][1] || p.sizes[i][1] == p.sizes[j][1] && p.sizes[i][0] < p.sizes[j][0]
-				})
-				p.sizes = slices.Compact(p.sizes)
-				if len(p.sizes) > 32 {
-					p.sizes = p.sizes[:32]
-				}
+				p.sizes = variedSizes(picWants[key], seen[key])
 				for _, sz := range p.sizes {
 					p.imgs = append(p.imgs, nineResize(img, t.nine, sz[0], sz[1]))
 				}
@@ -679,6 +697,7 @@ func (b *builder) drawScreens() {
 	at.variants, at.have, at.gameVariants = b.iconVariants(), b.iconHave(), b.gameVariants
 	b.boundPictures(lib, boundDirs, at)
 	at.formIcons, at.formIconAdv = b.res.FormIcons, b.iconAdv
+	lib.paintSizeWants(b.in.PicWants)
 	if at.paint = lib.paintPlan(); at.paint != nil {
 		lib.ten = lib.paintTen() // the title letters as large as the game's
 	}

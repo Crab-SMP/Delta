@@ -27,6 +27,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"delta/core/host"
@@ -44,6 +45,7 @@ var (
 	packsArg = flag.String("packs", "", "Bedrock resource pack folders or .mcpack/.zip files, ';'-separated")
 	formsArg = flag.String("forms", "", "forms JSON (a list)")
 	hudArg   = flag.String("hud", "", "HUD text JSON: {\"title\", \"actionbar\", \"tip\", \"boss\"}, kept on screen; {5-9}, {+3} and {-17:00} in it change every second (live)")
+	control  = flag.String("control", "", "serve here (host:port): /form/N shows form N to every player")
 	bedrock  = flag.String("bedrock", "127.0.0.1:19140", "the Bedrock server's address")
 	javaAddr = flag.String("java", "127.0.0.1:25570", "Delta's Java listener")
 	dataDir  = flag.String("data", "formlab-data", "Delta's data folder")
@@ -92,6 +94,20 @@ func main() {
 		go serve(l, forms)
 	}
 
+	if *control != "" {
+		go func() {
+			log.Println(http.ListenAndServe(*control, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := 0
+				shows.Range(func(_, show any) bool {
+					show.(func(string))(strings.TrimPrefix(r.URL.Path, "/form/"))
+					n++
+					return true
+				})
+				fmt.Fprintln(w, n, "players")
+			})))
+		}()
+	}
+
 	logs := host.LogQueue()
 	logs.SetDebug(*debug)
 	if *pprofAddr != "" {
@@ -123,6 +139,9 @@ func main() {
 	defer svc.Stop(time.Now().Add(5 * time.Second))
 	select {}
 }
+
+// shows is each player's way to be shown a form (-control).
+var shows sync.Map
 
 func serve(l *minecraft.Listener, forms []json.RawMessage) {
 	for {
@@ -251,6 +270,8 @@ func player(c *minecraft.Conn, forms []json.RawMessage) {
 		}
 		_ = c.WritePacket(&packet.ModalFormRequest{FormID: uint32(n + 1), FormData: forms[n]})
 	}
+	shows.Store(c, show)
+	defer shows.Delete(c)
 	for {
 		pk, err := c.ReadPacket()
 		if err != nil {

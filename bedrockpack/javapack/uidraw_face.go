@@ -218,11 +218,12 @@ func tenHeight(ts int) int { return []int{tenCell, tenCell * 3 / 4, tenCell * 3 
 // readTen draws the letters of the MinecraftTen font file (it has capitals only): the font's
 // line in 63/64 of 8 pixels, a third larger. Each text size has its own picture: the client
 // leaves out pixels of one it shrinks, which closes the thin letters.
-func readTen(data []byte) *letterFace { return readTenAt(data, false) }
+func readTen(data []byte) *letterFace { return readTenAt(data, false, 0) }
 
 // readTenAt with game draws the letters at the size the game's renderer does (10 units to the
-// em, the baseline 9.84 units under the cell's top), for paint list text.
-func readTenAt(data []byte, game bool) *letterFace {
+// em, the baseline 9.84 units under the cell's top), for paint list text. A cell other than 0 is
+// the one height of all its sizes, in GUI pixels.
+func readTenAt(data []byte, game bool, cell int) *letterFace {
 	t := readTTF(data)
 	if t == nil {
 		return nil
@@ -250,8 +251,17 @@ func readTenAt(data []byte, game bool) *letterFace {
 	}
 	for ts := range f.adv {
 		f.adv[ts] = map[rune]int{}
-		h := tenHeight(ts)
-		c := h * tenDetail
+		h, detail := tenHeight(ts), tenDetail
+		if cell > 0 {
+			if ts > 0 {
+				f.adv[ts], f.pngs[ts] = f.adv[0], f.pngs[0]
+				continue
+			}
+			if h = cell; h > tenCell {
+				detail = 2 // the client keeps a picture per offset
+			}
+		}
+		c := h * detail
 		k := float64(h) / tenCell
 		per := k * 63 / 64 * 8 * 4 / 3 / float64(t.ascent-t.descent) // GUI pixels per font unit
 		rise := float64(tenRise)
@@ -268,8 +278,8 @@ func readTenAt(data []byte, game bool) *letterFace {
 				for x := range c {
 					in := 0 // of 16 points in the pixel
 					for s := range 16 {
-						fx := (float64(x) + (float64(s%4)+0.5)/4) / tenDetail / per
-						fy := (rise*k - (float64(y)+(float64(s/4)+0.5)/4)/tenDetail) / per
+						fx := (float64(x) + (float64(s%4)+0.5)/4) / float64(detail) / per
+						fy := (rise*k - (float64(y)+(float64(s/4)+0.5)/4)/float64(detail)) / per
 						if winding(outlines[i], fx, fy) != 0 {
 							in++
 						}
@@ -279,9 +289,9 @@ func readTenAt(data []byte, game bool) *letterFace {
 					}
 				}
 			}
-			for y := 0; ts == textNormal && r == 'H' && y < tenRise*tenDetail; y++ {
+			for y := 0; ts == textNormal && r == 'H' && y < tenRise*detail && y < c; y++ {
 				if inkWidth(img, image.Rect(at.X, at.Y+y, at.X+c, at.Y+y+1)) > 0 {
-					f.over = float64(y) / tenDetail
+					f.over = float64(y) / float64(detail)
 					break
 				}
 			}

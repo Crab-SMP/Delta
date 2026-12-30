@@ -23,7 +23,7 @@ import (
 )
 
 // Version changes when the converter's output changes (part of the conversion cache key).
-const Version = 32
+const Version = 33
 
 // The resource pack formats of Java 26.2 (88) to 26.4 (104), and of 1.21.4 (46), the oldest client
 // whose item definitions can do what the converted ones do (Input.OldClients).
@@ -67,7 +67,8 @@ type Input struct {
 	// those and the laid-out ones get a font of their size (each is a font provider the client loads).
 	IconWants []string
 	// PicWants are the packs' own pictures servers' forms named and sizes they were drawn at with
-	// no glyphs of their own ("texture|w|h", DrawAtlas.PicWants): made at those sizes.
+	// no glyphs of their own ("texture|w|h", DrawAtlas.PicWants): made at those sizes. Letter heights
+	// likewise ("letters|h", "title|h": paintSizeWants).
 	PicWants []string
 	// MenuSize makes the drawn screens' pictures for one of the two sizes a player chooses
 	// (DrawData.Small): MenuSmall or MenuOriginal; "" for both. The client keeps every picture

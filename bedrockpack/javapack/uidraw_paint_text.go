@@ -2,6 +2,7 @@ package javapack
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"image"
 	"image/png"
@@ -28,6 +29,7 @@ type paintLine struct {
 	lib    *uiLib
 	s      float64 // drawn pixels in a letter unit: the letters are 8*s pixels tall
 	sh     float64 // the shadow's offset in drawn pixels, 0 none
+	mid    float64 // the middle of its text's lines, from the line's X
 	glyphs []paintGlyph
 }
 
@@ -46,6 +48,7 @@ type paintGlyph struct {
 // fonts, as the conversion's passes found it (nil: they saw none).
 type paintPlan struct {
 	Sizes []int  // letter heights the client has no font of (fonts delta:pf<h>_<dy>)
+	Ten   []int  // cell heights of title letters the client has no font of (fonts delta:pt<h>_<dy>)
 	Chars string // Unicode page characters the letter sheets lack (in the wide labels' sheet)
 	Obf   bool   // obfuscated text (fonts delta:po_<dy>)
 }
@@ -55,6 +58,7 @@ type paintNeed struct {
 	sync.Mutex
 	used  bool
 	sizes map[int]int
+	tens  map[int]int
 	chars map[rune]bool
 	obf   bool
 	left  map[rune]*[256]int8 // a page's first inked column of 16 by cell, -1 empty
@@ -64,7 +68,8 @@ type paintNeed struct {
 // How much of it a pack takes: every extra size is a set of fonts of its own, and every
 // character of the pages is in the client's memory once per font.
 const (
-	paintSizesMax = 2
+	paintSizesMax = 4
+	paintTensMax  = 6
 	paintCharsMax = 256
 )
 
@@ -77,18 +82,8 @@ func (lib *uiLib) paintPlan() *paintPlan {
 		return nil
 	}
 	p := &paintPlan{Obf: n.obf}
-	for h := range n.sizes {
-		p.Sizes = append(p.Sizes, h)
-	}
-	// The most seen ones, then in order, so the same packs make the same fonts.
-	slices.SortFunc(p.Sizes, func(a, b int) int {
-		if d := n.sizes[b] - n.sizes[a]; d != 0 {
-			return d
-		}
-		return a - b
-	})
-	p.Sizes = p.Sizes[:min(len(p.Sizes), paintSizesMax)]
-	slices.Sort(p.Sizes)
+	p.Sizes = mostSeen(n.sizes, paintSizesMax)
+	p.Ten = mostSeen(n.tens, paintTensMax)
 	var chars []rune
 	for r := range n.chars {
 		chars = append(chars, r)
@@ -96,6 +91,60 @@ func (lib *uiLib) paintPlan() *paintPlan {
 	slices.Sort(chars)
 	p.Chars = string(chars[:min(len(chars), paintCharsMax)])
 	return p
+}
+
+// paintSizeWants counts the letter heights forms were drawn without (Input.PicWants) before
+// those the conversion's own screens have.
+func (lib *uiLib) paintSizeWants(wants []string) {
+	n := &lib.painted
+	n.Lock()
+	defer n.Unlock()
+	for _, w := range wants {
+		kind, size, _ := strings.Cut(w, "|")
+		h, err := strconv.Atoi(size)
+		if err != nil || h < 3 || h > 48 {
+			continue
+		}
+		switch kind {
+		case "letters":
+			if n.sizes == nil {
+				n.sizes = map[int]int{}
+			}
+			n.sizes[h] += 1 << 20
+		case "title":
+			if n.tens == nil {
+				n.tens = map[int]int{}
+			}
+			n.tens[h] += 1 << 20
+		}
+	}
+}
+
+// wantSize asks for a letter height with the next conversion (paintSizeWants).
+func (a *DrawAtlas) wantSize(kind string, h int) {
+	a.wantMu.Lock()
+	if a.picWants == nil {
+		a.picWants = map[string]bool{}
+	}
+	a.picWants[kind+"|"+strconv.Itoa(h)] = true
+	a.wantMu.Unlock()
+}
+
+// mostSeen are the most seen heights, at most limit, in order, so the same packs make the same fonts.
+func mostSeen(seen map[int]int, limit int) []int {
+	var hs []int
+	for h := range seen {
+		hs = append(hs, h)
+	}
+	slices.SortFunc(hs, func(a, b int) int {
+		if d := seen[b] - seen[a]; d != 0 {
+			return d
+		}
+		return a - b
+	})
+	hs = hs[:min(len(hs), limit)]
+	slices.Sort(hs)
+	return hs
 }
 
 // fontFile reads a file of the font folder: the top pack's that has it, else the game's.
@@ -213,7 +262,8 @@ func (lib *uiLib) paintText(dl *DrawList, p *paintList, op *paintOp) {
 	}
 	var lines []textLine
 	var shadows, icons []DrawImage
-	sized, chars, obf := 0, []rune(nil), false
+	sized, title, chars, obf := 0, 0, []rune(nil), false
+	known := math.Abs(op.H-6) <= 0.5 || math.Abs(op.H-8) <= 0.5 || math.Abs(op.H-12) <= 0.5
 	for _, g := range op.G {
 		if len(g) < 6 {
 			continue
@@ -265,8 +315,12 @@ func (lib *uiLib) paintText(dl *DrawList, p *paintList, op *paintOp) {
 		if flags&glyphObfuscated != 0 {
 			obf = true
 		}
-		if !pg.ten {
-			if h := int(math.Floor(op.H + 0.5)); math.Abs(op.H-6) > 0.5 && math.Abs(op.H-8) > 0.5 && math.Abs(op.H-12) > 0.5 && h > 2 && h <= 40 {
+		if pg.ten {
+			if c := tenCellOf(op.H); !known && c >= 4 && c <= 48 {
+				title = c
+			}
+		} else {
+			if h := int(math.Floor(op.H + 0.5)); !known && h > 2 && h <= 40 {
 				sized = h
 			}
 			if flags&glyphFromPage != 0 && !glyphKnown(r) && !inSheet(withFace(textNormal, lib.letters), r) && !inSheet(withFace(textNormal, lib.uni), r) {
@@ -291,6 +345,12 @@ func (lib *uiLib) paintText(dl *DrawList, p *paintList, op *paintOp) {
 		}
 	}
 	add(shadows)
+	left, right := math.MaxFloat64, -math.MaxFloat64
+	for _, line := range lines {
+		for _, g := range line.l.glyphs {
+			left, right = min(left, g.ink), max(right, g.ink+6*s)
+		}
+	}
 	for _, line := range lines {
 		l := line.l
 		from, to := math.MaxFloat64, -math.MaxFloat64
@@ -300,6 +360,7 @@ func (lib *uiLib) paintText(dl *DrawList, p *paintList, op *paintOp) {
 			text[i] = g.r
 		}
 		x := int(math.Floor(from))
+		l.mid = (left+right)/2 - float64(x)
 		for i := range l.glyphs {
 			l.glyphs[i].x -= float64(x)
 			l.glyphs[i].ink -= float64(x)
@@ -325,6 +386,12 @@ func (lib *uiLib) paintText(dl *DrawList, p *paintList, op *paintOp) {
 		}
 		n.sizes[sized]++
 	}
+	if title != 0 {
+		if n.tens == nil {
+			n.tens = map[int]int{}
+		}
+		n.tens[title]++
+	}
 	for _, r := range chars {
 		if n.chars == nil {
 			n.chars = map[rune]bool{}
@@ -335,14 +402,23 @@ func (lib *uiLib) paintText(dl *DrawList, p *paintList, op *paintOp) {
 
 // paintTen is the number of the title letters as large as the game draws them (the face tenLabel
 // uses is 85% of it): 10 units to the font's em, the baseline 9.84 under the cell's top.
-func (lib *uiLib) paintTen() int {
+func (lib *uiLib) paintTen() int { return lib.paintTenAt(0) }
+
+// paintTenAt is the number of those letters in a cell of another height, 0 for the client's three.
+func (lib *uiLib) paintTenAt(cell int) int {
 	f := faceOf(withFace(0, lib.ten))
 	if f == nil || f.ttf == nil {
 		return lib.ten
 	}
-	data := f.ttf
-	return addFace(append([]byte("game size "), data...), func([]byte) *letterFace { return readTenAt(data, true) })
+	data, key := f.ttf, "game size "
+	if cell > 0 {
+		key = "game cell " + strconv.Itoa(cell) + " "
+	}
+	return addFace(append([]byte(key), data...), func([]byte) *letterFace { return readTenAt(data, true, cell) })
 }
+
+// tenCellOf is the height of a title letter's cell in text h drawn pixels tall.
+func tenCellOf(h float64) int { return int(math.Floor(h*tenCell/8 + 0.5)) }
 
 // paintUni is the number of the wide labels' letters with the characters chars as well.
 func (lib *uiLib) paintUni(chars string) int {
@@ -396,6 +472,7 @@ type paintFont struct {
 	kind  int
 	size  int    // uiEmit.small
 	sized string // the font's name up to its dy
+	cell  int    // the height of a title font's cell, 0 the text size's
 }
 
 // The client's letter heights and the text sizes of them.
@@ -405,6 +482,8 @@ var paintHeights = [...]struct {
 }{{8, textNormal}, {6, textSmall}, {12, textLarge}}
 
 func paintSizedFont(h int) string { return Namespace + ":pf" + strconv.Itoa(h) + "_" }
+
+func paintTenFont(cell int) string { return Namespace + ":pt" + strconv.Itoa(cell) + "_" }
 
 const paintObfFont = Namespace + ":po_"
 
@@ -445,24 +524,33 @@ func (a *DrawAtlas) paintEmits(t DrawText, order int) []*uiEmit {
 			}
 		}
 	}
+	title := 0
+	if plan != nil && allTen && best > 0.5 {
+		for _, c := range plan.Ten {
+			if d := math.Abs(float64(c)*8/tenCell - H); d < best-0.25 {
+				h, ts, title, best = float64(c)*8/tenCell, textNormal, c, d
+			}
+		}
+	}
 	k := 1.0
 	if best > 0.5 {
 		k = h / H
+		if c := tenCellOf(H); allTen && c >= 4 && c <= 48 {
+			a.wantSize("title", c)
+		} else if c := int(math.Floor(H + 0.5)); !allTen && c > 2 && c <= 40 {
+			a.wantSize("letters", c)
+		}
 	}
 	uni, ten := lib.uni, lib.ten
 	if plan != nil {
 		uni = lib.paintUni(plan.Chars)
-		ten = lib.paintTen()
+		ten = lib.paintTenAt(title)
 	}
 	lettersTS := withFace(ts, lib.letters)
 	centre := 0.0
 	top := t.Y
 	if k != 1 {
-		from, to := math.MaxFloat64, -math.MaxFloat64
-		for _, g := range l.glyphs {
-			from, to = min(from, g.ink), max(to, g.ink+6*l.s)
-		}
-		centre = (from + to) / 2
+		centre = l.mid // of all lines: they keep the edge they share
 		top = max(0, t.Y+int(math.Floor((H-h)/2+0.5)))
 	}
 	at := func(x float64) float64 { return float64(t.X) + centre + (x-centre)*k }
@@ -501,7 +589,11 @@ func (a *DrawAtlas) paintEmits(t DrawText, order int) []*uiEmit {
 		if g.ten {
 			if u := unicode.ToUpper(r); inSheet(withFace(ts, ten), u) {
 				size := withFace(ts, ten)
-				return paintFont{kind: fontTen, size: size}, u, float64(runeAdvance(u, false, size)), x
+				f := paintFont{kind: fontTen, size: size}
+				if title != 0 {
+					f.sized, f.cell = paintTenFont(title), title
+				}
+				return f, u, float64(runeAdvance(u, false, size)), x
 			}
 		}
 		inUni := ts == textNormal && uni != 0 && inSheet(withFace(ts, uni), r)
@@ -591,18 +683,18 @@ func (a *DrawAtlas) paintEmits(t DrawText, order int) []*uiEmit {
 				y-- // the small fonts sit a pixel lower
 			}
 			if st.font.kind == fontTen {
-				tall = tenHeight(sizeOf(st.font.size))
+				tall = cmp.Or(st.font.cell, tenHeight(sizeOf(st.font.size)))
 			}
 			cur = &uiEmit{x: want, row: y / uiRow, dy: y % uiRow, bottom: (y + tall - 1) / uiRow, h: tall + 1, order: order,
 				color: st.rgb, bold: st.bold, italic: st.italic, obf: st.obf, shade: st.shade, shadow: st.shade != 0,
 				isText: true, minDY: -1, small: st.font.size, sized: st.font.sized}
-			if st.font.kind == fontSized && cur.dy < 7-int(h) {
+			if st.font.sized != "" && cur.dy < 7-tall {
 				// The client refuses an ascent over the height: a font lower than 7 pixels
 				// draws from the line above.
 				if cur.row > 0 {
 					cur.row, cur.dy = cur.row-1, cur.dy+uiRow
 				} else {
-					cur.dy = 7 - int(h)
+					cur.dy = 7 - tall
 				}
 			}
 			if st.font.kind == fontUnifont {
@@ -683,6 +775,20 @@ func (b *builder) writePaintFonts(plan *paintPlan) {
 	}
 	for _, h := range plan.Sizes {
 		write(paintSizedFont(h), h, uiMinDY(textLarge, h))
+	}
+	for _, c := range plan.Ten {
+		f := faceOf(withFace(0, b.lib().paintTenAt(c)))
+		if f == nil || !f.ten {
+			continue
+		}
+		sheet := "font/title" + strconv.Itoa(c) + ".png"
+		b.files["assets/"+Namespace+"/textures/"+sheet] = f.pngs[0]
+		for dy := uiMinDY(textLarge, c); dy <= uiMaxDY; dy++ {
+			data, _ := json.Marshal(map[string]any{"providers": []map[string]any{
+				{"type": "space", "advances": moveAdvances(map[string]float64{" ": 4})},
+				{"type": "bitmap", "file": Namespace + ":" + sheet, "height": c, "ascent": 7 - dy, "chars": f.rows}}})
+			b.files["assets/"+strings.Replace(paintTenFont(c)+strconv.Itoa(dy), ":", "/font/", 1)+".json"] = data
+		}
 	}
 	if plan.Obf {
 		write(paintObfFont, 8, 0)

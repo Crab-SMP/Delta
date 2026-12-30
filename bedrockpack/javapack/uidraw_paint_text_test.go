@@ -6,6 +6,8 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -361,5 +363,71 @@ func TestPaintTextPagesLarge(t *testing.T) {
 	}
 	if got[2].x <= got[1].x+adv('b') {
 		t.Errorf("the space is gone: %+v", got)
+	}
+}
+
+// Title letters of a size between the client's three: letters of that height, their far shadow
+// painted under them wherever the two lie on the lines; without the font, the nearest size.
+func TestPaintTitleSizes(t *testing.T) {
+	data, err := os.ReadFile(os.Getenv("DELTA_TEST_TEN"))
+	if err != nil {
+		t.Skip("no MinecraftTen font file")
+	}
+	lib := &uiLib{ten: addFace(data, readTen)}
+	for y := 18; y < 18+uiRow; y++ {
+		op := `{"o":"t","face":"MinecraftTen","h":8.8,"sh":1.7,"g":` + glyphList("STATS", 40, float64(y), 1.6, white, 0) + `}`
+		paintOps(t, &DrawAtlas{}, lib, op)
+		p := lib.paintPlan()
+		if p == nil || !slices.Equal(p.Ten, []int{13}) {
+			t.Fatalf("plan %+v", p)
+		}
+		a := &DrawAtlas{paint: p}
+		dl, _ := paintOps(t, a, lib, op)
+		all := a.emits(dl, &Compiled{})
+		resolveLines(all, 40, uiMaxDY)
+		if len(all) != 2 || all[0].color != 0x3F3F3F || all[0].line > all[1].line || all[1].sized != paintTenFont(13) {
+			t.Fatalf("at %d: %+v %+v", y, all[0], all[len(all)-1])
+		}
+	}
+}
+
+// The lines of a paragraph in a size the client has not keep their common left edge.
+func TestPaintParagraphEdge(t *testing.T) {
+	lib := &uiLib{}
+	g := glyphList("A long first line of it", 40, 10, 3, white, 0)
+	h := glyphList("short", 40, 40, 3, white, 0)
+	op := `{"o":"t","h":24,"g":` + g[:len(g)-1] + "," + h[1:] + `}`
+	dl, _ := paintOps(t, &DrawAtlas{}, lib, op)
+	a := &DrawAtlas{}
+	var xs []int
+	for i, text := range dl.Texts {
+		xs = append(xs, a.paintEmits(text, i)[0].x)
+	}
+	if len(xs) != 2 || xs[0] != xs[1] {
+		t.Errorf("lines start at %v", xs)
+	}
+}
+
+// A letter height only a server's form has is asked for, and is in the next conversion's plan
+// before those its own screens use.
+func TestPaintSizeWanted(t *testing.T) {
+	op := `{"o":"t","h":6.8,"g":` + glyphList("Pick", 40, 10, 1, white, 0) + `}`
+	a := &DrawAtlas{paint: &paintPlan{Sizes: []int{16}}}
+	paintOps(t, a, &uiLib{}, op)
+	wants := a.PicWants()
+	if !slices.Equal(wants, []string{"letters|7"}) {
+		t.Fatalf("wants %v", wants)
+	}
+	lib := &uiLib{}
+	lib.painted.used, lib.painted.sizes = true, map[int]int{9: 50, 10: 50, 16: 50, 24: 50}
+	lib.paintSizeWants(append(wants, "textures/ui/a|7|7|0"))
+	p := lib.paintPlan()
+	if !slices.Contains(p.Sizes, 7) || len(p.Sizes) != paintSizesMax {
+		t.Fatalf("plan %+v", p)
+	}
+	b := &DrawAtlas{paint: p}
+	paintOps(t, b, lib, op)
+	if w := b.PicWants(); len(w) != 0 {
+		t.Errorf("asked again: %v", w)
 	}
 }

@@ -708,6 +708,7 @@ func (h *iconHang) to(e *uiEmit, m int) bool {
 // resolveLines moves earlier glyphs up to the line of later ones they are under, so the later
 // one is drawn over them (the rows a glyph covers are counted from the line it is drawn on, so a
 // glyph moved up takes what it reaches below along); maxDY is the lowest a font's glyphs stand below their line.
+// Two texts of one order are a text's own shadow and its letters, in all's order.
 func resolveLines(all []*uiEmit, lines, maxDY int) {
 	whole := maxDY > uiMaxDY
 	for _, e := range all {
@@ -745,7 +746,7 @@ func resolveLines(all []*uiEmit, lines, maxDY int) {
 						changed = earlier.hang(earlier, later.line) || changed
 						continue
 					}
-					if earlier.font != "" || (!whole && earlier.order >= later.order) || earlier.line <= later.line || !earlier.overlapsX(later) || !earlier.overlapsY(later) {
+					if earlier.font != "" || (!whole && earlier.order >= later.order && !(earlier.isText && later.isText && earlier.order == later.order)) || earlier.line <= later.line || !earlier.overlapsX(later) || !earlier.overlapsY(later) {
 						if whole {
 							earlier, later = bucket[i], bucket[j]
 						}
