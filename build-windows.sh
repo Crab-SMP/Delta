@@ -19,3 +19,10 @@ if [ -z "$HELPER" ] && command -v cmake >/dev/null 2>&1; then
 fi
 [ -n "$HELPER" ] || echo "note: no delta-jsonui helper built; the wheel lays drawn screens out with the Go engine" >&2
 python tools/mkwheel.py --version "$VERSION" --plat win_amd64 --native build/delta-windows-amd64.dll --out dist ${HELPER:+--helper "$HELPER"}
+
+# The WaterdogPE plugin jar (build-waterdog.sh: both systems' cores in one), when a JDK is there.
+if command -v javac >/dev/null 2>&1; then
+	VERSION="$VERSION" JSONUI_HELPER_WINDOWS="${JSONUI_HELPER_WINDOWS:-$HELPER}" ./build-waterdog.sh
+else
+	echo "note: no JDK; the WaterdogPE jar is not built" >&2
+fi

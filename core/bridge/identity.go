@@ -51,6 +51,10 @@ type BedrockLogin struct {
 	// inProcess: the login goes to Beacon in this process (InProcessIdentity), unsigned, with
 	// the derived XUID kept in it.
 	inProcess bool
+	// dialGate, when set, is waited for before the dial (WaterdogIdentity, waterdog.go).
+	dialGate func(context.Context) error
+	// proxyScreens: the server is a proxy that changes dimension by itself (waterdog.go).
+	proxyScreens bool
 }
 
 // IdentityProvider makes the Bedrock login for a Java player. It runs once per Java login, on

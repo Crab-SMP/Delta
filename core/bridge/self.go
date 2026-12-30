@@ -540,6 +540,8 @@ func (p *Player) changeDimension(pk *packet.ChangeDimension) {
 		if hasScreen {
 			r.write(&packet.ServerBoundLoadingScreen{Type: packet.LoadingScreenTypeStart, LoadingScreenID: protocol.Option(screen)})
 			r.write(&packet.ServerBoundLoadingScreen{Type: packet.LoadingScreenTypeEnd, LoadingScreenID: protocol.Option(screen)})
+		} else if p.login != nil && p.login.proxyScreens {
+			p.proxyScreen(r) // waterdog.go
 		}
 	}
 	f := p.dimLoaded

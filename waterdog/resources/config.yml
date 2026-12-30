@@ -1,0 +1,30 @@
+# Delta: Java Edition players on this WaterdogPE proxy.
+#
+# Leave online_mode: true in the proxy's own config.yml. Delta switches it off itself once its login
+# check is in place: Bedrock players still need Xbox Live, and the only logins let in without it are
+# Delta's own Java players. If Delta does not load, the proxy stays as its config says.
+
+java:
+  # The port Java players join.
+  listen: "0.0.0.0:25565"
+  motd: "A Bedrock server, open to Java Edition"
+  # online:  every Java account is checked with Mojang (the default).
+  # hybrid:  premium names are checked with Mojang, other names join as cracked.
+  # offline: nobody is checked: anyone may use any name, staff names too.
+  account_mode: online
+
+packs:
+  # The proxy's resource packs (its packs folder), converted for Java players. They download them
+  # from the Java port.
+  enabled: true
+  # A separate port for the downloads, when the Java port is not public (behind Velocity), and the
+  # address players reach it at, if that differs from the one they join with.
+  listen: ""
+  url: ""
+
+debug: false
+
+# Advanced core options, as under [core.options] in Delta's docs/CONFIG.md, for example
+#   view_distance: "8"
+#   velocity_secret_file: "forwarding.secret"
+options: {}
