@@ -74,7 +74,7 @@ func paintPack() *uiLib {
 
 func paintDraw(t *testing.T, frame string) *DrawList {
 	t.Helper()
-	t.Setenv("DELTA_JSONUI_PAINT", "")
+	t.Setenv("DELTA_JSONUI_PAINT", "1")
 	got := fakeHelper(t, frame, "state", "paint")
 	dl, ok := paintPack().layoutAt(&DrawData{Title: "t"}, 1)
 	if !ok {
@@ -117,13 +117,13 @@ func wantDrawn(t *testing.T, dl *DrawList, want ...string) {
 	}
 }
 
-// With the variable at 0, or with a helper that does not name it, no paint list is asked for.
+// Without the variable, or with a helper that does not name it, no paint list is asked for.
 func TestPaintAskedFor(t *testing.T) {
 	frame := helperControls("2|page|image|100,100,200,100|\"props\":{\"texture\":\"textures/page\"}")
 	for _, c := range []struct {
 		env      string
 		features []string
-	}{{"0", []string{"state", "paint"}}, {"", []string{"state"}}, {"", []string{"paint"}}} {
+	}{{"", []string{"state", "paint"}}, {"1", []string{"state"}}, {"1", []string{"paint"}}} {
 		t.Setenv("DELTA_JSONUI_PAINT", c.env)
 		got := fakeHelper(t, frame, c.features...)
 		paintPack().layoutAt(&DrawData{Title: "t"}, 1)
