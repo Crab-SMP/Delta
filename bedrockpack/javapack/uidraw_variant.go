@@ -16,7 +16,9 @@ import (
 // of its own, keyed by the texture and the steps after '#':
 //
 //	#c<x0>,<y0>,<x1>,<y1>  the texture pixels kept (uv / uv_size, fill: true, clip_ratio, clips_children)
+//	#m<1|2|3>              mirrored across, down or both (a negative uv_size)
 //	#n<l>,<t>,<r>,<b>      the control's nineslice_size in place of the texture's
+//	#b<w>,<h>              a base_size in place of the texture's (0,0: none)
 //	#g                     grayscale
 //	#a<percent>            alpha times percent / 100
 //	#s<percent>            a nine-slice at percent / 100 of its size: its borders shrink and grow with the screen
@@ -48,6 +50,14 @@ func (lib *uiLib) makeVariant(key string) *uiTexture {
 		return nil
 	}
 	out := &uiTexture{tga: false, nine: base.nine, isNine: base.isNine, game: base.game, base: base.base, rank: base.rank, pack: base.pack}
+	// base_size says how the slice's borders are measured in the part shown, so it is applied
+	// once that is cut, before any scale.
+	applyOwnBase := func() {
+		if out.isNine {
+			img = applyBase(img, out.nine, out.base)
+		}
+		out.base = [2]float64{}
+	}
 	for _, step := range strings.Split(key[len(baseOf(key))+1:], "#") {
 		if step == "" {
 			return nil
@@ -75,6 +85,20 @@ func (lib *uiLib) makeVariant(key string) *uiTexture {
 				copy(c.Pix[(y-v[1])*c.Stride:], img.Pix[y*img.Stride+v[0]*4:y*img.Stride+v[2]*4])
 			}
 			img = c
+		case 'm':
+			v := nums()
+			if len(v) != 1 || v[0] < 1 || v[0] > 3 {
+				return nil
+			}
+			img = mirror(img, v[0]&1 != 0, v[0]&2 != 0)
+		case 'b':
+			w, h, ok := strings.Cut(step[1:], ",")
+			bw, e1 := strconv.ParseFloat(w, 64)
+			bh, e2 := strconv.ParseFloat(h, 64)
+			if !ok || e1 != nil || e2 != nil {
+				return nil
+			}
+			out.base = [2]float64{bw, bh}
 		case 'n':
 			v := nums()
 			if len(v) != 4 {
@@ -100,16 +124,81 @@ func (lib *uiLib) makeVariant(key string) *uiTexture {
 			if len(v) != 1 || v[0] < 10 || v[0] > 400 {
 				return nil
 			}
+			applyOwnBase()
 			img, out.nine = scaleNine(img, out.nine, float64(v[0])/100)
 		default:
 			return nil
 		}
 	}
+	applyOwnBase()
 	var buf bytes.Buffer
 	if encodePNG(&buf, img) != nil {
 		return nil
 	}
 	out.data = buf.Bytes()
+	return out
+}
+
+// mirror is img turned over across, down or both.
+func mirror(img *image.NRGBA, across, down bool) *image.NRGBA {
+	w, h := img.Bounds().Dx(), img.Bounds().Dy()
+	out := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			sx, sy := x, y
+			if across {
+				sx = w - 1 - x
+			}
+			if down {
+				sy = h - 1 - y
+			}
+			out.SetNRGBA(x, y, img.NRGBAAt(sx, sy))
+		}
+	}
+	return out
+}
+
+// hasBase reports whether the slice's borders are measured against a base_size that is not the
+// picture's own size.
+func hasBase(base [2]float64, w, h int) bool {
+	return base[0] > 0 && base[1] > 0 && (base[0] != float64(w) || base[1] != float64(h))
+}
+
+// applyBase makes a nine-slice with a base_size one without: Bedrock takes margin * size /
+// base_size texels of the picture for a border and draws it margin units wide
+// (SpriteComponent's nine-slice), so the picture is remade at base_size, the borders and the
+// middle each sampled from their own part.
+func applyBase(img *image.NRGBA, nine [4]int, base [2]float64) *image.NRGBA {
+	w, h := img.Bounds().Dx(), img.Bounds().Dy()
+	if !hasBase(base, w, h) {
+		return img
+	}
+	// The source texel of every pixel across, or down.
+	axis := func(size, a, b int, bs float64) []int {
+		mid := max(1, round(bs)-a-b)
+		sa, sb := float64(a)*float64(size)/bs, float64(b)*float64(size)/bs
+		out := make([]int, a+mid+b)
+		for i := range out {
+			var s float64
+			switch at := float64(i) + 0.5; {
+			case i < a:
+				s = at * sa / float64(a)
+			case i >= a+mid:
+				s = float64(size) - sb + (at-float64(a+mid))*sb/float64(b)
+			default:
+				s = sa + (at-float64(a))*(float64(size)-sa-sb)/float64(mid)
+			}
+			out[i] = max(0, min(size-1, int(math.Floor(s))))
+		}
+		return out
+	}
+	xs, ys := axis(w, nine[0], nine[2], base[0]), axis(h, nine[1], nine[3], base[1])
+	out := image.NewNRGBA(image.Rect(0, 0, len(xs), len(ys)))
+	for y, sy := range ys {
+		for x, sx := range xs {
+			out.SetNRGBA(x, y, img.NRGBAAt(sx, sy))
+		}
+	}
 	return out
 }
 

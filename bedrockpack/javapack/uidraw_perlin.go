@@ -52,8 +52,8 @@ type perlinProc struct {
 
 // What a helper's load reply names in "features".
 const (
-	perlinState_ = "state" // takes "toggles" and "scroll"
-	perlinPaint_ = "paint" // gives a paint list (uidraw_paint.go)
+	featureState = "state" // takes "toggles" and "scroll"
+	featurePaint = "paint" // gives a paint list (uidraw_paint.go)
 )
 
 var perlinState struct {
@@ -450,9 +450,10 @@ type perlinLaid struct {
 	labels map[*jsonui.Control]perlinLabel
 	// state: the helper was given the player's toggles and scroll offsets, so its controls are
 	// laid out with them.
-	state bool
-	k     float64 // Java GUI pixels per unit of its layout
-	frame *perlinFrame
+	state    bool
+	k        float64 // Java GUI pixels per unit of its layout
+	frame    *perlinFrame
+	controls []*jsonui.Control // by the helper's index
 }
 
 // perlinScreen lays a form's screen out on the helper: its controls as the Go engine's controls,
@@ -468,9 +469,14 @@ func (lib *uiLib) perlinScreen(d *DrawData, sc float64, content bool) (*perlinLa
 	laid := &perlinLaid{k: k}
 	fr, ok := perlinAsk(lib, func(features map[string]bool) map[string]any {
 		req := lib.perlinRequest(d, k)
-		laid.state = features[perlinState_]
+		laid.state = features[featureState]
 		if laid.state {
 			perlinSendState(req, d, k)
+		}
+		// The list is what the helper paints of the screen as it lays it out, so it needs the
+		// player's state in that layout.
+		if laid.state && features[featurePaint] && paintAsked() {
+			req["paint"] = map[string]any{"gs": k, "all": d.seenAll}
 		}
 		return req
 	})
@@ -483,7 +489,7 @@ func (lib *uiLib) perlinScreen(d *DrawData, sc float64, content bool) (*perlinLa
 		l.rise = fr.rise
 		labels[c] = l
 	}
-	laid.top, laid.labels = perlinTop(fr.Controls, cs, content), labels
+	laid.top, laid.labels, laid.controls = perlinTop(fr.Controls, cs, content), labels, cs
 	return laid, true
 }
 

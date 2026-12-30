@@ -368,6 +368,11 @@ func (b *builder) drawScreens() {
 		}
 	}
 	alphaSet := map[uint8]bool{255: true}
+	for k := range seen {
+		if a, ok := fillOf(k); ok {
+			alphaSet[a] = true
+		}
+	}
 	keys := make([]string, 0, len(lib.textures))
 	for k := range lib.textures {
 		keys = append(keys, k)
@@ -435,6 +440,9 @@ func (b *builder) drawScreens() {
 		img := t.decode()
 		if img == nil {
 			return nil
+		}
+		if t.isNine {
+			img = applyBase(img, t.nine, t.base)
 		}
 		if shaped {
 			// A bound size the picture's own size is (a button picture drawn as it is), and that
@@ -657,14 +665,8 @@ func (b *builder) drawScreens() {
 			at.plain[key] = pi
 		}
 	})
-	// White bars for the middles of nine-slices, one set per alpha.
-	for a := range alphaSet {
-		at.alphas = append(at.alphas, a)
-	}
-	sort.Slice(at.alphas, func(i, j int) bool { return at.alphas[i] < at.alphas[j] })
-	if len(at.alphas) > 6 {
-		at.alphas = at.alphas[len(at.alphas)-6:]
-	}
+	// White bars for the middles of nine-slices and for rects of colour, one set per alpha.
+	at.alphas = barAlphas(alphaSet)
 	ab.bars(at)
 	at.icons = b.in.FormIcons
 	at.variants, at.have, at.gameVariants = b.iconVariants(), b.iconHave(), b.gameVariants
@@ -696,6 +698,35 @@ type debugCount struct {
 }
 
 var debugCounts []debugCount
+
+// barAlphas are the alphas bars are made at, of the ones the pictures have: 255 and up to five
+// more, each the one farthest from those taken, so a faint colour is not drawn near opaque.
+func barAlphas(set map[uint8]bool) []uint8 {
+	var all []int
+	for a := range set {
+		all = append(all, int(a))
+	}
+	slices.Sort(all)
+	out := []uint8{255}
+	for len(out) < 6 {
+		best, far := 0, 0
+		for _, a := range all {
+			d := 256
+			for _, b := range out {
+				d = min(d, abs(a-int(b)))
+			}
+			if d > far {
+				best, far = a, d
+			}
+		}
+		if far == 0 {
+			break
+		}
+		out = append(out, uint8(best))
+	}
+	slices.Sort(out)
+	return out
+}
 
 // lib is the packs' ui files over the game's, read once.
 func (b *builder) lib() *uiLib {
@@ -896,8 +927,46 @@ func seenImageSizes(lib *uiLib, menu string) map[string]map[[2]int]bool {
 	if lib.gameSrc == nil && len(lib.game) <= len(uiGameServerForm) {
 		return seen // no game pack: the packs' own pictures are all made
 	}
-	add := func(dl *DrawList) {
+	// A paint list's rects are exact for the scale of text it was painted at, so the screen is
+	// painted again for each other one it can be shown at (the first time its pictures are seen).
+	painted := map[string]bool{}
+	repaint := func(d DrawData, dl *DrawList, scales []float64) {
+		var key strings.Builder
+		for _, im := range dl.Images {
+			fmt.Fprintf(&key, "%s %d %d;", im.Tex, im.W, im.H)
+		}
+		done := map[float64]bool{}
+		new := !painted[key.String()]
+		painted[key.String()] = true
+		if seen[scalesKey] == nil {
+			seen[scalesKey] = map[[2]int]bool{}
+		}
+		for _, f := range scales {
+			seen[scalesKey][[2]int{int(math.Round(f * 100)), 0}] = true
+			k := perlinTextScale(f)
+			if done[k] {
+				continue
+			}
+			done[k] = true
+			at := dl
+			if k != dl.gs {
+				if !new {
+					continue
+				}
+				again := d
+				if at, _ = lib.layoutAt(&again, f); at == nil || at.gs == 0 {
+					continue
+				}
+			}
+			addPainted(seen, lib, at)
+		}
+	}
+	add := func(d *DrawData, dl *DrawList) {
 		if dl == nil {
+			return
+		}
+		if dl.gs != 0 {
+			repaint(*d, dl, shownScales(dl, menu))
 			return
 		}
 		addIconBoxes(seen, dl, menu)
@@ -939,9 +1008,10 @@ func seenImageSizes(lib *uiLib, menu string) map[string]map[[2]int]bool {
 	if len(routes) <= 64 {
 		for _, r := range routes {
 			for _, body := range bodies {
-				dl, _ := lib.layoutAt(&DrawData{Title: r, Body: body, Toggles: map[string]bool{}, Scroll: map[string]int{},
-					Buttons: btns, seenAll: true}, 1)
-				add(dl)
+				d := &DrawData{Title: r, Body: body, Toggles: map[string]bool{}, Scroll: map[string]int{},
+					Buttons: btns, seenAll: true}
+				dl, _ := lib.layoutAt(d, 1)
+				add(d, dl)
 			}
 		}
 	}
@@ -965,6 +1035,14 @@ func seenImageSizes(lib *uiLib, menu string) map[string]map[[2]int]bool {
 				}
 				dl, _ := lib.layoutAt(d, sc)
 				if dl == nil {
+					continue
+				}
+				if dl.gs != 0 {
+					scales := append(append([]float64{1}, smallScales...), bigScales...)
+					if menu != "" {
+						scales = shownScales(dl, menu)
+					}
+					repaint(*d, dl, scales)
 					continue
 				}
 				addIconBoxes(seen, dl, menu)
@@ -991,6 +1069,30 @@ func seenImageSizes(lib *uiLib, menu string) map[string]map[[2]int]bool {
 		}
 	}
 	return seen
+}
+
+// addPainted notes the pictures of a screen drawn from a paint list, at the sizes it has them.
+func addPainted(seen map[string]map[[2]int]bool, lib *uiLib, dl *DrawList) {
+	add := func(key string, w, h int) {
+		if seen[key] == nil {
+			seen[key] = map[[2]int]bool{}
+		}
+		seen[key][[2]int{w, h}] = true
+	}
+	for _, im := range dl.Images {
+		if im.W <= 0 || im.H <= 0 {
+			continue
+		}
+		if _, ok := fillOf(im.Tex); ok {
+			add(im.Tex, 0, 0) // its alpha's bars are made
+			continue
+		}
+		if im.Tex == seenPic || dynamicTexture(im.Tex) {
+			add(iconBoxKey, im.W, im.H)
+		}
+		add(im.Tex, im.W, im.H)
+		lib.place(im, 1)
+	}
 }
 
 // seenPic is the picture the seen pass gives buttons: the sizes it is drawn at are those of a

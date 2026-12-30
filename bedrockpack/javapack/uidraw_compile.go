@@ -1,6 +1,7 @@
 package javapack
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"sort"
@@ -196,6 +197,14 @@ func (a *DrawAtlas) emits(dl *DrawList, c *Compiled) []*uiEmit {
 	for order, op := range dl.Ops {
 		if op >= 0 {
 			im := dl.Images[op]
+			if alpha, ok := fillOf(im.Tex); ok {
+				es := a.fillEmits(im, alpha, order)
+				for _, e := range es {
+					e.color = tintColor(e.color, cmp.Or(im.Tint, 0xFFFFFF))
+				}
+				all = append(all, es...)
+				continue
+			}
 			if im.cut && a.plain[im.Tex] == nil && a.nine[im.Tex] == nil {
 				a.wantPic(im) // the shown part of a picture (cutPicture): made next time
 				if im.whole == nil {
@@ -308,7 +317,7 @@ func (a *DrawAtlas) nineEmits(ni *nineInfo, im DrawImage, order int, onPicture b
 			}
 		}
 		if ni.r > 0 {
-			add(im.X+max(ni.l, im.W-ni.r), caps[1], 0xFFFFFF)
+			add(im.X+im.W-ni.r, caps[1], 0xFFFFFF) // over the left one in a box narrower than both
 		}
 	}
 	return out
@@ -326,6 +335,26 @@ func (a *DrawAtlas) nearestAlpha(v uint8) uint8 {
 		}
 	}
 	return best
+}
+
+// fillEmits are the white bars of a rect of one colour, a line's piece at a time.
+func (a *DrawAtlas) fillEmits(im DrawImage, alpha uint8, order int) []*uiEmit {
+	var out []*uiEmit
+	alpha = a.nearestAlpha(alpha)
+	for y := max(0, im.Y); y < im.Y+im.H; {
+		row, off := y/uiRow, y%uiRow
+		n := min(uiRow-off, im.Y+im.H-y)
+		x, left := im.X, im.W
+		for lw := 7; lw >= 0 && left > 0; lw-- {
+			for w := 1 << lw; left >= w; x, left = x+w, left-w {
+				if g, ok := a.bars[barKey{off, n, lw, alpha}]; ok {
+					out = append(out, &uiEmit{x: x, row: row, bottom: row, skip: off, h: n, order: order, text: string(g.r), advance: g.advance, color: 0xFFFFFF})
+				}
+			}
+		}
+		y += n
+	}
+	return out
 }
 
 func plainEmits(pi *plainInfo, im DrawImage, order int, fine bool) []*uiEmit {

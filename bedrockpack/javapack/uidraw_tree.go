@@ -33,6 +33,7 @@ import (
 
 // uiLib is every control definition of the packs' ui files, by "namespace.name".
 type uiLib struct {
+	paintPix     sync.Map                   // textures' pixels the paint list's translator read
 	letters, ten int                        // the packs' own letters and the MinecraftTen letters (uidraw_face.go), 0: none
 	uni          int                        // the letters of wide labels (uidraw_uni.go)
 	places       map[string]map[[3]int]bool // where the laid-out screens have each picture (place)
@@ -78,8 +79,8 @@ type uiTexture struct {
 	pack   int    // index in the pack stack of the pack data came from
 	nine   [4]int // left, top, right, bottom; all 0 when not nine-sliced
 	isNine bool
-	game   bool   // from the game's own pack: made only when a screen is seen to draw it
-	base   [2]int // base_size, 0 when not given
+	game   bool       // from the game's own pack: made only when a screen is seen to draw it
+	base   [2]float64 // base_size, 0 when not given
 }
 
 // bytes is the picture's file.
@@ -198,12 +199,18 @@ func loadUILibOn(game *Source, packs []*Source) *uiLib {
 				}
 			case ".json":
 				var meta struct {
-					Nine any    `json:"nineslice_size"`
-					Base [2]int `json:"base_size"`
+					Nine any        `json:"nineslice_size"`
+					Base [2]float64 `json:"base_size"`
+					Meta any        `json:"meta"`
 				}
 				f, _ := s.File(n)
 				if json.Unmarshal(stripJSON(f), &meta) == nil {
-					t.base = meta.Base
+					// The highest sidecar says it all; one with "meta" is an animation's and
+					// gives no slice.
+					t.base, t.nine, t.isNine = meta.Base, [4]int{}, false
+					if meta.Meta != nil {
+						meta.Nine, t.base = nil, [2]float64{}
+					}
 					switch v := meta.Nine.(type) {
 					case float64:
 						n := int(v)
@@ -466,6 +473,8 @@ type DrawList struct {
 	Hits   []DrawHit
 	// Ops is the draw order: an index into Images (>= 0) or into Texts (-1 - i).
 	Ops []int
+	// gs is the scale of the helper's paint list the screen is drawn from, 0 without one.
+	gs float64
 	// Missing names what could not be drawn (a game texture, a game control), for the log.
 	Missing []string
 }
@@ -605,6 +614,7 @@ type uiInst struct {
 }
 
 type uiBuild struct {
+	paint   *paintWalk // set: the screen is drawn from the helper's paint list
 	lib     *uiLib
 	data    *DrawData
 	missing []string
@@ -1935,6 +1945,10 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 			}
 			return list[i].order < list[j].order
 		})
+		if b.paint != nil {
+			b.paintMerge(out, list)
+			return
+		}
 		for _, d := range list {
 			out.Ops = append(out.Ops, d.op)
 		}
@@ -1944,11 +1958,16 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 		return
 	}
 	// Bedrock draws a control at alpha 0 (and everything under it) fully transparent; its click
-	// area stays.
+	// area stays. A paint list says for itself what is painted under one.
 	typ := n.typ
-	if n.ctl != nil && jsonui.EffAlpha(n.ctl) <= 0 && typ != "button" && typ != "jk_toggle" && typ != "edit_box" {
+	hidden := n.ctl != nil && jsonui.EffAlpha(n.ctl) <= 0
+	if hidden && b.paint == nil && typ != "button" && typ != "jk_toggle" && typ != "edit_box" {
 		typ = ""
 	}
+	if b.paint != nil && n.ctl != nil {
+		b.paint.reach(n)
+	}
+	had := [3]int{len(*acc), len(out.Images), len(out.Texts)}
 	if n.modal {
 		start := len(out.Texts)
 		defer func() { b.modalTexts = [2]int{start, len(out.Texts)} }()
@@ -2000,6 +2019,9 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 			tex = strings.ToLower(trimPicExt(tex))
 			if tex == "" || tex == "loading" || n.w < 1 || n.h < 1 {
 				return
+			}
+			if b.paint != nil && !b.paint.own(b.lib, n, tex) {
+				return // drawn from the paint list
 			}
 			y, h := n.y, n.h
 			sticks := false // out of the scrolling panel, and no frame: cut below
@@ -2089,7 +2111,7 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 	case "label":
 		func() {
 			t := DropUnassigned(b.labelText(n))
-			if !visibleText(t) || !lineShows(n.y) {
+			if b.paint != nil || !visibleText(t) || !lineShows(n.y) {
 				return
 			}
 			if f, ok := b.val(n, "font_scale_factor").(float64); ok && f <= 0 {
@@ -2202,7 +2224,9 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 		if b.data.ItemTexture != nil && inClip(n.y, n.h) && inBox(n.x, n.y, n.w, n.h) {
 			if v, err := strconv.ParseFloat(strings.TrimSpace(n.props["#jk_item"]), 64); err == nil && v > 0 {
 				if tex := b.data.ItemTexture(int(v)); tex != "" {
-					out.Images = append(out.Images, picture(strings.ToLower(tex), n.x, n.y, n.w, n.h, 0))
+					// The item renderer keeps the item's shape: fitted into the rect, centred.
+					side := math.Min(n.w, n.h)
+					out.Images = append(out.Images, picture(strings.ToLower(tex), n.x+(n.w-side)/2, n.y+(n.h-side)/2, side, side, 0))
 					*acc = append(*acc, uiDraw{layer, len(*acc), len(out.Images) - 1})
 				}
 			}
@@ -2287,6 +2311,14 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 					*acc = append(*acc, uiDraw{layer + 100, len(*acc), -len(out.Texts)})
 				}
 			}
+		}
+	}
+	if b.paint != nil && n.ctl != nil {
+		if hidden {
+			*acc, out.Images, out.Texts = (*acc)[:had[0]], out.Images[:had[1]], out.Texts[:had[2]]
+		}
+		for _, d := range (*acc)[had[0]:] {
+			b.paint.owner[d.order] = n.ctl
 		}
 	}
 	b.clickAreas(n, out, hits, layer, box)

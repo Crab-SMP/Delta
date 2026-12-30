@@ -341,6 +341,9 @@ func (lib *uiLib) engineLayout(d *DrawData, scale float64) (*DrawList, bool) {
 		return &DrawList{Missing: b.missing}, false
 	}
 	out := &DrawList{}
+	if cv.painted() {
+		b.paint = newPaintWalk(cv.laid)
+	}
 	b.emit(root, out, 0, nil)
 	if len(out.Images) == 0 {
 		return out, false
@@ -422,6 +425,9 @@ type engineConv struct {
 	laid   *perlinLaid // nil: the Go engine laid it out
 }
 
+// painted reports whether the screen is drawn from the helper's paint list.
+func (cv *engineConv) painted() bool { return cv.laid != nil && cv.laid.frame.Paint != nil }
+
 // helperState reports that the controls are laid out with the player's toggles and scroll
 // offsets already.
 func (cv *engineConv) helperState() bool { return cv.laid != nil && cv.laid.state }
@@ -490,7 +496,8 @@ func (cv *engineConv) node(c *jsonui.Control, game bool, clip *[4]float64) *uiIn
 	if cv.d.Custom != nil {
 		n.elem = elementOf(c)
 	}
-	if !engineKnown[c.Type] {
+	// An image_cycler is painted as the picture of its page.
+	if !engineKnown[c.Type] && !(c.Type == "image_cycler" && cv.painted()) {
 		cv.miss("control type " + c.Type)
 		return n
 	}
@@ -542,7 +549,7 @@ func (cv *engineConv) node(c *jsonui.Control, game bool, clip *[4]float64) *uiIn
 				}
 			}
 		}
-		return n
+		// Its children are drawn like any others (below).
 	case "toggle", "dropdown":
 		return cv.toggle(c, n, game, clip)
 	case "scroll_view":
@@ -909,6 +916,7 @@ func ownPictures(lib *uiLib, d *DrawData, out *DrawList) bool {
 		if im.cut && im.whole != nil {
 			tex = im.whole.Tex // a part of a picture counts as the picture
 		}
+		tex = pictureOf(tex) // and so does a variant of it
 		if im.W <= 0 || im.H <= 0 || buttons[tex] {
 			continue
 		}
