@@ -274,8 +274,19 @@ func (a *DrawAtlas) boundEmit(im DrawImage, order int) *uiEmit {
 	}
 	adv := int(0.5+float64(ref.Adv-1)*float64(size)/float64(gr.Size)) + 1
 	font, r := gr.glyph(ref.Group, size, lift, ref.R)
-	return &uiEmit{x: centred(im.at[0], im.at[2], im.X, im.W, size), row: line, bottom: line + 1, line: line, dy: -(size + lift - 11), h: size, order: order,
+	e := &uiEmit{x: centred(im.at[0], im.at[2], im.X, im.W, size), row: line, bottom: line + 1, line: line, dy: -(size + lift - 11), h: size, order: order,
 		text: string(r), advance: adv, color: 0xFFFFFF, font: font}
+	hang := &iconHang{y: max(0, top2/2), size: size, lifts: iconLifts,
+		apply: func(e *uiEmit, lift int) {
+			f, r := gr.glyph(ref.Group, size, lift, ref.R)
+			e.font, e.text = f, string(r)
+		},
+		want: func(int) {}}
+	e.hang = func(e *uiEmit, m int) bool {
+		a.wantPic(im) // a glyph this big cannot hang everywhere: cut at the lines it can
+		return hang.to(e, m)
+	}
+	return e
 }
 
 // boundSizes are the sizes bound folder pictures are drawn at: a box gets the biggest that fits.

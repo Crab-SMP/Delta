@@ -86,7 +86,9 @@ var itemLifts = []int{-4, -2, 0, 2}
 
 // plainLifts are the lifts every icon has at iconCell besides none: a server may name any icon, and until
 // a conversion makes it at its box's size (IconWants, PicWants) it is still drawn within two pixels of its middle.
-var plainLifts = []int{-3, 3}
+// Their tops are 5 and 2 pixels above the line's top and 1 below it: every third row, and the last
+// hangs from the line its top is on, for an icon something is drawn over (iconHang).
+var plainLifts = []int{-3, -6}
 
 // plainFont is the font of the packs' own icons at one of plainLifts (none: IconFont).
 func plainFont(lift int) string {

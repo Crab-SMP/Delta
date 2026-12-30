@@ -2,6 +2,7 @@ package javapack
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,10 +15,14 @@ import (
 // texts in order, each moved to its place with spaces; every line is exactly as wide as the
 // screen plus one, so the client neither wraps nor narrows them.
 //
-// A glyph sits on the line it starts in, dy pixels below the line's top. Lines are drawn top to
-// bottom, so a glyph that reaches into the next line would be drawn over by what that line draws
-// first; such earlier glyphs are moved up to the later one's line (a bigger dy) when they
-// overlap, as Canvas does.
+// A glyph sits on the line it starts in, dy pixels below the line's top. Java draws the lines top
+// to bottom, each a text of its own (a later text that overlaps an earlier one goes above it),
+// and a line's glyphs in string order, also across fonts and sheets (26.3: GuiRenderer keeps the
+// order glyphs are submitted in). So a glyph that reaches into the next line would be drawn over
+// by what that line draws; such earlier glyphs are moved up to the later one's line (a bigger dy)
+// when they overlap, as Canvas does. An icon is one glyph that stands above its line: when
+// something drawn after it lies on it from an upper line, it takes a font that hangs it from
+// that line (iconHang).
 
 // DrawRun is a piece of a line of one style.
 type DrawRun struct {
@@ -65,6 +70,9 @@ type uiEmit struct {
 	uni                bool // unifont symbols: the client may give them other widths
 	// font: a glyph of a font of its own (a game icon), drawn where its font puts it.
 	font string
+	// hang puts an icon on line m or the one under it, so that what line m draws is painted over
+	// it (iconHang); false when it has no font that does it better than the one it is in.
+	hang func(e *uiEmit, m int) bool
 }
 
 func (e *uiEmit) drawDY() int { return e.dy + uiRow*(e.row-e.line) }
@@ -79,6 +87,19 @@ func (e *uiEmit) overlapsY(o *uiEmit) bool {
 		h2 = uiRow
 	}
 	return t1 < t2+h2 && t2 < t1+h1
+}
+
+// sharedRows is how many rows of pixels the two glyphs both cover.
+func (e *uiEmit) sharedRows(o *uiEmit) int {
+	t1, t2 := e.row*uiRow+e.dy+e.skip, o.row*uiRow+o.dy+o.skip
+	h1, h2 := e.h, o.h
+	if h1 <= 0 {
+		h1 = uiRow
+	}
+	if h2 <= 0 {
+		h2 = uiRow
+	}
+	return min(t1+h1, t2+h2) - max(t1, t2)
 }
 
 func (e *uiEmit) overlapsX(o *uiEmit) bool {
@@ -550,8 +571,87 @@ func (a *DrawAtlas) iconEmit(im DrawImage, order int) *uiEmit {
 		font, c = gameFontAt(idx, a.gameVariants[iconVariant{size, lift - size + 11}])
 		adv = uint8(int(0.5+float64(int(adv)-1)*float64(size)/iconCell) + 1) // as the client rounds a scaled glyph
 	}
-	return &uiEmit{x: centred(im.at[0], im.at[2], im.X, im.W, size), row: line, bottom: line + max(0, (size-lift-1)/uiRow), line: line, dy: -lift, h: size, order: order, text: string(c), advance: int(adv),
+	e := &uiEmit{x: centred(im.at[0], im.at[2], im.X, im.W, size), row: line, bottom: line + max(0, (size-lift-1)/uiRow), line: line, dy: -lift, h: size, order: order, text: string(c), advance: int(adv),
 		color: 0xFFFFFF, font: font}
+	var lifts []int // the lifts the texture has a glyph of at this size
+	for v := range a.have[idx] {
+		if v.size == size {
+			lifts = append(lifts, v.lift)
+		}
+	}
+	if size == iconCell {
+		lifts = append(lifts, 0)
+	}
+	slices.Sort(lifts)
+	e.hang = (&iconHang{y: max(0, centred(im.at[1], im.at[3], im.Y, im.H, size)), size: size, lifts: lifts,
+		apply: func(e *uiEmit, lift int) {
+			f, r := gameFont(idx)
+			if size != iconCell || lift != 0 {
+				f, r = gameFontAt(idx, a.gameVariants[iconVariant{size, lift}])
+			}
+			e.font, e.text = f, string(r)
+		},
+		want: func(lift int) {
+			if size >= 6 && a.have != nil {
+				a.want(idx, iconVariant{size, lift})
+			}
+		}}).to
+	return e
+}
+
+// iconHang is what an icon needs to change its line: a font says how far above the line its
+// glyph stands, so an icon can only be where one of its fonts puts it.
+type iconHang struct {
+	y, size int   // the top the layout has it at, and its height
+	lifts   []int // the lifts it has a glyph of: its top is 11 - size - lift below its line's top
+	apply   func(e *uiEmit, lift int)
+	want    func(lift int) // a lift for the next conversion
+}
+
+// iconStep is how many pixels an icon moves to be painted in order.
+const iconStep = 4
+
+// to puts e, whose raised part is under what line m draws, on line m or the one under it: the
+// place with the fewest pixels wrong, counting how far the icon moves and, twice, how many of its
+// rows stay above its line (a strip missing from a cover shows more than a step). It moves at
+// most iconStep. Its foot stays within uiMaxDY of the line, so that what lies under it on
+// lower lines can still be moved up to it.
+func (h *iconHang) to(e *uiEmit, m int) bool {
+	wrong := func(line, top int) int { // top: the glyph's, below its line's top
+		step := abs(line*uiRow + top - h.y)
+		if step > iconStep {
+			return 1 << 30
+		}
+		return step + 2*max(0, -top)
+	}
+	cur := abs(e.line*uiRow+e.dy-h.y) + 2*max(0, -e.dy)
+	best, line, lift := cur, 0, 0
+	for l := m; l <= min(m+1, e.line); l++ {
+		for _, k := range h.lifts {
+			if top := iconCell - 5 - h.size - k; top+h.size <= uiMaxDY+1 {
+				if w := wrong(l, top); w < best {
+					best, line, lift = w, l, k
+				}
+			}
+		}
+	}
+	// The place a font made for it would give.
+	ideal, idealLift := best, 0
+	for l := m; l <= min(m+1, e.line); l++ {
+		if top := min(h.y-l*uiRow, uiMaxDY+1-h.size); top >= 7-h.size && wrong(l, top) < ideal {
+			ideal, idealLift = wrong(l, top), iconCell-5-h.size-top
+		}
+	}
+	if ideal < best {
+		h.want(idealLift)
+	}
+	if best >= cur {
+		return false
+	}
+	h.apply(e, lift)
+	e.line, e.row, e.dy = line, line, iconCell-5-h.size-lift
+	e.bottom = line + max(0, (e.dy+h.size-1)/uiRow)
+	return true
 }
 
 // resolveLines moves earlier glyphs up to the line of later ones they are under, so the later
@@ -569,7 +669,11 @@ func resolveLines(all []*uiEmit, lines, maxDY int) {
 		changed = false
 		byRow := make([][]*uiEmit, lines)
 		for _, e := range all {
-			for r := max(0, e.line); r <= e.bottom && r < lines; r++ {
+			from := e.line
+			if !whole { // and the lines an icon or a text stands on above its own
+				from = min(from, max(0, e.row*uiRow+e.dy+e.skip)/uiRow)
+			}
+			for r := max(0, from); r <= e.bottom && r < lines; r++ {
 				byRow[r] = append(byRow[r], e)
 			}
 		}
@@ -584,6 +688,11 @@ func resolveLines(all []*uiEmit, lines, maxDY int) {
 						// them by sheet, not in order, so two glyphs that overlap go on one line,
 						// the upper one's, whichever is drawn first.
 						earlier, later = later, earlier
+					}
+					if !whole && earlier.hang != nil && earlier.order < later.order && earlier.line > later.line &&
+						earlier.overlapsX(later) && earlier.sharedRows(later) >= 2 {
+						changed = earlier.hang(earlier, later.line) || changed
+						continue
 					}
 					if earlier.font != "" || (!whole && earlier.order >= later.order) || earlier.line <= later.line || !earlier.overlapsX(later) || !earlier.overlapsY(later) {
 						if whole {
@@ -730,8 +839,12 @@ func (a *DrawAtlas) packIconEmit(im DrawImage, order int) *uiEmit {
 		adv = iconCell + 1
 	}
 	line, k := plainPlace(im.Y, im.H)
-	return &uiEmit{x: im.X + (im.W-iconCell)/2, row: line, bottom: line + 1, line: line, dy: 11 - iconCell - k, h: iconCell, order: order,
+	e := &uiEmit{x: im.X + (im.W-iconCell)/2, row: line, bottom: line + 1, line: line, dy: 11 - iconCell - k, h: iconCell, order: order,
 		text: string(c), advance: int(adv), color: 0xFFFFFF, font: plainFont(k)}
+	e.hang = (&iconHang{y: max(0, im.Y+(im.H-iconCell)/2), size: iconCell, lifts: append([]int{0}, plainLifts...),
+		apply: func(e *uiEmit, lift int) { e.font = plainFont(lift) },
+		want:  func(int) {}}).to // the picture is wanted already (emits): cut at the lines next time
+	return e
 }
 
 func (a *DrawAtlas) want(idx int, v iconVariant) {
