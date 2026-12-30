@@ -106,6 +106,7 @@ struct kept {
     std::unordered_map<std::string, int> radio;     // selected index by toggle group
     std::unordered_map<std::string, float> scroll;  // offset by scroll view path
     std::map<std::string, bool> toggles;            // the states set as control properties
+    jsonui::services::LaterViews later;             // what view bindings read of controls built after them
     bool show_all = false, defer_hidden = true;
 
     // The host services of the screen; they read radio and scroll at every layout.
@@ -122,6 +123,7 @@ struct kept {
         }
         svc.radioSelection = &radio;
         svc.scrollOffsets = &scroll;
+        svc.laterViews = &later;
         return svc;
     }
 };
@@ -131,13 +133,36 @@ std::string text_of(const value& props, const char* key) {
     return v && v->IsString() ? v->StringOrEmpty() : std::string();
 }
 
+// A view binding finds only controls built before its own, but the game reads later ones too (a tab
+// page's selection, written above its toggles): what those hold is kept and the screen laid out
+// again until it stays the same.
+const jsonui::frame& layout_settled(kept& k, jsonui::extent view) {
+    for (int pass = 0; pass < 4; ++pass) {
+        const auto& frame = k.screen->layout(view);
+        std::unordered_map<std::string, jsonui::bindings> bags;
+        if (!k.later.wanted.empty())
+            for (const auto& c : frame.controls) {
+                if (!k.later.wanted.contains(c.id) || bags.contains(c.id))
+                    continue;
+                auto& bag = bags[c.id];
+                for (const auto& [name, v] : c.property_bag.ObjectOrEmpty())
+                    bag.insert_or_assign(name, v);
+            }
+        if (bags == k.later.bags)
+            return frame;
+        k.later.bags = std::move(bags);
+        k.screen->set_services(k.services());
+    }
+    return k.screen->layout(view);
+}
+
 // The player's toggle states and the open dropdown's choice, set on the laid-out screen. A toggle
 // of a radio group is chosen through its group, any other has its #toggle_state set. Laid out again
 // while something changed: a state can bring up controls with toggles of their own.
 void set_toggles(kept& k, const value* choice, const std::map<std::string, bool>& states, jsonui::extent view,
                  double settle) {
     for (int pass = 0; pass < 4; ++pass) {
-        const auto& frame = k.screen->layout(view);
+        const auto& frame = layout_settled(k, view);
         std::unordered_map<std::string, int> radio; // only what this request chooses
         std::vector<std::string> picked;
         std::vector<std::pair<std::string, int>> cleared;
@@ -387,7 +412,7 @@ struct helper {
                     screen.update(settle);
             }
         }
-        const auto& fr = screen.layout({w, h});
+        const auto& fr = layout_settled(k, {w, h});
         const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         std::string o;
         o.reserve(fr.controls.size() * 400);

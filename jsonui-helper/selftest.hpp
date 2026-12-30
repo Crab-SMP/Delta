@@ -53,6 +53,13 @@ inline const char* const screen = R"JSON({"namespace":"made",
     "anchor_from":"top_left","anchor_to":"top_left","offset":[70,85]}},
   {"item":{"type":"custom","renderer":"inventory_item_renderer","size":[16,16],
     "anchor_from":"top_left","anchor_to":"top_left","offset":[120,80]}},
+  {"early_state":{"type":"panel","size":[0,0],"bindings":[
+    {"binding_type":"view","source_control_name":"tab_a","source_property_name":"#toggle_state","target_property_name":"#a"},
+    {"binding_type":"view","source_control_name":"tab_b","source_property_name":"#toggle_state","target_property_name":"#b"}]}},
+  {"early_page":{"type":"panel","size":[100,12],"anchor_from":"top_left","anchor_to":"top_left","offset":[150,116],
+    "bindings":[{"binding_type":"view","source_control_name":"early_state","source_property_name":"#b",
+      "target_property_name":"#visible"}],
+    "controls":[{"early_text":{"type":"label","text":"early page"}}]}},
   {"tab_a":{"type":"toggle","size":[30,12],"toggle_name":"tab","radio_toggle_group":true,
     "toggle_group_forced_index":0,"toggle_group_default_selected":0,
     "checked_control":"on","unchecked_control":"off","anchor_from":"top_left","anchor_to":"top_left","offset":[10,100],
@@ -227,9 +234,12 @@ inline void state(session& s) {
     CHECK(control(after, "on", "flip") >= 0);
     // Bindings that read a toggle by source_control_name follow it.
     CHECK(control(after, "second_text") >= 0 && control(after, "detail_text") >= 0);
+    // So does a page written before the toggles it reads.
+    CHECK(control(before, "early_text") < 0 && control(after, "early_text") >= 0);
     // The screen is kept: without the states it is as before.
     const auto back = s.layout("");
     CHECK(control(back, "on", "tab_a") >= 0 && control(back, "off", "flip") >= 0);
+    CHECK(control(back, "early_text") < 0);
     CHECK(control(back, "second_text") < 0 && control(back, "detail_text") < 0);
 
     // A radio group alone, chosen and then left again on the kept screen.
