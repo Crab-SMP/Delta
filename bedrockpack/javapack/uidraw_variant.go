@@ -51,7 +51,11 @@ func (lib *uiLib) makeVariant(key string) *uiTexture {
 	}
 	out := &uiTexture{tga: false, nine: base.nine, isNine: base.isNine, game: base.game, base: base.base, rank: base.rank, pack: base.pack}
 	// base_size says how the slice's borders are measured in the part shown, so it is applied
-	// once that is cut, before any scale.
+	// once that is cut, before any scale. One of the picture's own size changes nothing, and
+	// must not stretch a part a scrolling panel left of the picture back to that size.
+	if !hasBase(out.base, img.Bounds().Dx(), img.Bounds().Dy()) {
+		out.base = [2]float64{}
+	}
 	applyOwnBase := func() {
 		if out.isNine {
 			img = applyBase(img, out.nine, out.base)

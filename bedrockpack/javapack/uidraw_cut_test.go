@@ -49,6 +49,20 @@ func TestCutFrame(t *testing.T) {
 	}
 }
 
+// A base_size of the picture's own size leaves a part of it as cut, not stretched back.
+func TestCutFrameWithOwnBaseSize(t *testing.T) {
+	lib := loadUILib([]*Source{{files: map[string][]byte{"ui/server_form.json": []byte(`{"namespace":"server_form"}`),
+		"textures/row.png": solidPNG(8, 8, color.NRGBA{255, 255, 255, 255}), "textures/row.json": []byte(`{"nineslice_size":2,"base_size":[8,8]}`)}}})
+	part := lib.cutFrame(picture("textures/row", 0, 40, 90, 6, 0), 0, 2)
+	v := lib.makeVariant(part.Tex)
+	if v == nil {
+		t.Fatalf("no variant for %+v", part)
+	}
+	if img := v.decode(); img == nil || img.Bounds().Dx() != 8 || img.Bounds().Dy() != 6 {
+		t.Fatalf("variant of %s is %v", part.Tex, img.Bounds())
+	}
+}
+
 // The whole picture behind a cut one stays with it when the drawn part of the screen is moved to
 // the dialog's corner.
 func TestCutPictureMovesWithTheScreen(t *testing.T) {
