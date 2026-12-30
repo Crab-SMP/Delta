@@ -171,7 +171,7 @@ func (v *HudView) perlinVals(out map[string]HudVal, g HudGlobals, at float64, ti
 		if !hudDraws(c) || tip && inHudFactory(info.paths[c]) != HudTip {
 			continue
 		}
-		hv := HudVal{Shown: jsonui.EffAlpha(c) > 0}
+		hv := HudVal{Shown: jsonui.EffAlpha(c) > 0, Color: hudBoundColour(c)}
 		if c.Type == "label" {
 			hv.Text = info.labels[c].text
 		}

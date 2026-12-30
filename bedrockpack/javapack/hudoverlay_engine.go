@@ -164,7 +164,7 @@ func (ui *hudUI) engineElems(cs []*jsonui.Control, own map[*jsonui.Control]strin
 				ui.report(c.Name, "picture whose texture a binding gives is not drawn")
 				continue
 			}
-			node := map[string]any{"texture": tex, "uv": c.Props["uv"], "uv_size": c.Props["uv_size"], "alpha": c.Alpha}
+			node := map[string]any{"texture": tex, "uv": c.Props["uv"], "uv_size": c.Props["uv_size"], "alpha": hudAlpha(c)}
 			for _, k := range []string{"nineslice_size", "tiled", "clip_ratio", "keep_ratio", "fill"} {
 				if v, ok := c.Props[k]; ok {
 					node[k] = v
@@ -172,9 +172,13 @@ func (ui *hudUI) engineElems(cs []*jsonui.Control, own map[*jsonui.Control]strin
 			}
 			ww, hh := w, h
 			ui.image(c.Name, node, nil, x, y, &ww, &hh, false, [2]float64{}, nil, layer)
+			colour := hudColour(c)
+			for i := n; i < len(ui.ov.Elems); i++ {
+				ui.ov.Elems[i].Color = colour
+			}
 		case "label":
 			node := map[string]any{"text": "-", "shadow": c.Props["shadow"], "font_scale_factor": jsonui.FontScale(c),
-				"text_alignment": jsonui.TextProp(c, "text_alignment"), "alpha": c.Alpha}
+				"text_alignment": jsonui.TextProp(c, "text_alignment"), "alpha": hudAlpha(c)}
 			col := jsonui.LabelColor(c)
 			node["color"] = []any{float64(col[0]) / 255, float64(col[1]) / 255, float64(col[2]) / 255}
 			if ft := jsonui.TextProp(c, "font_type"); ft != nil {
@@ -199,6 +203,41 @@ func (ui *hudUI) engineElems(cs []*jsonui.Control, own map[*jsonui.Control]strin
 	}
 }
 
+// hudAlpha is the alpha a control is drawn with, its parents' in it, and for a label its
+// colour's too. One drawn with none here (a binding's doing: HudView.Overlay hides it while it
+// has none) keeps its own.
+func hudAlpha(c *jsonui.Control) float64 {
+	a := jsonui.EffAlpha(c)
+	if a <= 0 {
+		a = c.Alpha
+	}
+	if v := jsonui.ColorValue(c); len(v) > 3 && c.Type == "label" {
+		if f, ok := v[3].(float64); ok && f > 0 {
+			a *= min(f, 1)
+		}
+	}
+	return a
+}
+
+// hudColour is a picture's colour, which multiplies its pixels ("" white).
+func hudColour(c *jsonui.Control) string {
+	col, ok := colourOf(jsonui.ColorValue(c))
+	if !ok || col == "#FFFFFF" {
+		return ""
+	}
+	return col
+}
+
+// hudBoundColour is the colour a binding gave a picture or label, "" none.
+func hudBoundColour(c *jsonui.Control) string {
+	_, bound := c.Bag["#color"]
+	if s, _ := c.Props["color"].(string); !bound && !strings.HasPrefix(s, "#") {
+		return ""
+	}
+	col, _ := colourOf(jsonui.ColorValue(c))
+	return col
+}
+
 // hudAutoSize reports whether a label's size on an axis follows its text.
 func hudAutoSize(c *jsonui.Control, ax int) bool {
 	sz, ok := c.Props["size"].([]any)
@@ -217,6 +256,9 @@ func hudAutoSize(c *jsonui.Control, ax int) bool {
 type HudVal struct {
 	Shown bool
 	Text  string
+	// Color is the colour a binding gives the control ("#RRGGBB", "": the one it was
+	// converted with).
+	Color string
 }
 
 // Overlay is what the packs' HUD controls show with these globals (by element path).
@@ -271,7 +313,7 @@ func (v *HudView) overlay(g HudGlobals, helper bool) map[string]HudVal {
 		if !hudDraws(c) {
 			continue
 		}
-		hv := HudVal{Shown: shownChain(c) && jsonui.EffAlpha(c) > 0}
+		hv := HudVal{Shown: shownChain(c) && jsonui.EffAlpha(c) > 0, Color: hudBoundColour(c)}
 		if c.Type == "label" {
 			hv.Text = s.LabelText(c)
 		}

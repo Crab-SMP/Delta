@@ -2,11 +2,11 @@ package javapack
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"image"
 	"image/draw"
-	"image/png"
 	"math"
 	"regexp"
 	"slices"
@@ -240,6 +240,9 @@ func (o *HudOverlay) Pieces(g HudGlobals, bar string) []HudPiece {
 		if o.Engine {
 			hv := vals[e.Path]
 			txt, ok = hv.Text, hv.Shown
+			if hv.Color != "" {
+				e.Color = hv.Color // a colour a binding gives
+			}
 		} else {
 			txt, ok = e.value(g)
 		}
@@ -251,7 +254,7 @@ func (o *HudOverlay) Pieces(g HudGlobals, bar string) []HudPiece {
 			if len(e.Files) > 0 {
 				glyph, adv = e.frame(g)
 			}
-			out = append(out, HudPiece{Text: glyph, Font: e.Font, Color: "#FFFFFF", NoShadow: true},
+			out = append(out, HudPiece{Text: glyph, Font: e.Font, Color: cmp.Or(e.Color, "#FFFFFF"), NoShadow: true},
 				HudPiece{Text: HudSpace(-adv), Font: HudSpaceFont})
 			continue
 		}
@@ -907,6 +910,26 @@ func (ui *hudUI) add(e HudElem, l hudLayout, layer float64) {
 	ui.order = append(ui.order, layer)
 }
 
+// picture is the picture a HUD control names, as the client takes it: the top pack's (the game's
+// UI pack below them), by the client's order of extensions (uidraw_picext.go). An item or block
+// texture no pack of the server's has is the client's own instead (file), as on drawn screens.
+// Both are empty when there is no such picture.
+func (ui *hudUI) picture(tex string) (img *image.NRGBA, file string) {
+	t := ui.b.lib().textures[strings.ToLower(trimPicExt(strings.TrimPrefix(tex, "/")))]
+	if t == nil || t.game {
+		if file = gamePicture(trimPicExt(tex)); file != "" {
+			return nil, file
+		}
+	}
+	if t == nil || t.rank == 0 {
+		return nil, ""
+	}
+	if img = t.decodeUpTo(4096); img == nil || img.Bounds().Dx() < 1 || img.Bounds().Dy() < 1 {
+		return nil, ""
+	}
+	return img, ""
+}
+
 // image adds a picture; true when its size (*w, *h) is known.
 func (ui *hudUI) image(name string, node, vars map[string]any, px, py lin, wp, hp *lin, auto bool, to [2]float64, scopes [][]HudOp, layer float64) bool {
 	w, h := *wp, *hp
@@ -915,33 +938,20 @@ func (ui *hudUI) image(name string, node, vars map[string]any, px, py lin, wp, h
 		ui.report(name, "picture without a fixed texture")
 		return false
 	}
-	data, tga, ok := ui.b.findTextureIn("", tex)
-	if !ok {
-		if file := gamePicture(tex); file != "" && !auto {
+	src, own := ui.picture(tex)
+	if src == nil {
+		if own != "" && !auto {
 			a, ok := value(node, vars, "alpha").(float64)
 			if !ok {
 				a = 1
 			}
-			ui.gamePictures(HudElem{Name: name, Files: []string{file}, Scopes: scopes},
+			ui.gamePictures(HudElem{Name: name, Files: []string{own}, Scopes: scopes},
 				px.add(w.mul(-to[0])), py.add(h.mul(-to[1])), w, h, a, layer)
 			return true
 		}
 		ui.report(name, "texture %s not in the pack", tex)
 		return false
 	}
-	var img image.Image
-	var err error
-	if tga {
-		img, err = decodeTGA(data)
-	} else {
-		img, err = png.Decode(bytes.NewReader(data))
-	}
-	if err != nil || img.Bounds().Dx() < 1 || img.Bounds().Dy() < 1 {
-		ui.report(name, "texture %s unreadable", tex)
-		return false
-	}
-	src := image.NewNRGBA(image.Rect(0, 0, img.Bounds().Dx(), img.Bounds().Dy()))
-	draw.Draw(src, src.Bounds(), img, img.Bounds().Min, draw.Src)
 	if u, us := value(node, vars, "uv"), value(node, vars, "uv_size"); u != nil && us != nil {
 		ux, uy, ok1 := pair(u)
 		uw, uh, ok2 := pair(us)
@@ -996,6 +1006,9 @@ func (ui *hudUI) image(name string, node, vars map[string]any, px, py lin, wp, h
 	}
 	e := HudElem{Name: name, Image: true, Advance: trim + 1, Scopes: scopes, Font: Namespace + ":hud/e" + strconv.Itoa(k)}
 	e.Tex, e.GlyphH = "hud/"+file, gh
+	if c, ok := colourOf(value(node, vars, "color")); ok {
+		e.Color = c
+	}
 	ui.add(e, hudLayout{
 		x: px.add(w.mul(-to[0])), y: py.add(h.mul(-to[1])),
 		sx:    "(" + w.glsl("ui.x") + "/" + glslFloat(float64(gw)) + ")",
