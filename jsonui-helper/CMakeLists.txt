@@ -10,14 +10,25 @@ set(PERLIN_JSONUI_COMMIT 8e9c1b06e58b44b042fee6c168c2b60355ab441d)
 set(JSONUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(JSONUI_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 set(JSONUI_DOWNLOAD_FONTS OFF CACHE BOOL "" FORCE) # Delta gives it the game's own fonts
+# Built from a copy with patches/*.patch applied (cmake/PatchJsonui.cmake): they let the helper
+# record what the engine's rasterizer paints (hooks/paint_hooks.hpp).
+include(cmake/PatchJsonui.cmake)
 if(PERLIN_JSONUI_SOURCE)
-  add_subdirectory(${PERLIN_JSONUI_SOURCE} perlin-jsonui)
+  get_filename_component(perlin "${PERLIN_JSONUI_SOURCE}" ABSOLUTE)
 else()
-  FetchContent_Declare(perlin_jsonui GIT_REPOSITORY https://github.com/ezchr/jsonui.git GIT_TAG ${PERLIN_JSONUI_COMMIT})
+  # SOURCE_SUBDIR names nothing: the sources are only fetched here.
+  FetchContent_Declare(perlin_jsonui GIT_REPOSITORY https://github.com/ezchr/jsonui.git GIT_TAG ${PERLIN_JSONUI_COMMIT}
+    SOURCE_SUBDIR fetch-only)
   FetchContent_MakeAvailable(perlin_jsonui)
+  set(perlin ${perlin_jsonui_SOURCE_DIR})
 endif()
+delta_patch_jsonui(${perlin} patched)
+add_subdirectory(${patched} perlin-jsonui)
+target_include_directories(jsonui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/hooks)
 add_executable(delta-jsonui main.cpp)
 target_link_libraries(delta-jsonui PRIVATE jsonui)
+# The helper paints its list again to check it (--check), with the engine's own canvas.
+target_include_directories(delta-jsonui PRIVATE hooks ${patched}/src/render)
 target_compile_features(delta-jsonui PRIVATE cxx_std_23)
 if(NOT MSVC AND NOT DELTA_JSONUI_ZIG)
   target_link_options(delta-jsonui PRIVATE -static-libstdc++ -static-libgcc)

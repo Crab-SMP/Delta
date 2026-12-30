@@ -15,6 +15,10 @@ Build (CMake 3.25+, a C++23 compiler, network for the pinned jsonui sources):
     cmake -S jsonui-helper -B build/jsonui-linux -G Ninja -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_TOOLCHAIN_FILE=jsonui-helper/cmake/zig-linux-x86_64.cmake -DZIG=zig
 
+The engine is built from a copy with `patches/*.patch` applied (`cmake/PatchJsonui.cmake`), also
+with `-DPERLIN_JSONUI_SOURCE=<checkout>`, which is left as it is. The configure step stops if a
+patch no longer fits the engine.
+
 Install: put `delta-jsonui` (`delta-jsonui.exe`) next to Delta's executable (`plugins/delta/` for the
 Beacon plugin, beside `formlab.exe` for formlab), and the game's fonts beside it in `jsonui-fonts/`:
 

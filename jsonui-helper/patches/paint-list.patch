@@ -1,0 +1,79 @@
+diff --git a/src/render/Canvas.hpp b/src/render/Canvas.hpp
+index e817c02..8549830 100644
+--- a/src/render/Canvas.hpp
++++ b/src/render/Canvas.hpp
+@@ -4,4 +4,5 @@
+ #include <jsonui/image.hpp>
+ #include <jsonui/value.hpp>
++#include "paint_hooks.hpp"
+ 
+ #include <algorithm>
+@@ -117,4 +118,6 @@ struct canvas {
+         if (area.empty() || c.a <= 0)
+             return;
++        if (delta_paint::active)
++            return delta_paint::fill(snap(dst), clip, c);
+         for (int y = area.y0; y < area.y1; ++y)
+             for (int x = area.x0; x < area.x1; ++x)
+@@ -125,4 +128,6 @@ struct canvas {
+     void textured(rect dst, rect src, const image& tex, irect clip, rgba tint, bool bilinear, bool grayscale,
+                   sample_mode mode = sample_mode::color, float shear = 0) {
++        if (delta_paint::active)
++            return delta_paint::textured(snap(dst), dst, src, tex, clip, tint, bilinear, grayscale, mode, shear, gs);
+         if (tex.empty() || dst.width <= 0 || dst.height <= 0 ||
+             tint.a <= 0)
+diff --git a/src/render/Raster.cpp b/src/render/Raster.cpp
+index 18f4c56..59eba48 100644
+--- a/src/render/Raster.cpp
++++ b/src/render/Raster.cpp
+@@ -64,9 +64,10 @@ void renderer::render_into(image& target, const frame& scene, const render_optio
+         }
+     }
+-    canvas cv{target, gs, {0, 0, target.width, target.height}};
++    canvas cv{target, gs, delta_paint::bounds(irect{0, 0, target.width, target.height})};
+     for (const auto& draw : scene.draws) {
+         if (draw.control_index >= scene.controls.size())
+             continue;
+         const auto& c = scene.controls[draw.control_index];
++        delta_paint::control(draw.control_index);
+         if (c.alpha <= 0 || c.bounds.width <= 0 || c.bounds.height <= 0)
+             continue;
+@@ -81,5 +82,5 @@ void renderer::render_into(image& target, const frame& scene, const render_optio
+             const auto provider = texture_file_system(p);
+             const auto tex = resources_->texture(ref->StringOrEmpty(), provider);
+-            const auto pixels = tex ? resources_->pixels(ref->StringOrEmpty(), provider) : nullptr;
++            const auto pixels = tex ? delta_paint::pixels(*resources_, ref->StringOrEmpty(), provider, *tex) : nullptr;
+             if (!tex || !pixels) {
+                 ++stats_.missing_textures;
+@@ -143,4 +144,5 @@ void renderer::render_into(image& target, const frame& scene, const render_optio
+             for (const auto& q : layout.quads) {
+                 const rect dst{ox + q.dst.x, oy + q.dst.y, q.dst.width, q.dst.height};
++                delta_paint::glyph(&q - layout.quads.data());
+                 const auto tint = unpack(q.color);
+                 if (q.kind == glyph_kind::solid) {
+@@ -205,4 +207,5 @@ void renderer::render_into(image& target, const frame& scene, const render_optio
+                 const auto full = cv.snap(c.bounds);
+                 const auto box = intersect(full, clip);
++                if (!delta_paint::gradient(full, clip, c1, c2, horizontal, c.alpha))
+                 for (int y = box.y0; y < box.y1; ++y)
+                     for (int x = box.x0; x < box.x1; ++x) {
+diff --git a/src/text/Fonts.cpp b/src/text/Fonts.cpp
+index e6d7127..174d127 100644
+--- a/src/text/Fonts.cpp
++++ b/src/text/Fonts.cpp
+@@ -3,4 +3,5 @@
+ #include <jsonui/text.hpp>
+ #include <jsonui/value.hpp>
++#include "paint_hooks.hpp"
+ 
+ #include <jsonui/font8x8.hpp>
+@@ -1627,7 +1628,9 @@ text_layout font_system::layout_impl(std::string_view text, const text_style& st
+                     q.smooth = g.smooth_bitmap;
+                     q.shadow = shadow;
++                    delta_paint::glyph_laid(out.quads.size(), l, g, random, delta, false);
+                     out.quads.push_back(q);
+                     if (l.format.bold) {
+                         q.dst.x += (g.ascii ? 1.f : .5f) * scale;
++                        delta_paint::glyph_laid(out.quads.size(), l, g, random, delta, true);
+                         out.quads.push_back(q);
+                     }
