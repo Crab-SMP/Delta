@@ -2120,9 +2120,11 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 	case "label":
 		func() {
 			t := DropUnassigned(b.labelText(n))
-			if b.paint != nil || !visibleText(t) || !lineShows(n.y) {
+			if b.paint != nil || !visibleText(t) {
 				return
 			}
+			// Each line is kept or left out on its own below: a text scrolled past its first line
+			// still shows the rest.
 			if f, ok := b.val(n, "font_scale_factor").(float64); ok && f <= 0 {
 				return // a label at scale 0: Bedrock draws nothing (a button's name kept as data)
 			}
