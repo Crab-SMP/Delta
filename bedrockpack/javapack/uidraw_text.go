@@ -78,7 +78,29 @@ func sizedLineHeight(ts int) int {
 	return lineHeight
 }
 
+// unifontAdvance is the advance the client's unifont gives a character the width tables lack:
+// its CJK, kana and Hangul ranges are set to their full cells (size_overrides of the client's
+// include/unifont.json; unihex advances are width/2+1).
+func unifontAdvance(r rune) int {
+	switch {
+	case r >= 0xAC00 && r <= 0xD7AF:
+		return 8
+	case r >= 0x1100 && r <= 0x11FF, r >= 0x3001 && r <= 0x30FF, r >= 0x3130 && r <= 0x318F,
+		r >= 0x3200 && r <= 0x9FFF, r >= 0xA960 && r <= 0xA97F, r >= 0xD7B0 && r <= 0xD7FF,
+		r >= 0xF900 && r <= 0xFAFF, r >= 0xFF01 && r <= 0xFF5E, r >= 0x20000 && r <= 0x3FFFF:
+		return 9
+	}
+	return 6
+}
+
+// unifontDraws reports whether the client's unifont has r: any assigned character outside the
+// private use areas.
+func unifontDraws(r rune) bool { return unicode.IsGraphic(r) }
+
 func runeAdvance(r rune, bold bool, ts int) int {
+	if r == 0xa0 { // a space that does not break: the client's own is as wide
+		r = ' '
+	}
 	if f := faceOf(ts); f != nil {
 		if w, ok := f.adv[sizeOf(ts)][r]; ok {
 			if bold {
@@ -98,7 +120,7 @@ func runeAdvance(r rune, bold bool, ts int) int {
 		w, ok = uiUniWidths()[r]
 	}
 	if !ok {
-		w = 6
+		w = unifontAdvance(r)
 	}
 	// The client gives a bold space its extra pixel as well.
 	if bold {

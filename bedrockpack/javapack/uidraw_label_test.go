@@ -28,3 +28,18 @@ func TestResolvedLabelTextIsLiteral(t *testing.T) {
 		}
 	}
 }
+
+// Scripts the letter sheets lack are drawn with the client's unifont at its widths, not as '?';
+// a space that does not break is a space.
+func TestOtherScriptsUseUnifont(t *testing.T) {
+	es := textEmits(DrawText{X: 0, Y: 0, W: 100, Text: "a\u00a0\u4e2d\uac00", Color: [3]float64{1, 1, 1}}, 0)
+	if len(es) != 2 || es[0].text != "a " || es[1].text != "\u4e2d\uac00" || !es[1].uni || es[1].x != es[0].x+es[0].advance || es[1].advance != 17 {
+		for _, e := range es {
+			t.Logf("%+v", *e)
+		}
+		t.Fatal("runs")
+	}
+	if w := textWidth("a\u00a0b", textNormal); w != textWidth("a b", textNormal) {
+		t.Errorf("no-break space width %d", w)
+	}
+}

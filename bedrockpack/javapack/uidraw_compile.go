@@ -475,9 +475,17 @@ func textEmits(t DrawText, order int) []*uiEmit {
 			}
 		}
 		for _, r := range run.Text {
+			if r == 0xa0 {
+				r = ' '
+			}
 			u := uniGlyph(r) && !inSheet(t.Size, r)
 			if !u && !glyphKnown(r) && !inSheet(t.Size, r) {
-				r = '?'
+				// Other scripts (CJK, Hangul, Arabic, ...): the client's unifont has them.
+				if unifontDraws(r) {
+					u = true
+				} else {
+					r = '?'
+				}
 			}
 			if u != uni {
 				flush()
