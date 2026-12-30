@@ -19,6 +19,9 @@ The engine is built from a copy with `patches/*.patch` applied (`cmake/PatchJson
 with `-DPERLIN_JSONUI_SOURCE=<checkout>`, which is left as it is. The configure step stops if a
 patch no longer fits the engine.
 
+`delta-jsonui --check [dir]` is the self-test: made-up screens through the protocol, every paint
+list painted again and compared with a render of the same frame.
+
 Install: put `delta-jsonui` (`delta-jsonui.exe`) next to Delta's executable (`plugins/delta/` for the
 Beacon plugin, beside `formlab.exe` for formlab), and the game's fonts beside it in `jsonui-fonts/`:
 

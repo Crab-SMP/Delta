@@ -15,7 +15,9 @@
 //
 // What the player changed on the screen goes into the layout (the load reply's feature "state"):
 // "toggles":{"<toggle_name>#<forced index>":true|false} and "scroll":{"<scroll_view path>":offset},
-// the offset in GUI units.
+// the offset in GUI units. "paint":{"gs":1,"all":false} asks for what Perlin's rasterizer would
+// paint at that GUI scale (feature "paint", see paint.hpp); "check":true with it has the helper
+// paint that list again and compare it with a render (the self-test: delta-jsonui --check [dir]).
 //
 // A layout answers with the laid-out control tree in paint order: per control its parent index,
 // id, instance path, type, collection and index, layer, rect and clip (GUI units), alpha, enabled,
@@ -24,6 +26,10 @@
 #include <jsonui/jsonui.hpp>
 #include <jsonui/assets.hpp>
 #include <jsonui/sprite.hpp>
+
+#include "json.hpp"
+#include "paint.hpp"
+#include "selftest.hpp"
 
 #include <chrono>
 #include <cmath>
@@ -43,26 +49,6 @@
 namespace {
 using jsonui::value;
 
-void esc(std::string& o, const std::string& s) {
-    o += '"';
-    for (unsigned char c : s) {
-        if (c == '"' || c == '\\') {
-            o += '\\';
-            o += static_cast<char>(c);
-        } else if (c < 32) {
-            char b[8];
-            std::snprintf(b, sizeof b, "\\u%04x", c);
-            o += b;
-        } else
-            o += static_cast<char>(c);
-    }
-    o += '"';
-}
-void num(std::string& o, double v) {
-    char b[32];
-    std::snprintf(b, sizeof b, "%.6g", std::isfinite(v) ? v : 0.0);
-    o += b;
-}
 std::string error(const std::string& e) {
     std::string o = "{\"ok\":false,\"error\":";
     esc(o, e);
@@ -259,7 +245,7 @@ struct helper {
             prebuildMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         }
         std::string o = ok ? "{\"ok\":true" : "{\"ok\":false,\"error\":\"load_packs failed\"";
-        o += ",\"proto\":2,\"features\":[\"state\"]";
+        o += ",\"proto\":2,\"features\":[\"state\",\"paint\"]";
         o += ",\"prebuilt\":" + std::to_string(prebuilt) + ",\"prebuild_ms\":";
         num(o, prebuildMs);
         o += ",\"fonts\":";
@@ -498,7 +484,10 @@ struct helper {
             o += i ? "," : "";
             o += std::to_string(fr.draws[i].control_index);
         }
-        o += "],\"missing\":[";
+        o += ']';
+        if (const auto* want = get(req, "paint"); want && want->IsObject())
+            paint_of(o, fr, *want, get(req, "check") && get(req, "check")->BoolOr(false));
+        o += ",\"missing\":[";
         int n = 0;
         for (const auto& m : screen.report().missingControls) {
             if (n >= 50)
@@ -508,7 +497,52 @@ struct helper {
         }
         return o + "]}";
     }
+
+    // The reply's "paint" (and "check") for a frame.
+    void paint_of(std::string& o, const jsonui::frame& frame, const value& want, bool check) {
+        const auto* g = want.Find("gs");
+        const float gs = static_cast<float>(g ? g->NumberOr(1) : 1);
+        const auto* a = want.Find("all");
+        const bool all = a && a->BoolOr(false);
+        if (!std::isfinite(gs) || gs <= 0 || gs > 8 || !ctx->resources())
+            return;
+        jsonui::renderer renderer(ctx->resources(), ctx->fonts());
+        jsonui::image scratch;
+        jsonui::frame full;
+        if (all)
+            full = paint::whole(frame);
+        const auto& shown = all ? full : frame;
+        const auto recorded = paint::record(renderer, shown, gs, all, scratch);
+        o += ",\"paint\":";
+        paint::writer{o, shown, recorded, *ctx->resources(), gs, all}.write();
+        if (check && !all) {
+            o += ",\"check\":";
+            paint::check(o, renderer, frame, recorded, scratch, *ctx->resources(), *ctx->fonts(), gs);
+        }
+    }
 };
+
+// A request line's reply line.
+std::string handle(helper& h, const std::string& line, bool& quit) {
+    try {
+        value req;
+        std::string err;
+        if (!value::Parse(line, req, err))
+            return error("bad request: " + err);
+        const std::string op = get(req, "op") ? get(req, "op")->StringOrEmpty() : "";
+        if (op == "load")
+            return h.load(req);
+        if (op == "layout")
+            return h.layout(req);
+        if (op == "quit") {
+            quit = true;
+            return {};
+        }
+        return error("unknown op " + op);
+    } catch (const std::exception& e) {
+        return error(e.what());
+    }
+}
 }
 
 int main(int argc, char** argv) {
@@ -544,31 +578,18 @@ int main(int argc, char** argv) {
         std::cout << n << " font files\n";
         return n ? 0 : 1;
     }
-    std::ios::sync_with_stdio(false);
     helper h;
+    bool quit = false;
+    if (argc > 1 && std::string_view(argv[1]) == "--check")
+        return selftest([&](const std::string& line) { return handle(h, line, quit); },
+                        argc > 2 ? std::filesystem::u8path(argv[2]) : std::filesystem::path());
+    std::ios::sync_with_stdio(false);
     for (std::string line; std::getline(std::cin, line);) {
         if (line.empty())
             continue;
-        std::string out;
-        try {
-            value req;
-            std::string err;
-            if (!value::Parse(line, req, err))
-                out = error("bad request: " + err);
-            else {
-                const std::string op = get(req, "op") ? get(req, "op")->StringOrEmpty() : "";
-                if (op == "load")
-                    out = h.load(req);
-                else if (op == "layout")
-                    out = h.layout(req);
-                else if (op == "quit")
-                    return 0;
-                else
-                    out = error("unknown op " + op);
-            }
-        } catch (const std::exception& e) {
-            out = error(e.what());
-        }
+        const auto out = handle(h, line, quit);
+        if (quit)
+            break;
         std::cout << out << '\n' << std::flush;
     }
     return 0;
