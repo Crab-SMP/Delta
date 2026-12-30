@@ -330,6 +330,13 @@ func (b *uiBuild) paintQuads(out *DrawList, ops []*paintOp) {
 	// scrolling panel); a cut across is drawn part by part.
 	if key, rect, ok := b.paintNine(tex, t, tw, th, quads); ok && bounds[0] == rect[0] && bounds[2] == rect[0]+rect[2] {
 		im := picture(key, rect[0], bounds[1], rect[2], bounds[3]-bounds[1], paintTint(paintRGB(quads[0].col)))
+		// A part of the frame (rows a scrolling panel hides are not in the list) has glyphs
+		// once a form asked for it; the whole frame, closed, stands in until then.
+		if t.isNine && strings.Contains(key, "#c") {
+			whole := im
+			whole.Tex = tex
+			im.cut, im.whole = true, &whole
+		}
 		if top, bottom := round(bounds[1]-rect[1]), round(rect[1]+rect[3]-bounds[3]); top > 0 || bottom > 0 {
 			im = b.lib.cutFrame(im, max(0, top), max(0, bottom))
 		}
@@ -495,16 +502,6 @@ func (b *uiBuild) paintNine(tex string, t *uiTexture, tw, th int, quads []paintQ
 			return "", none, false
 		}
 	}
-	for i := 1; i < nx; i++ {
-		if math.Abs(cols[i-1][0]+cols[i-1][1]-cols[i][0]) > 0.01 {
-			return "", none, false // tiles, not parts side by side
-		}
-	}
-	for j := 1; j < ny; j++ {
-		if math.Abs(rows[j-1][0]+rows[j-1][1]-rows[j][0]) > 0.01 {
-			return "", none, false
-		}
-	}
 	u0, v0 := int(math.Round(cols[0][0])), int(math.Round(rows[0][0]))
 	u1, v1 := int(math.Round(cols[nx-1][0]+cols[nx-1][1])), int(math.Round(rows[ny-1][0]+rows[ny-1][1]))
 	if u0 < 0 || v0 < 0 || u1 > tw || v1 > th || u1 <= u0 || v1 <= v0 {
@@ -520,6 +517,21 @@ func (b *uiBuild) paintNine(tex string, t *uiTexture, tw, th int, quads []paintQ
 				round(float64(std[2]) * float64(u1-u0) / t.base[0]), round(float64(std[3]) * float64(v1-v0) / t.base[1])}
 		}
 	}
+	// The parts must lie side by side in the texture (else they are tiles), but for the two
+	// borders of a frame as small as they are, whose middle is not drawn.
+	joined := func(spans [][2]float64, lo, hi int) bool {
+		for i := 1; i < len(spans); i++ {
+			gap := spans[i][0] - (spans[i-1][0] + spans[i-1][1])
+			borders := len(spans) == 2 && lo > 0 && hi > 0 && round(spans[0][1]) == lo && round(spans[1][1]) == hi
+			if math.Abs(gap) > 0.01 && !(borders && gap > 0) {
+				return false
+			}
+		}
+		return true
+	}
+	if !joined(cols[:nx], std[0], std[2]) || !joined(rows[:ny], std[1], std[3]) {
+		return "", none, false
+	}
 	// Which of the cells are borders: with three, the outer two; with fewer, those as wide as
 	// the texture's own.
 	borders := func(spans [][2]float64, at []float64, lo, hi int) (a, z int, da, dz float64, ok bool) {
@@ -530,6 +542,8 @@ func (b *uiBuild) paintNine(tex string, t *uiTexture, tw, th int, quads []paintQ
 			first, last = true, true
 		case 2:
 			switch {
+			case lo > 0 && hi > 0 && size(0) == lo && size(1) == hi:
+				first, last = true, true
 			case lo > 0 && size(0) == lo && (hi == 0 || size(1) != hi):
 				first = true
 			case hi > 0 && size(1) == hi && (lo == 0 || size(0) != lo):

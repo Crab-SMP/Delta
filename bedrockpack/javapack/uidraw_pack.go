@@ -976,8 +976,9 @@ func seenImageSizes(lib *uiLib, menu string) map[string]map[[2]int]bool {
 			return
 		}
 		if dl.gs != 0 {
+			// And below, every picture at every scale the screen is shown at, as without a
+			// paint list: what the list shows of a screen depends on the form's data.
 			repaint(*d, dl, shownScales(dl, menu))
-			return
 		}
 		addIconBoxes(seen, dl, menu)
 		scales := shownScales(dl, menu)
@@ -1053,7 +1054,6 @@ func seenImageSizes(lib *uiLib, menu string) map[string]map[[2]int]bool {
 						scales = shownScales(dl, menu)
 					}
 					repaint(*d, dl, scales)
-					continue
 				}
 				addIconBoxes(seen, dl, menu)
 				for _, im := range dl.Images {
