@@ -311,9 +311,9 @@ func (lib *uiLib) engineLayout(d *DrawData, scale float64) (*DrawList, bool) {
 	cv := &engineConv{lib: lib, d: d, defs: defs, game: game, scale: scale, b: &uiBuild{lib: lib, data: d, elem: -1, scale: scale}}
 	// The screen drawn: the packs' form control (or content) where the client shows it.
 	var top *jsonui.Control
-	if ptop, labels, ok := lib.perlinScreen(d, scale, rootName == lib.formContent()); ok {
+	if laid, ok := lib.perlinScreen(d, scale, rootName == lib.formContent()); ok {
 		// Laid out by Perlin's jsonui (uidraw_perlin.go).
-		cv.labels, top = labels, ptop
+		cv.laid, cv.labels, top = laid, laid.labels, laid.top
 		if top == nil {
 			return &DrawList{Missing: []string{"form control " + rootName + " not shown"}}, false
 		}
@@ -419,7 +419,12 @@ type engineConv struct {
 	gameRef     string
 	// labels: the labels' texts and lines when Perlin's jsonui laid the screen out (s is nil then).
 	labels map[*jsonui.Control]perlinLabel
+	laid   *perlinLaid // nil: the Go engine laid it out
 }
+
+// helperState reports that the controls are laid out with the player's toggles and scroll
+// offsets already.
+func (cv *engineConv) helperState() bool { return cv.laid != nil && cv.laid.state }
 
 func (cv *engineConv) miss(what string) {
 	for _, m := range cv.missing {
@@ -639,13 +644,13 @@ func (cv *engineConv) toggle(c *jsonui.Control, n *uiInst, game bool, clip *[4]f
 			look[s] = true
 		}
 	}
-	want := "unchecked_control"
-	if state {
-		want = "checked_control"
+	// The helper lists the one look its own state shows (it was given the player's).
+	show := ""
+	if !cv.helperState() {
+		show = toggleLook(c, state)
 	}
-	show, _ := c.Props[want].(string)
 	for _, k := range c.Children {
-		if look[k.Name] && k.Name != show {
+		if !cv.helperState() && look[k.Name] && k.Name != show {
 			continue
 		}
 		if kn := cv.node(k, game, clip); kn != nil {
@@ -653,6 +658,23 @@ func (cv *engineConv) toggle(c *jsonui.Control, n *uiInst, game bool, clip *[4]f
 		}
 	}
 	return n
+}
+
+// toggleLook is the child that shows a toggle in that state: a disabled one's locked look when
+// it names one it has, else the checked or unchecked one. A helper without "state" lists only the
+// look of its own state, so the other one stands in where that is all there is.
+func toggleLook(c *jsonui.Control, state bool) string {
+	kind := "unchecked"
+	if state {
+		kind = "checked"
+	}
+	if !jsonui.Enabled(c) {
+		if s, _ := c.Props[kind+"_locked_control"].(string); s != "" && findKid(c, s) {
+			return s
+		}
+	}
+	s, _ := c.Props[kind+"_control"].(string)
+	return s
 }
 
 // elemToggle is the state of a toggle of a custom form's element (by the collection it is
@@ -706,12 +728,18 @@ func (cv *engineConv) scroll(c *jsonui.Control, n *uiInst, game bool, clip *[4]f
 	}
 	port, content := find("scroll_view_port"), find("scroll_content")
 	if content == nil {
+		content = port // the view port's own children are the content then
+	}
+	if content == nil {
 		return n
 	}
 	sc := cv.scale
 	view := [4]float64{c.Rect[0] * sc, c.Rect[1] * sc, c.Rect[2] * sc, c.Rect[3] * sc}
 	if port != nil {
 		view = [4]float64{port.Rect[0] * sc, port.Rect[1] * sc, port.Rect[2] * sc, port.Rect[3] * sc}
+	}
+	if cv.helperState() {
+		return cv.scrolled(c, n, content, view, game, clip)
 	}
 	step := 0
 	if cv.d.Scroll != nil {
@@ -737,6 +765,30 @@ func (cv *engineConv) scroll(c *jsonui.Control, n *uiInst, game bool, clip *[4]f
 	// they would sit on the rows' own click areas, which win.
 	n.x, n.y, n.w, n.h = c.Rect[0]*sc, view[1], c.Rect[2]*sc, view[3]
 	n.content = cv.contentInst
+	return n
+}
+
+// scrolled is scroll for a panel the helper scrolled itself: its content and bar are where the
+// player's offset puts them, only the cut to the view and the arrows are left.
+func (cv *engineConv) scrolled(c *jsonui.Control, n *uiInst, content *jsonui.Control, view [4]float64, game bool, clip *[4]float64) *uiInst {
+	// The bridge keeps the offset by the helper's path.
+	pc := &cv.laid.frame.Controls[c.ID]
+	n.key = pc.Path
+	var off, span float64 // drawn pixels
+	if len(pc.Scroll) == 2 {
+		off, span = pc.Scroll[0]*cv.laid.k, pc.Scroll[1]*cv.laid.k
+	}
+	cv.content = content
+	cv.contentInst = nil
+	for _, k := range c.Children {
+		if kn := cv.scrollKid(k, content, &view, 0, game, clip); kn != nil {
+			n.kids = append(n.kids, kn)
+		}
+	}
+	n.scrollY = off
+	n.x, n.y, n.w, n.h = c.Rect[0]*cv.scale, view[1], c.Rect[2]*cv.scale, view[3]
+	// The arrows go by how far there is to scroll, as the helper measured it.
+	n.content = &uiInst{visible: true, h: view[3] + span}
 	return n
 }
 

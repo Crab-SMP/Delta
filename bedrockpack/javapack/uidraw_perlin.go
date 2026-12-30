@@ -40,14 +40,21 @@ var JSONUILog = func(msg string) { log.Println(msg) }
 const jsonuiHelperName = "delta-jsonui"
 
 type perlinProc struct {
-	mu   sync.Mutex
-	cmd  *exec.Cmd
-	in   io.WriteCloser
-	out  *bufio.Reader
-	key  string  // the pack set loaded
-	rise float64 // the engine's letters below a label's top, GUI units of text of the game's size
-	used time.Time
+	mu       sync.Mutex
+	cmd      *exec.Cmd
+	in       io.WriteCloser
+	out      *bufio.Reader
+	key      string          // the pack set loaded
+	rise     float64         // the engine's letters below a label's top, GUI units of text of the game's size
+	features map[string]bool // what the load's reply says it can do besides the control tree
+	used     time.Time
 }
+
+// What a helper's load reply names in "features".
+const (
+	perlinState_ = "state" // takes "toggles" and "scroll"
+	perlinPaint_ = "paint" // gives a paint list (uidraw_paint.go)
+)
 
 var perlinState struct {
 	mu     sync.Mutex
@@ -305,6 +312,7 @@ func perlinProcFor(path string, packs []string) (*perlinProc, error) {
 		Fonts       string
 		Diagnostics []string
 		Rise        float64
+		Features    []string
 	}
 	if err := p.call(map[string]any{"op": "load", "packs": packs}, &r); err != nil {
 		p.stop()
@@ -315,6 +323,10 @@ func perlinProcFor(path string, packs []string) (*perlinProc, error) {
 		return nil, fmt.Errorf("load: %s %v", r.Error, r.Diagnostics)
 	}
 	p.key, p.rise = key, r.Rise
+	p.features = map[string]bool{}
+	for _, f := range r.Features {
+		p.features[f] = true
+	}
 	perlinWarn("fonts:"+r.Fonts, "fonts: "+r.Fonts)
 	return p, nil
 }
@@ -420,6 +432,7 @@ type perlinFrame struct {
 	Controls []perlinControl `json:"controls"`
 	Draws    []int           `json:"draws"`
 	Missing  []string        `json:"missing"`
+	Paint    *paintList      `json:"paint"`
 	rise     float64         // of the helper that laid it out
 }
 
@@ -431,35 +444,89 @@ type perlinLabel struct {
 	rise  float64
 }
 
+// perlinLaid is a form's screen as the helper laid it out.
+type perlinLaid struct {
+	top    *jsonui.Control // the control the form is drawn from, nil when it is not shown
+	labels map[*jsonui.Control]perlinLabel
+	// state: the helper was given the player's toggles and scroll offsets, so its controls are
+	// laid out with them.
+	state bool
+	k     float64 // Java GUI pixels per unit of its layout
+	frame *perlinFrame
+}
+
 // perlinScreen lays a form's screen out on the helper: its controls as the Go engine's controls,
 // and the labels' texts. ok is false when the helper is not there or failed (the Go engine then).
-func (lib *uiLib) perlinScreen(d *DrawData, sc float64, content bool) (top *jsonui.Control, labels map[*jsonui.Control]perlinLabel, ok bool) {
+func (lib *uiLib) perlinScreen(d *DrawData, sc float64, content bool) (*perlinLaid, bool) {
 	if d.NPC || d.Side != nil || d.showAll {
-		return nil, nil, false
-	}
-	path, fonts := perlinFind()
-	if path == "" {
-		return nil, nil, false
-	}
-	if lib.gameSrc == nil {
-		perlinWarn("nogame", "the game's UI pack is not given: drawn screens use the Go engine")
-		return nil, nil, false
-	}
-	packs, err := lib.perlinPacks(fonts)
-	if err != nil {
-		perlinWarn("packs:"+err.Error(), "writing the packs out failed, the Go engine lays out: "+err.Error())
-		return nil, nil, false
+		return nil, false
 	}
 	// Laid out at the scale of the text Java draws (normal, small or large text), so a line the
 	// layout measured with the game's font is as wide as the line Java draws; the rects are then
 	// scaled to the screen's scale sc.
 	k := perlinTextScale(sc)
-	req := lib.perlinRequest(d, k)
+	laid := &perlinLaid{k: k}
+	fr, ok := perlinAsk(lib, func(features map[string]bool) map[string]any {
+		req := lib.perlinRequest(d, k)
+		laid.state = features[perlinState_]
+		if laid.state {
+			perlinSendState(req, d, k)
+		}
+		return req
+	})
+	if !ok {
+		return nil, false
+	}
+	laid.frame = fr
+	cs, labels := perlinControls(fr.Controls, k/sc)
+	for c, l := range labels {
+		l.rise = fr.rise
+		labels[c] = l
+	}
+	laid.top, laid.labels = perlinTop(fr.Controls, cs, content), labels
+	return laid, true
+}
+
+// perlinSendState puts the player's toggles (by name and index) and scroll offsets (by the
+// scrolling panel's path, in layout units) into a layout request.
+func perlinSendState(req map[string]any, d *DrawData, k float64) {
+	if len(d.Toggles) > 0 {
+		req["toggles"] = d.Toggles
+	}
+	if len(d.Scroll) > 0 {
+		scroll := make(map[string]float64, len(d.Scroll))
+		for path, px := range d.Scroll {
+			scroll[path] = float64(px) / k
+		}
+		req["scroll"] = scroll
+	}
+}
+
+// perlinAsk has the helper lay a screen out. request makes the request once it is known what the
+// helper can do. Tests put an answer of their own here.
+var perlinAsk = (*uiLib).askHelper
+
+func (lib *uiLib) askHelper(request func(features map[string]bool) map[string]any) (*perlinFrame, bool) {
+	path, fonts := perlinFind()
+	if path == "" {
+		return nil, false
+	}
+	if lib.gameSrc == nil {
+		perlinWarn("nogame", "the game's UI pack is not given: drawn screens use the Go engine")
+		return nil, false
+	}
+	packs, err := lib.perlinPacks(fonts)
+	if err != nil {
+		perlinWarn("packs:"+err.Error(), "writing the packs out failed, the Go engine lays out: "+err.Error())
+		return nil, false
+	}
 	var fr perlinFrame
+	var req map[string]any
 	for try := 0; ; try++ {
 		p, err := perlinProcFor(path, packs)
 		if err == nil {
 			p.mu.Lock()
+			req = request(p.features)
 			err = p.call(req, &fr)
 			fr.rise = p.rise
 			if err != nil {
@@ -472,7 +539,7 @@ func (lib *uiLib) perlinScreen(d *DrawData, sc float64, content bool) (top *json
 		}
 		if try == 1 {
 			perlinDisable(err.Error())
-			return nil, nil, false
+			return nil, false
 		}
 		JSONUILog("delta: jsonui helper: " + err.Error() + "; starting it again")
 	}
@@ -487,14 +554,9 @@ func (lib *uiLib) perlinScreen(d *DrawData, sc float64, content bool) (top *json
 	}
 	if !fr.OK {
 		perlinWarn("layout:"+fr.Error, "layout failed, the Go engine lays this screen out: "+fr.Error)
-		return nil, nil, false
+		return nil, false
 	}
-	cs, labels := perlinControls(fr.Controls, k/sc)
-	for c, l := range labels {
-		l.rise = fr.rise
-		labels[c] = l
-	}
-	return perlinTop(fr.Controls, cs, content), labels, true
+	return &fr, true
 }
 
 // perlinTextScale is the size of the text Java draws a screen laid out at sc with, against the
