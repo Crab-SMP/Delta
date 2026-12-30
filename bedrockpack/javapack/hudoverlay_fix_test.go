@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -279,5 +280,47 @@ func TestHudOverlayKeptTitle(t *testing.T) {
 	}
 	if got := shows(HudGlobals{}); got != "" {
 		t.Errorf("before any title: %q", got)
+	}
+}
+
+// A sidebar with a clipped bar, a part of a sheet, a tiled strip and a faded gray picture is
+// still drawn, each as the client draws it.
+func TestSidebarPictureLooks(t *testing.T) {
+	pic := image.NewNRGBA(image.Rect(0, 0, 16, 8))
+	for y := range 8 {
+		for x := range 16 {
+			pic.SetNRGBA(x, y, color.NRGBA{uint8(x * 16), uint8(y * 32), 200, 255})
+		}
+	}
+	row := func(name, more string) string {
+		return `{"` + name + `":{"type":"image","texture":"textures/pic",` + more + `,"anchor_from":"top_left","anchor_to":"top_left"}}`
+	}
+	res := hudTestConvert(t, `
+	 "board":{"type":"panel","size":[80,30],"anchor_from":"right_middle","anchor_to":"right_middle",
+	  "bindings":[{"binding_name":"#objective_sidebar_name"}],"controls":[`+
+		row("bar", `"size":[40,4],"clip_ratio":0.25,"clip_direction":"left"`)+`,`+
+		row("part", `"size":[8,8],"uv":[8,0],"uv_size":[8,8],"offset":[0,4]`)+`,`+
+		row("strip", `"size":[48,8],"tiled":true,"offset":[0,12]`)+`,
+	   {"faded":{"type":"panel","size":[16,8],"alpha":0.5,"propagate_alpha":true,"offset":[0,20],"anchor_from":"top_left","anchor_to":"top_left","controls":[`+
+		row("gray", `"size":[16,8],"grayscale":true`)+`]}}]}`,
+		[]string{"board"}, map[string]any{"pack/textures/pic.png": pic})
+	if res.Side == nil {
+		t.Fatalf("no sidebar: %v", res.Stats.Missing)
+	}
+	d := &SideData{Title: "a"}
+	if v, why := res.Side.View(d); v == nil {
+		t.Fatalf("not drawn: %q", why)
+	}
+	dl, ok := res.Side.sideLib().layoutSide(d, false)
+	if !ok {
+		t.Fatal(dl.Missing)
+	}
+	got := map[string]int{}
+	for _, im := range dl.Images {
+		got[im.Tex] = im.W
+	}
+	want := map[string]int{"textures/pic#c0,0,12,8": 30, "textures/pic#c8,0,16,8": 8, "textures/pic|255|t16,8": 48, "textures/pic#g|128": 16}
+	if !maps.Equal(got, want) {
+		t.Errorf("pictures %v", got)
 	}
 }

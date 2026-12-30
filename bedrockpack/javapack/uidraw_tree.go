@@ -2070,11 +2070,6 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 					tint = 0x010101 // black: 0 means none
 				}
 			}
-			if b.data.Side != nil {
-				if tex = b.sideTexture(n, tex, out); tex == "" {
-					return
-				}
-			}
 			// A picture of the client's own (an item) is a glyph, with no variant of its own for
 			// the control's alpha: darkened instead, over what is mostly dark under it.
 			if b.data.Side == nil && n.ctl != nil && b.lib.textures[tex] == nil {
@@ -2088,8 +2083,13 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 				return
 			}
 			x, w := n.x, n.w
-			if t := b.lib.textures[tex]; t != nil && !t.isNine && y == n.y && h == n.h {
+			if t := b.lib.textures[tex]; t != nil && !t.isNine && y == n.y && h == n.h && (b.data.Side == nil || b.val(n, "clip_direction") == nil) {
 				x, y, w, h = keepRatio(b, n, tex, x, y, w, h)
+			}
+			if b.data.Side != nil {
+				if tex, x, y, w, h = b.sideTexture(n, tex, x, y, w, h); tex == "" {
+					return
+				}
 			}
 			if b.lib.textures[tex] == nil && !inBox(x, y, w, h) {
 				return

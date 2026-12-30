@@ -356,6 +356,7 @@ func (lib *uiLib) layoutSide(d *SideData, showAll bool) (*DrawList, bool) {
 	}
 	root.x, root.y, root.w, root.h = 0, 0, uiCanvasW, uiCanvasH
 	b.layoutKids(root)
+	b.sideAlphas(root, 1)
 	out := &DrawList{}
 	b.emit(root, out, 0, nil)
 	if len(out.Ops) == 0 || len(out.Missing) > 0 {
@@ -437,35 +438,78 @@ func (b *uiBuild) sideLines(n *uiInst, lines []string) []string {
 	return lines
 }
 
-// sideTexture is a picture of the sidebar by its texture and the looks the control gives it (an
-// opacity, a nine-slice of its own), "" when it shows nothing or cannot be drawn.
-func (b *uiBuild) sideTexture(n *uiInst, tex string, out *DrawList) string {
-	for _, k := range []string{"uv", "uv_size", "clip_ratio", "tiled"} {
-		if v := b.val(n, k); v != nil && v != false {
-			out.miss(k + " of " + tex)
-			return ""
+// sideTexture is a picture of the sidebar by its texture and the looks the control gives it (the
+// part its uv and clip leave, grayscale, an opacity, tiles, a nine-slice of its own), and where
+// it is drawn (a clipped picture takes less room): "" when it shows nothing.
+func (b *uiBuild) sideTexture(n *uiInst, tex string, x, y, w, h float64) (string, float64, float64, float64, float64) {
+	num := func(k string, def float64) float64 {
+		s := ""
+		switch v := b.val(n, k).(type) {
+		case float64:
+			return v
+		case string:
+			s = n.props[v]
 		}
+		if p, ok := n.props["#"+k]; ok {
+			s = p
+		}
+		if f, err := strconv.ParseFloat(s, 64); err == nil {
+			return f
+		}
+		return def
 	}
 	alpha := 1.0
-	switch v := b.val(n, "alpha").(type) {
-	case float64:
-		alpha = v
-	case string:
-		if f, err := strconv.ParseFloat(n.props[v], 64); err == nil {
-			alpha = f
-		}
-	}
-	if v, ok := n.props["#alpha"]; ok {
-		if f, err := strconv.ParseFloat(v, 64); err == nil {
-			alpha = f
-		}
+	if s, ok := n.props[sideAlphaProp]; ok {
+		alpha, _ = strconv.ParseFloat(s, 64)
 	}
 	if alpha <= 0 {
-		return ""
+		return "", x, y, w, h
 	}
 	look := sideLook{alpha: 255}
 	if alpha < 1 {
 		look.alpha = max(1, round(alpha*255))
+	}
+	if iw, ih, ok := (engineTextures{b.lib}).Size(tex); ok && iw > 0 && ih > 0 {
+		u0, v0, u1, v1 := 0.0, 0.0, float64(iw), float64(ih)
+		uu, uv, ok1 := numPair(b.val(n, "uv"))
+		sw, sh, ok2 := numPair(b.val(n, "uv_size"))
+		if ok1 || ok2 {
+			if !ok2 || sw <= 0 || sh <= 0 {
+				sw, sh = u1, v1
+			}
+			u0, v0 = math.Max(0, uu), math.Max(0, uv)
+			u1, v1 = math.Min(u1, uu+sw), math.Min(v1, uv+sh)
+			if u1 <= u0 || v1 <= v0 {
+				return "", x, y, w, h
+			}
+		}
+		switch dir, _ := b.val(n, "clip_direction").(string); dir {
+		case "left", "right", "up", "down", "center":
+			if r := math.Min(1, num("clip_ratio", 1)); r >= 1 {
+				return "", x, y, w, h
+			} else if r > 0 {
+				l, t, rr, bb := hudCutSides(dir, r, int(u1-u0), int(v1-v0))
+				du, dv := u1-u0, v1-v0
+				u0, v0, u1, v1 = u0+l*du, v0+t*dv, u1-rr*du, v1-bb*dv
+				x, y, w, h = x+l*w, y+t*h, w*(1-l-rr), h*(1-t-bb)
+				if u1-u0 < 1 || v1-v0 < 1 || w < 0.5 || h < 0.5 {
+					return "", x, y, w, h
+				}
+			}
+		}
+		if tiled := b.val(n, "tiled"); tiled != nil && tiled != false {
+			sx, sy := 1.0, 1.0
+			if a, c, ok := numPair(b.val(n, "tiled_scale")); ok && a > 0 && c > 0 {
+				sx, sy = a, c
+			}
+			look.tw, look.th = max(1, round((u1-u0)*sx)), max(1, round((v1-v0)*sy))
+		}
+		if u0 > 0 || v0 > 0 || u1 < float64(iw) || v1 < float64(ih) {
+			tex = variantKey(tex, cropStep(iw, ih, u0/float64(iw), v0/float64(ih), u1/float64(iw), v1/float64(ih)))
+		}
+		if g, _ := b.val(n, "grayscale").(bool); g {
+			tex = variantKey(tex, "g")
+		}
 	}
 	switch v := b.val(n, "nineslice_size").(type) {
 	case float64:
@@ -482,22 +526,55 @@ func (b *uiBuild) sideTexture(n *uiInst, tex string, out *DrawList) string {
 		}
 		look.isNine = len(v) == 2 || len(v) == 4
 	}
-	return look.key(tex)
+	return look.key(tex), x, y, w, h
+}
+
+// sideAlphaProp is the alpha a sidebar's control is drawn with, its parents' in it.
+const sideAlphaProp = "#delta_alpha"
+
+// sideAlphas notes every control's alpha times its parents', as the client draws it.
+func (b *uiBuild) sideAlphas(n *uiInst, parent float64) {
+	alpha := 1.0
+	switch v := b.val(n, "alpha").(type) {
+	case float64:
+		alpha = v
+	case string:
+		if f, err := strconv.ParseFloat(n.props[v], 64); err == nil {
+			alpha = f
+		}
+	}
+	if f, err := strconv.ParseFloat(n.props["#alpha"], 64); err == nil {
+		alpha = f
+	}
+	alpha = math.Max(0, math.Min(1, alpha*parent))
+	if alpha < 1 {
+		if n.props == nil {
+			n.props = map[string]string{}
+		}
+		n.props[sideAlphaProp] = strconv.FormatFloat(alpha, 'f', 4, 64)
+	}
+	for _, k := range n.kids {
+		b.sideAlphas(k, alpha)
+	}
 }
 
 type sideLook struct {
 	alpha  int
 	nine   [4]int
 	isNine bool
+	tw, th int // the size of a tiled picture's tiles, 0: not tiled
 }
 
 func (l sideLook) key(tex string) string {
-	if l.alpha == 255 && !l.isNine {
+	if l.alpha == 255 && !l.isNine && l.tw == 0 {
 		return tex
 	}
 	s := tex + "|" + strconv.Itoa(l.alpha)
 	if l.isNine {
-		s += fmt.Sprintf("|%d|%d|%d|%d", l.nine[0], l.nine[1], l.nine[2], l.nine[3])
+		s += fmt.Sprintf("|n%d,%d,%d,%d", l.nine[0], l.nine[1], l.nine[2], l.nine[3])
+	}
+	if l.tw > 0 {
+		s += fmt.Sprintf("|t%d,%d", l.tw, l.th)
 	}
 	return s
 }
@@ -509,13 +586,31 @@ func sideLookOf(key string) (string, sideLook) {
 	if len(p) > 1 {
 		l.alpha, _ = strconv.Atoi(p[1])
 	}
-	if len(p) == 6 {
-		l.isNine = true
-		for i := range l.nine {
-			l.nine[i], _ = strconv.Atoi(p[2+i])
+	for _, s := range p[min(2, len(p)):] {
+		switch {
+		case strings.HasPrefix(s, "n"):
+			l.isNine = true
+			fmt.Sscanf(s, "n%d,%d,%d,%d", &l.nine[0], &l.nine[1], &l.nine[2], &l.nine[3])
+		case strings.HasPrefix(s, "t"):
+			fmt.Sscanf(s, "t%d,%d", &l.tw, &l.th)
 		}
 	}
 	return p[0], l
+}
+
+// tileBands cuts a picture of tiles of img, tw x th GUI pixels each from the top left, drawn
+// w x h GUI pixels.
+func (ab *atlasBuilder) tileBands(img *image.NRGBA, tw, th, w, h int) []bandPiece {
+	sw, sh := img.Bounds().Dx(), img.Bounds().Dy()
+	f := max(1, min(4, max((sw+tw-1)/tw, (sh+th-1)/th)))
+	big := image.NewNRGBA(image.Rect(0, 0, w*f, h*f))
+	for y := range h * f {
+		sy := (2*(y%(th*f)) + 1) * sh / (2 * th * f)
+		for x := range w * f {
+			big.SetNRGBA(x, y, img.NRGBAAt((2*(x%(tw*f))+1)*sw/(2*tw*f), sy))
+		}
+	}
+	return ab.cutSharp(big, w, h, f)
 }
 
 // ---- the atlas ----
@@ -611,6 +706,9 @@ func (b *builder) drawSidebar() {
 		tex, look := sideLookOf(key)
 		t := lib.textures[tex]
 		if t == nil {
+			t = lib.makeVariant(tex) // a part of a picture, or a gray one
+		}
+		if t == nil {
 			continue
 		}
 		img := t.decode()
@@ -647,7 +745,11 @@ func (b *builder) drawSidebar() {
 		})
 		pi := &plainInfo{sw: img.Bounds().Dx(), sh: img.Bounds().Dy(), sizes: map[[2]int][]bandPiece{}}
 		for _, sz := range sizes[:min(len(sizes), 32)] {
-			pi.sizes[sz] = ab.sharpBands(img, sz[0], sz[1])
+			if look.tw > 0 {
+				pi.sizes[sz] = ab.tileBands(img, look.tw, look.th, sz[0], sz[1])
+			} else {
+				pi.sizes[sz] = ab.sharpBands(img, sz[0], sz[1])
+			}
 		}
 		sa.at.plain[key] = pi
 	}
