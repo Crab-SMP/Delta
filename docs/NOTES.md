@@ -1150,7 +1150,7 @@ Drawing what Perlin paints, not a second reading of the rules:
 * The helper is built with a small patch (`jsonui-helper/patches`) that records what Perlin's
   rasterizer paints: pictures with their source part, letters at their places, fills and
   gradients, in paint order. `delta-jsonui --check` replays the list and compares the pixels with
-  the rasterizer's own picture. With such a helper drawn screens come from that list (cropping,
+  the rasterizer's own picture. With such a helper drawn screens can come from that list (cropping,
   uv, clip ratios, nine-slices, grayscale and text layout are Perlin's), and click areas from the
   control tree. It is asked for with `DELTA_JSONUI_PAINT=1` only, until the pinned engine has the
   two text fixes below: built from today's pin, the list's text is placed as that engine places
