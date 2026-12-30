@@ -1,7 +1,6 @@
 package bridge
 
 import (
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,21 +19,22 @@ import (
 // DELTA_GPU_MENUS=1 turns them on until they are proven; then they become the default and =0
 // turns them off. A client that cannot show them gets the drawn screen as before.
 
-// What javapack has of GPU menus. STAND-INS until it has them: no atlas can.
+// What the bridge asks of javapack; tests put their own in.
 var (
-	// gpuAtlas reports whether the pack has the menu fonts (DrawAtlas.GPU).
-	gpuAtlas = func(atlas *javapack.DrawAtlas) bool { return false }
-	// gpuLayout says before LayoutForm which kind of screen is wanted (DrawData.GPU).
-	gpuLayout = func(data *javapack.DrawData, on bool) {}
-	// gpuCompile compiles the screen; gpu: its lines are a GPU menu's (Compiled.GPU). A screen
-	// without a paint list (an NPC dialogue, no layout helper) comes back as before.
+	// gpuAtlas reports whether the pack has the menu fonts.
+	gpuAtlas = (*javapack.DrawAtlas).GPU
+	// gpuLayout says before LayoutForm which kind of screen is wanted.
+	gpuLayout = func(data *javapack.DrawData, on bool) { data.GPU = on }
+	// gpuCompile compiles the screen; gpu: its lines are a GPU menu's. A screen without a paint
+	// list (an NPC dialogue, no layout helper) comes back as before.
 	gpuCompile = func(atlas *javapack.DrawAtlas, dl *javapack.DrawList) (c *javapack.Compiled, gpu bool) {
-		return atlas.Compile(dl), false
+		c = atlas.Compile(dl)
+		return c, c.GPU
 	}
 )
 
-// gpuMenusOn is the DELTA_GPU_MENUS switch (javapack.GPUMenus).
-func gpuMenusOn() bool { return os.Getenv("DELTA_GPU_MENUS") == "1" }
+// gpuMenusOn is the DELTA_GPU_MENUS switch.
+func gpuMenusOn() bool { return javapack.GPUMenus() }
 
 // useGPUMenu reports whether the player's drawn screens of this pack are to be GPU menus: the
 // one place that says.
