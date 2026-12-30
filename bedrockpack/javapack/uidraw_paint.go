@@ -138,6 +138,12 @@ func (w *paintWalk) reach(n *uiInst) {
 	}
 }
 
+// painted reports whether the list has something of control n.
+func (w *paintWalk) painted(n *uiInst) bool {
+	i, ok := w.at[n.ctl]
+	return ok && len(w.ops[i]) > 0
+}
+
 // own reports whether the picture of image control n is Go's to draw: the helper has nothing of
 // it painted and no file for it (the client's own item and block textures).
 func (w *paintWalk) own(lib *uiLib, n *uiInst, tex string) bool {

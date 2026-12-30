@@ -2029,9 +2029,9 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 			if tex == "" || tex == "loading" || n.w < 0.01 || n.h < 0.01 {
 				return
 			}
-			// The pass that looks for pictures and sizes takes Go's too: what this form's data
-			// hides, the paint list has nothing of.
-			if b.paint != nil && !b.data.seenAll && !b.paint.own(b.lib, n, tex) {
+			// The pass that looks for pictures and sizes takes Go's where nothing is painted:
+			// what this form's data hides, the paint list has nothing of.
+			if b.paint != nil && !b.paint.own(b.lib, n, tex) && !(b.data.seenAll && !b.paint.painted(n)) {
 				return // drawn from the paint list
 			}
 			y, h := n.y, n.h
