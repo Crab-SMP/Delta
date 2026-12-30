@@ -51,27 +51,29 @@ type DrawAtlas struct {
 	libFn   func() *uiLib
 	// variants are the icon variants the pack has (icons.go); formIcons the icon font's glyphs of
 	// the packs' pictures and formIconAdv their advances: a picture no sheet has is drawn with it.
-	variants    []iconVariant
-	have        map[int]map[iconVariant]bool // the variants each game texture has (iconHave)
+	variants []iconVariant
+	have     map[int]map[iconVariant]bool // the variants each game texture has (iconHave)
 	// gameVariants are the variants' numbers in the game textures' fonts (gameFontAt).
 	gameVariants map[iconVariant]int
-	wantMu      sync.Mutex
-	wants       map[string]bool     // variants drawn screens wanted and did not have (Wants)
-	picWants    map[string]bool     // the packs' pictures likewise (PicWants)
-	bound       map[string]boundRef // pictures bindings pick from folders (uidraw_bound.go)
-	fine        bool                // pictures at every pixel (Input.FineOffsets)
-	forms       formCache
-	boundGroups []boundGroup
-	formIcons   map[string]rune
-	formIconAdv map[string]uint8
-	nine        map[string]*nineInfo
-	plain       map[string]*plainInfo
-	bars        map[barKey]glyphRef
-	alphas      []uint8
+	wantMu       sync.Mutex
+	wants        map[string]bool     // variants drawn screens wanted and did not have (Wants)
+	picWants     map[string]bool     // the packs' pictures likewise (PicWants)
+	bound        map[string]boundRef // pictures bindings pick from folders (uidraw_bound.go)
+	fine         bool                // pictures at every pixel (Input.FineOffsets)
+	forms        formCache
+	boundGroups  []boundGroup
+	formIcons    map[string]rune
+	formIconAdv  map[string]uint8
+	nine         map[string]*nineInfo
+	plain        map[string]*plainInfo
+	bars         map[barKey]glyphRef
+	alphas       []uint8
 	// icons: the pack has the form icon fonts, whose glyphs of the game's own item and block
 	// textures stand in for those pictures (they are the client's files, which the pack has no
 	// copy of to cut).
 	icons bool
+	// paint is what the pack carries for paint list text (nil: none was seen).
+	paint *paintPlan
 	// Stats
 	Sheets, Glyphs, Bytes int
 }
@@ -190,7 +192,7 @@ type uiGlyph struct {
 
 type atlasBuilder struct {
 	next    rune
-	from    *atlasBuilder // the one that numbers the glyphs, when not this
+	from    *atlasBuilder         // the one that numbers the glyphs, when not this
 	glyphs  map[[2]int][]*uiGlyph // cell size -> glyphs
 	byHash  map[string]glyphRef
 	cells   map[uint64][]cellRef // add's glyphs by a hash of their pixels
@@ -277,7 +279,12 @@ var cellSeed = maphash.MakeSeed()
 // uiLib is the atlas's packs' UI: made when first needed for an atlas read back from disk.
 func (a *DrawAtlas) uiLib() *uiLib {
 	if a.libOnce != nil {
-		a.libOnce.Do(func() { a.lib = a.libFn() })
+		a.libOnce.Do(func() {
+			a.lib = a.libFn()
+			if a.lib != nil && a.paint != nil {
+				a.lib.ten = a.lib.paintTen()
+			}
+		})
 	}
 	return a.lib
 }
@@ -381,14 +388,14 @@ func (b *builder) drawScreens() {
 	// Each picture is read and scaled on the workers, then cut into glyphs here in key order
 	// (the glyphs' characters follow that order), at most a few pictures ahead.
 	type prepared struct {
-		why   string
-		t     *uiTexture
-		img   *image.NRGBA
-		nine  bool
+		why    string
+		t      *uiTexture
+		img    *image.NRGBA
+		nine   bool
 		unseen bool // no laid-out screen and no form drew it
-		sizes [][2]int
-		imgs  []*image.NRGBA
-		want  map[[2]int]bool // sizes forms drew it at
+		sizes  [][2]int
+		imgs   []*image.NRGBA
+		want   map[[2]int]bool // sizes forms drew it at
 	}
 	prepare := func(key string) *prepared {
 		t := lib.textures[key]
@@ -672,6 +679,9 @@ func (b *builder) drawScreens() {
 	at.variants, at.have, at.gameVariants = b.iconVariants(), b.iconHave(), b.gameVariants
 	b.boundPictures(lib, boundDirs, at)
 	at.formIcons, at.formIconAdv = b.res.FormIcons, b.iconAdv
+	if at.paint = lib.paintPlan(); at.paint != nil {
+		lib.ten = lib.paintTen() // the title letters as large as the game's
+	}
 	b.writeUIFonts(ab, at)
 	b.res.Draw = at
 	if atlasDebug {
@@ -1509,7 +1519,7 @@ func (b *builder) writeUIFonts(ab *atlasBuilder, at *DrawAtlas) {
 		data, _ := json.Marshal(map[string]any{"providers": ps})
 		b.files["assets/"+Namespace+"/font/ui"+strconv.Itoa(dy)+".json"] = data
 
-		small := []provider{{Type: "space", Advances: map[string]float64{" ": float64(smallAdvance(4))}}}
+		small := []provider{{Type: "space", Advances: at.textSpaces(smallAdvance(4))}}
 		small = letters(small, 6, 6-dy)
 		small = append(small, provider{Type: "reference", ID: "minecraft:include/unifont"})
 		data, _ = json.Marshal(map[string]any{"providers": small})
@@ -1518,7 +1528,7 @@ func (b *builder) writeUIFonts(ab *atlasBuilder, at *DrawAtlas) {
 	}
 	for dy := uiMinDY(textLarge, 12); dy <= uiMaxDY; dy++ {
 		ascent := func(v int) *int { return &v }
-		large := []provider{{Type: "space", Advances: map[string]float64{" ": float64(largeAdvance(4))}}}
+		large := []provider{{Type: "space", Advances: at.textSpaces(largeAdvance(4))}}
 		for _, l := range b.letterRows() {
 			h, a := 12, 7-dy
 			if l.tall {

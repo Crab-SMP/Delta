@@ -83,7 +83,7 @@ func drawnX(t *testing.T, line []DrawRun, s string) int {
 // quarter of the offset: italic text is moved back.
 func TestItalicInShiftedFonts(t *testing.T) {
 	for dy, want := range map[int]int{0: 0, 1: 1, 2: 1, 4: 1, 5: 2, 8: 2, 12: 3, 17: 5} {
-		if got := italicShift(dy, textNormal); got != want {
+		if got := italicShift(&uiEmit{}, dy); got != want {
 			t.Errorf("italicShift(%d) = %d, want %d", dy, got, want)
 		}
 	}

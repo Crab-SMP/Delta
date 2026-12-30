@@ -32,8 +32,11 @@ type DrawRun struct {
 	Color  uint32
 	Bold   bool
 	Italic bool
-	Shadow bool // a label's shadow (ShadowARGB)
-	Click  int  // index into the compiled screen's Hits, -1 for none
+	Shadow bool   // a label's shadow (ShadowARGB)
+	Shade  uint32 // the shadow_color of a translucent label's shadow, 0: from Color
+	// Obfuscated: the client swaps the letters for others of their width (§k).
+	Obfuscated bool
+	Click      int // index into the compiled screen's Hits, -1 for none
 }
 
 // ShadowARGB is the run's shadow_color: a quarter of its colour, as Bedrock and the client
@@ -41,6 +44,9 @@ type DrawRun struct {
 func (r DrawRun) ShadowARGB() uint32 {
 	if !r.Shadow {
 		return 0
+	}
+	if r.Shade != 0 {
+		return r.Shade
 	}
 	return 0xFF000000 | r.Color>>2&0x3F3F3F
 }
@@ -74,6 +80,10 @@ type uiEmit struct {
 	// hang puts an icon on line m or the one under it, so that what line m draws is painted over
 	// it (iconHang); false when it has no font that does it better than the one it is in.
 	hang func(e *uiEmit, m int) bool
+	// sized: a text font of paint list text, its name up to the dy. obf, shade: DrawRun's.
+	sized string
+	obf   bool
+	shade uint32
 }
 
 func (e *uiEmit) drawDY() int { return e.dy + uiRow*(e.row-e.line) }
@@ -256,6 +266,10 @@ func (a *DrawAtlas) emits(dl *DrawList, c *Compiled) []*uiEmit {
 			continue
 		}
 		t := dl.Texts[-1-op]
+		if t.paint != nil {
+			all = append(all, a.paintEmits(t, order)...)
+			continue
+		}
 		all = append(all, textEmits(t, order)...)
 	}
 	return all
@@ -751,16 +765,18 @@ func resolveLines(all []*uiEmit, lines, maxDY int) {
 	}
 }
 
-// italicShift is how far an italic text in a font dy pixels down is moved right. The client
+// italicShift is how far an italic text e in a font dy pixels down is moved right. The client
 // slants a letter about the line's top, not about the letter's (BakedSheetGlyph.shearTop and
 // shearBottom: 1 - 0.25 * the glyph's top and bottom in its font), so in a shifted font the
 // letters would drift left by a quarter of the offset. Bedrock slants a letter about its
 // middle, a pixel over 8.
-func italicShift(dy, ts int) int {
-	up, h := dy, textHeight(ts)
-	if f := faceOf(ts); f != nil && f.ten {
-		h = tenHeight(sizeOf(ts))
-	} else if sizeOf(ts) == textSmall {
+func italicShift(e *uiEmit, dy int) int {
+	up, h := dy, textHeight(e.small)
+	if e.sized != "" {
+		h = e.h - 1
+	} else if f := faceOf(e.small); f != nil && f.ten {
+		h = tenHeight(sizeOf(e.small))
+	} else if sizeOf(e.small) == textSmall {
 		up++ // the small fonts sit a pixel lower
 	}
 	// Bedrock's middle is h/16 right of the pen, the client's 1 - up/4 - h/8.
@@ -777,7 +793,8 @@ func (a *DrawAtlas) line(row, width int, es []*uiEmit, hits []DrawHit) []DrawRun
 		}
 		if n := len(out); n > 0 {
 			p := &out[n-1]
-			if p.Font == r.Font && p.Color == r.Color && p.Bold == r.Bold && p.Italic == r.Italic && p.Shadow == r.Shadow && p.Click == r.Click {
+			if p.Font == r.Font && p.Color == r.Color && p.Bold == r.Bold && p.Italic == r.Italic && p.Shadow == r.Shadow && p.Shade == r.Shade &&
+				p.Obfuscated == r.Obfuscated && p.Click == r.Click {
 				p.Text += r.Text
 				return
 			}
@@ -789,7 +806,7 @@ func (a *DrawAtlas) line(row, width int, es []*uiEmit, hits []DrawHit) []DrawRun
 		if n == 0 {
 			return
 		}
-		if k := len(out); k > 0 && !out[k-1].Bold && out[k-1].Click < 0 && strings.HasPrefix(out[k-1].Font, uiFont) {
+		if k := len(out); k > 0 && !out[k-1].Bold && !out[k-1].Obfuscated && out[k-1].Click < 0 && strings.HasPrefix(out[k-1].Font, uiFont) {
 			out[k-1].Text += spaces(n)
 			return
 		}
@@ -836,7 +853,7 @@ func (a *DrawAtlas) line(row, width int, es []*uiEmit, hits []DrawHit) []DrawRun
 	for _, e := range es {
 		if e.font != "" {
 			move(e.x - cursor)
-			push(DrawRun{Text: e.text, Font: e.font, Color: e.color, Bold: e.bold, Italic: e.italic, Shadow: e.shadow, Click: -1})
+			push(DrawRun{Text: e.text, Font: e.font, Color: e.color, Bold: e.bold, Italic: e.italic, Shadow: e.shadow, Shade: e.shade, Click: -1})
 			cursor = e.x + e.advance
 			continue
 		}
@@ -846,11 +863,13 @@ func (a *DrawAtlas) line(row, width int, es []*uiEmit, hits []DrawHit) []DrawRun
 		}
 		x := e.x
 		if e.italic && e.isText {
-			x += italicShift(min(dy, uiMaxDY), e.small)
+			x += italicShift(e, min(dy, uiMaxDY))
 		}
 		move(x - cursor)
 		font := UIFont(min(dy, uiMaxDY))
 		switch f := faceOf(e.small); {
+		case e.sized != "":
+			font = e.sized + strconv.Itoa(max(min(dy, uiMaxDY), 1-uiRow))
 		case f != nil && f.ten:
 			font = tenFont(e.small, min(dy, uiMaxDY))
 		case f != nil && f.uni:
@@ -860,7 +879,7 @@ func (a *DrawAtlas) line(row, width int, es []*uiEmit, hits []DrawHit) []DrawRun
 		case sizeOf(e.small) == textLarge:
 			font = LargeFont(min(dy, uiMaxDY))
 		}
-		push(DrawRun{Text: e.text, Font: font, Color: e.color, Bold: e.bold, Italic: e.italic, Shadow: e.shadow, Click: -1})
+		push(DrawRun{Text: e.text, Font: font, Color: e.color, Bold: e.bold, Italic: e.italic, Shadow: e.shadow, Shade: e.shade, Obfuscated: e.obf, Click: -1})
 		cursor = x + e.advance
 	}
 	move(lineWidth - cursor)

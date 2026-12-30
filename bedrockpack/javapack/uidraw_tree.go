@@ -36,6 +36,7 @@ type uiLib struct {
 	paintPix     sync.Map                   // textures' pixels the paint list's translator read
 	letters, ten int                        // the packs' own letters and the MinecraftTen letters (uidraw_face.go), 0: none
 	uni          int                        // the letters of wide labels (uidraw_uni.go)
+	painted      paintNeed                  // what paint list text needs of the pack
 	places       map[string]map[[3]int]bool // where the laid-out screens have each picture (place)
 	defs         map[string]map[string]any
 	keys         map[string]string // "namespace.name" -> its key in the file ("name@base"), for the base
@@ -546,9 +547,10 @@ type DrawText struct {
 	Text    string // with § codes
 	Color   [3]float64
 	Shadow  bool
-	Align   int  // 0 left, 1 center, 2 right
-	Size    int  // text size: textNormal, textSmall (delta:us*) or textLarge (delta:ul*)
-	HUD     bool // on the HUD, where §7 is another gray (hudGray)
+	Align   int        // 0 left, 1 center, 2 right
+	Size    int        // text size: textNormal, textSmall (delta:us*) or textLarge (delta:ul*)
+	HUD     bool       // on the HUD, where §7 is another gray (hudGray)
+	paint   *paintLine // a line of the helper's paint list (uidraw_paint_text.go), drawn from it
 }
 
 // DrawHit is a click area: Button is the form's button number, or one of the Hit* actions.

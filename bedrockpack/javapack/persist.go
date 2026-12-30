@@ -62,6 +62,7 @@ type savedAtlas struct {
 	Bars                  map[savedBarKey]savedGlyph
 	Alphas                []uint8
 	Icons                 bool
+	Paint                 *paintPlan
 	Sheets, Glyphs, Bytes int
 }
 
@@ -71,7 +72,7 @@ type savedSide struct {
 	// TextDY, First, Span: SideAtlas's.
 	TextDY      int
 	First, Span rune
-	Game  bool
+	Game        bool
 }
 
 func sg(g glyphRef) savedGlyph { return savedGlyph{g.r, g.advance} }
@@ -83,7 +84,7 @@ func saveAtlas(a *DrawAtlas) *savedAtlas {
 	}
 	s := &savedAtlas{FormIcons: a.formIcons, FormIconAdv: a.formIconAdv, Nine: map[string]savedNine{},
 		PlainSize: map[string][2]int{}, Plain: map[string]map[[2]int][]savedBand{}, Bars: map[savedBarKey]savedGlyph{},
-		Alphas: a.alphas, Icons: a.icons, Sheets: a.Sheets, Glyphs: a.Glyphs, Bytes: a.Bytes}
+		Alphas: a.alphas, Icons: a.icons, Paint: a.paint, Sheets: a.Sheets, Glyphs: a.Glyphs, Bytes: a.Bytes}
 	for _, v := range a.variants {
 		s.Variants = append(s.Variants, [2]int{v.size, v.lift})
 	}
@@ -155,7 +156,7 @@ func loadAtlas(s *savedAtlas, libFn func() *uiLib) *DrawAtlas {
 	}
 	a := &DrawAtlas{libOnce: &sync.Once{}, libFn: libFn, formIcons: s.FormIcons, formIconAdv: s.FormIconAdv,
 		nine: map[string]*nineInfo{}, plain: map[string]*plainInfo{}, bars: map[barKey]glyphRef{},
-		alphas: s.Alphas, icons: s.Icons, Sheets: s.Sheets, Glyphs: s.Glyphs, Bytes: s.Bytes}
+		alphas: s.Alphas, icons: s.Icons, paint: s.Paint, Sheets: s.Sheets, Glyphs: s.Glyphs, Bytes: s.Bytes}
 	for _, v := range s.Variants {
 		a.variants = append(a.variants, iconVariant{v[0], v[1]})
 	}

@@ -32,6 +32,7 @@ type letterFace struct {
 	pngs [3][]byte // MinecraftTen: drawn for each text size
 	rows []string
 	over float64 // MinecraftTen: the room over its capitals in the cell, GUI pixels
+	ttf  []byte  // MinecraftTen: the font file, to draw it again (paintTen)
 	// more are the game's letters for what a pack's own lack (adv has them too).
 	more *letterFace
 }
@@ -214,15 +215,19 @@ const tenChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!\"#$%&'()*+,-./:;<=>?@[\\
 // tenHeight is the height of a MinecraftTen letter's cell at a text size, GUI pixels.
 func tenHeight(ts int) int { return []int{tenCell, tenCell * 3 / 4, tenCell * 3 / 2}[ts] }
 
-// readTen draws the letters of the MinecraftTen font file (it has capitals only) as large as
-// Bedrock does: the font's line in 63/64 of 8 pixels, a third larger. Each text size has its own
-// picture: the client leaves out pixels of one it shrinks, which closes the thin letters.
-func readTen(data []byte) *letterFace {
+// readTen draws the letters of the MinecraftTen font file (it has capitals only): the font's
+// line in 63/64 of 8 pixels, a third larger. Each text size has its own picture: the client
+// leaves out pixels of one it shrinks, which closes the thin letters.
+func readTen(data []byte) *letterFace { return readTenAt(data, false) }
+
+// readTenAt with game draws the letters at the size the game's renderer does (10 units to the
+// em, the baseline 9.84 units under the cell's top), for paint list text.
+func readTenAt(data []byte, game bool) *letterFace {
 	t := readTTF(data)
 	if t == nil {
 		return nil
 	}
-	f := &letterFace{ten: true, over: tenRise}
+	f := &letterFace{ten: true, over: tenRise, ttf: data}
 	chars := []rune(tenChars)
 	for len(chars)%16 != 0 {
 		chars = append(chars, 0)
@@ -249,6 +254,10 @@ func readTen(data []byte) *letterFace {
 		c := h * tenDetail
 		k := float64(h) / tenCell
 		per := k * 63 / 64 * 8 * 4 / 3 / float64(t.ascent-t.descent) // GUI pixels per font unit
+		rise := float64(tenRise)
+		if game && t.upem > 0 {
+			per, rise = k*10/float64(t.upem), 9.84
+		}
 		img := image.NewNRGBA(image.Rect(0, 0, 16*c, len(chars)/16*c))
 		for i, r := range chars {
 			if r == 0 {
@@ -260,7 +269,7 @@ func readTen(data []byte) *letterFace {
 					in := 0 // of 16 points in the pixel
 					for s := range 16 {
 						fx := (float64(x) + (float64(s%4)+0.5)/4) / tenDetail / per
-						fy := (tenRise*k - (float64(y)+(float64(s/4)+0.5)/4)/tenDetail) / per
+						fy := (rise*k - (float64(y)+(float64(s/4)+0.5)/4)/tenDetail) / per
 						if winding(outlines[i], fx, fy) != 0 {
 							in++
 						}
@@ -310,6 +319,7 @@ type ttf struct {
 	glyf, loca      []byte
 	long            bool
 	ascent, descent int
+	upem            int // font units in an em
 	index           map[rune]int
 }
 
@@ -328,7 +338,7 @@ func readTTF(d []byte) (t *ttf) {
 		tab[string(e[:4])] = d[off : off+n]
 	}
 	t = &ttf{glyf: tab["glyf"], loca: tab["loca"], long: u16(tab["head"], 50) == 1,
-		ascent: i16(tab["hhea"], 4), descent: i16(tab["hhea"], 6), index: map[rune]int{}}
+		ascent: i16(tab["hhea"], 4), descent: i16(tab["hhea"], 6), upem: u16(tab["head"], 18), index: map[rune]int{}}
 	cm := tab["cmap"]
 	for i := range u16(cm, 2) {
 		s := cm[binary.BigEndian.Uint32(cm[4+8*i+4:]):]
@@ -589,7 +599,11 @@ func (b *builder) letterProviders(height, ascent int) []map[string]any {
 // writeFaces writes the letters' pictures and the fonts of the MinecraftTen text and of wide
 // labels.
 func (b *builder) writeFaces() {
-	b.writeUni()
+	plan := b.lib().paintPlan()
+	if plan != nil {
+		b.writePaintFonts(plan)
+	}
+	b.writeUni(plan)
 	if f := faceOf(withFace(0, b.lib().letters)); f != nil {
 		b.files["assets/"+Namespace+"/textures/font/letters.png"] = f.png
 		if f.more != nil {
@@ -610,7 +624,11 @@ func (b *builder) writeFaces() {
 		for dy := uiMinDY(ts, h); dy <= uiMaxDY; dy++ {
 			base := 7 - dy // the cell from the line's top
 			space := []int{4, smallAdvance(4), largeAdvance(4)}[ts]
-			ps := []map[string]any{{"type": "space", "advances": map[string]float64{" ": float64(space)}},
+			adv := map[string]float64{" ": float64(space)}
+			if plan != nil {
+				adv = moveAdvances(adv)
+			}
+			ps := []map[string]any{{"type": "space", "advances": adv},
 				{"type": "bitmap", "file": Namespace + ":" + sheet, "height": h, "ascent": base, "chars": f.rows}}
 			ps = append(ps, b.letterProviders([]int{8, 6, 12}[ts], min(base, []int{8, 6, 12}[ts]))...)
 			ps = append(ps, map[string]any{"type": "reference", "id": "minecraft:include/unifont"})

@@ -189,8 +189,13 @@ func uniFont(dy int) string { return Namespace + ":un" + strconv.Itoa(dy) }
 
 // writeUni writes the wide labels' sheets and fonts; what they lack is the other text's font of
 // the same offset.
-func (b *builder) writeUni() {
-	f := faceOf(withFace(0, b.lib().uni))
+// With paint list text (plan) the sheet has the characters of the pages it was seen to need too.
+func (b *builder) writeUni(plan *paintPlan) {
+	id := b.lib().uni
+	if plan != nil {
+		id = b.lib().paintUni(plan.Chars)
+	}
+	f := faceOf(withFace(0, id))
 	if f == nil {
 		return
 	}
@@ -202,7 +207,11 @@ func (b *builder) writeUni() {
 		b.files["assets/"+Namespace+"/textures/font/"+name+".png"] = s.png
 	}
 	for dy := 0; dy <= uiMaxDY; dy++ {
-		ps := []map[string]any{{"type": "space", "advances": map[string]int{" ": 4, "\u00a0": 4}}}
+		adv := map[string]float64{" ": 4, "\u00a0": 4}
+		if plan != nil {
+			adv = moveAdvances(adv)
+		}
+		ps := []map[string]any{{"type": "space", "advances": adv}}
 		for _, name := range slices.Sorted(maps.Keys(sheets)) {
 			ps = append(ps, map[string]any{"type": "bitmap", "file": Namespace + ":font/" + name + ".png", "height": 8, "ascent": 7 - dy, "chars": sheets[name].rows})
 		}

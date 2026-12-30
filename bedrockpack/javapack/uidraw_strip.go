@@ -249,9 +249,15 @@ func (lib *uiLib) sheetGlyphs(seen map[string]map[[2]int]bool) map[string]bool {
 	if len(out) > sheetGlyphsMax {
 		return nil
 	}
+	painted := lib.paintPlan() != nil
 	for tex, c := range size {
 		if seen[tex] == nil {
 			seen[tex] = map[[2]int]bool{}
+		}
+		if painted {
+			// Paint list text draws these at their own size: a texel is a letter unit.
+			seen[tex][c] = true
+			continue
 		}
 		for _, ts := range []int{textNormal, textSmall} {
 			h := textHeight(ts)
