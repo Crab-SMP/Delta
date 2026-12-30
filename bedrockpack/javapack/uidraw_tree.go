@@ -1945,6 +1945,9 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 		c := n.clip
 		return y >= c[1]-0.5 && y+h <= c[1]+c[3]+0.5
 	}
+	// A line of text cannot be cut. The game shows what of it is in the scrolling panel, so a line
+	// cut by no more than its last two rows (a descender, the foot of a digit) is drawn whole.
+	lineShows := func(y float64) bool { return inClip(y, 6) }
 	// cut is the part of the control the scrolling panel shows (y, h), when it cuts it.
 	cut := func(y, h float64) (float64, float64, bool) {
 		if n.clip == nil || b.data.seenAll {
@@ -2060,7 +2063,7 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 	case "label":
 		func() {
 			t := DropUnassigned(b.labelText(n))
-			if !visibleText(t) || !inClip(n.y, 8) {
+			if !visibleText(t) || !lineShows(n.y) {
 				return
 			}
 			if f, ok := b.val(n, "font_scale_factor").(float64); ok && f <= 0 {
@@ -2133,7 +2136,7 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 			}
 			for i, line := range lines {
 				y := n.y + top + float64(i)*lh
-				if !inClip(y, 8) {
+				if !lineShows(y) {
 					continue
 				}
 				if box != nil {

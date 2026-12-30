@@ -1,6 +1,7 @@
 package javapack
 
 import (
+	"fmt"
 	"image/color"
 	"testing"
 )
@@ -73,6 +74,33 @@ func TestCutPictureMovesWithTheScreen(t *testing.T) {
 		}
 	}
 	t.Fatalf("nothing cut: %+v", dl.Images)
+}
+
+// A line of text that a scrolling panel cuts by its last rows only is drawn (the game shows it,
+// cut); one that is mostly out is not.
+func TestTextLineAtTheScrollEdge(t *testing.T) {
+	label := func(name string, y int, text string) string {
+		return fmt.Sprintf(`{"%s":{"type":"label","text":"%s","offset":[0,%d],"anchor_from":"top_left","anchor_to":"top_left"}}`, name, text, y)
+	}
+	ui := `{"namespace":"server_form","custom_form":{"type":"panel","size":[100,50],"controls":[
+	 {"back":{"type":"image","texture":"textures/page","size":[100,50],"keep_ratio":false}},
+	 {"sv":{"type":"scroll_view","size":[100,50],"scroll_view_port":"port","scroll_content":"content","controls":[
+	  {"port":{"type":"panel","size":["100%","100%"],"controls":[
+	   {"content":{"type":"panel","size":[100,80],"anchor_from":"top_left","anchor_to":"top_left","controls":[` +
+		label("a", 10, "inside") + "," + label("b", 43, "edge") + "," + label("c", 47, "outside") + `]}}]}}]}}]}}`
+	white := color.NRGBA{255, 255, 255, 255}
+	lib := loadUILib([]*Source{{files: map[string][]byte{"ui/server_form.json": []byte(ui), "textures/page.png": solidPNG(6, 6, white)}}})
+	dl, ok := lib.layoutAt(&DrawData{Custom: []FormElementIn{}, Toggles: map[string]bool{}, Scroll: map[string]int{}}, 1)
+	if !ok {
+		t.Fatalf("not drawn: %v", dl.Missing)
+	}
+	got := map[string]bool{}
+	for _, x := range dl.Texts {
+		got[x.Text] = true
+	}
+	if !got["inside"] || !got["edge"] || got["outside"] {
+		t.Errorf("lines drawn: %v", got)
+	}
 }
 
 // The shown part of a picture is that picture: the pack's own counts, a form button's does not.
