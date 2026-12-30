@@ -297,6 +297,7 @@ func Convert(in *Input) (*Result, error) {
 	resolveParents(b.geos)
 	b.particles()
 	b.overrides()
+	b.hudSprites() // hudsprites.go
 	b.readAttachables()
 	b.items()
 	b.armor()

@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -322,5 +323,41 @@ func TestSidebarPictureLooks(t *testing.T) {
 	want := map[string]int{"textures/pic#c0,0,12,8": 30, "textures/pic#c8,0,16,8": 8, "textures/pic|255|t16,8": 48, "textures/pic#g|128": 16}
 	if !maps.Equal(got, want) {
 		t.Errorf("pictures %v", got)
+	}
+}
+
+// A pack's hearts, armour and crosshair replace Java's HUD sprites; the game's own pictures in a
+// pack do not.
+func TestHudSprites(t *testing.T) {
+	dir := t.TempDir()
+	red, gray := solidPic(9, 9, color.NRGBA{255, 0, 0, 255}), solidPic(9, 9, color.NRGBA{9, 9, 9, 255})
+	writePNG(t, filepath.Join(dir, "game/textures/ui/armor_full.png"), gray)
+	writePNG(t, filepath.Join(dir, "pack/textures/ui/armor_full.png"), gray)
+	writePNG(t, filepath.Join(dir, "pack/textures/ui/heart.png"), red)
+	writePNG(t, filepath.Join(dir, "pack/textures/ui/hardcore/heart.png"), red)
+	writePNG(t, filepath.Join(dir, "pack/textures/ui/cross_hair.png"), solidPic(16, 16, color.NRGBA{1, 2, 3, 255}))
+	game, _ := ReadDir(filepath.Join(dir, "game"))
+	pack, _ := ReadDir(filepath.Join(dir, "pack"))
+	res, err := Convert(&Input{Packs: []*Source{pack}, GameUI: game})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	files := unzipAll(t, res.Zip)
+	for name := range files {
+		if s, ok := strings.CutPrefix(name, "assets/minecraft/textures/gui/sprites/hud/"); ok {
+			got = append(got, strings.TrimSuffix(s, ".png"))
+		}
+	}
+	slices.Sort(got)
+	if want := []string{"crosshair", "heart/full", "heart/hardcore_full"}; !slices.Equal(got, want) {
+		t.Errorf("sprites %v", got)
+	}
+	c, err := png.DecodeConfig(bytes.NewReader(files["assets/minecraft/textures/gui/sprites/hud/crosshair.png"]))
+	if err != nil || c.Width != 15 || c.Height != 15 {
+		t.Errorf("crosshair %dx%d %v", c.Width, c.Height, err)
+	}
+	if res.Empty() {
+		t.Error("a pack with its own hearts is not empty")
 	}
 }
