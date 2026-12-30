@@ -30,15 +30,16 @@ func (ui *hudUI) tiles(name, tex string, node map[string]any, src *image.NRGBA, 
 		return false
 	}
 	fixed := w.A == 0 && h.A == 0
-	nine, base, isNine := [4]int{}, [2]int{}, false
+	nine, base, isNine := [4]int{}, [2]float64{}, false
 	if t := ui.b.lib().textures[strings.ToLower(trimPicExt(tex))]; t != nil {
-		nine, base, isNine = t.nine, t.base, t.isNine
+		nine, isNine = t.nine, t.isNine
+		base = [2]float64{float64(t.base[0]), float64(t.base[1])}
 	}
 	if own := nineOf(node["nineslice_size"]); own != nil && *own != [4]int{} {
 		nine, isNine = *own, true
 	}
 	if bw, bh, ok := numPair(node["base_size"]); ok && bw > 0 && bh > 0 {
-		base = [2]int{int(bw), int(bh)}
+		base = [2]float64{bw, bh}
 	}
 	tiled := node["tiled"] != nil && node["tiled"] != false
 	switch {
@@ -75,11 +76,11 @@ func (ui *hudUI) tiles(name, tex string, node map[string]any, src *image.NRGBA, 
 // the middle both, so the borders are right at any size of the box. The borders are nine's GUI
 // pixels on the screen and, in the picture, as many of its pixels as base_size makes of them.
 // False when the box is smaller than its borders, or the overlay is full.
-func (ui *hudUI) ninths(name, tex string, node map[string]any, src *image.NRGBA, nine [4]int, base [2]int, x, y, w, h lin, gw, gh float64, layer float64) bool {
+func (ui *hudUI) ninths(name, tex string, node map[string]any, src *image.NRGBA, nine [4]int, base [2]float64, x, y, w, h lin, gw, gh float64, layer float64) bool {
 	sw, sh := src.Bounds().Dx(), src.Bounds().Dy()
 	fx, fy := 1.0, 1.0
 	if base[0] > 0 && base[1] > 0 {
-		fx, fy = float64(sw)/float64(base[0]), float64(sh)/float64(base[1])
+		fx, fy = float64(sw)/base[0], float64(sh)/base[1]
 	}
 	l, t, r, b := float64(nine[0]), float64(nine[1]), float64(nine[2]), float64(nine[3])
 	sl, st, sr, sb := int(math.Round(l*fx)), int(math.Round(t*fy)), int(math.Round(r*fx)), int(math.Round(b*fy))
