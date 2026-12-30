@@ -6,7 +6,7 @@ include(FetchContent)
 # Pinned: change only together with a check of the drawn screens (docs/PACKS.md).
 # ezchr/jsonui: Perlin's jsonui with Delta's fixes on top (hidden subtrees left unevaluated,
 # cached file lookups, filtered small bitmap glyphs), kept as clean commits for upstream.
-set(PERLIN_JSONUI_COMMIT 8e9c1b06e58b44b042fee6c168c2b60355ab441d)
+set(PERLIN_JSONUI_COMMIT 79b5f6527089a8981a1cb51173cfb8945bba596f)
 set(JSONUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(JSONUI_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 set(JSONUI_DOWNLOAD_FONTS OFF CACHE BOOL "" FORCE) # Delta gives it the game's own fonts

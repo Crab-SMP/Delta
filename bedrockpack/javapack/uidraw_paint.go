@@ -96,10 +96,9 @@ func paintColour(c *uint32) (rgb uint32, alpha uint8) {
 
 // ---- the translator: paint ops to DrawList ----
 
-// paintAsked reports whether screens are drawn from the helper's paint list: asked for with
-// DELTA_JSONUI_PAINT=1. Not the default while the pinned engine places text otherwise than the
-// client (tall letter sheets, label lines), which the list's letters would follow.
-func paintAsked() bool { return os.Getenv("DELTA_JSONUI_PAINT") == "1" }
+// paintAsked reports whether screens are drawn from the paint list of a helper that has one;
+// DELTA_JSONUI_PAINT=0 draws them from its control tree, to compare.
+func paintAsked() bool { return os.Getenv("DELTA_JSONUI_PAINT") != "0" }
 
 // paintWalk is what emit notes of a screen drawn from a paint list: which controls it reached
 // (what it hides stays hidden) and whose entry in the draw order is whose.

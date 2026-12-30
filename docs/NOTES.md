@@ -1152,10 +1152,8 @@ Drawing what Perlin paints, not a second reading of the rules:
   gradients, in paint order. `delta-jsonui --check` replays the list and compares the pixels with
   the rasterizer's own picture. With such a helper drawn screens can come from that list (cropping,
   uv, clip ratios, nine-slices, grayscale and text layout are Perlin's), and click areas from the
-  control tree. It is asked for with `DELTA_JSONUI_PAINT=1` only, until the pinned engine has the
-  two text fixes below: built from today's pin, the list's text is placed as that engine places
-  it, and screens come out worse than from the control tree (2.7% of pixels off against 1.0%).
-  The rules in Go draw the screens otherwise.
+  control tree. `DELTA_JSONUI_PAINT=0` draws from the control tree again, to compare. The rules in
+  Go remain for the Go engine and for a helper without the list.
 * 327 rules of the rasterizer were listed against our drawing: 71 the same, 169 different, 78
   missing, 9 impossible on Java (most of the last: no bilinear filtering, no hover or focus
   state, no free letter sizes).
@@ -1196,7 +1194,7 @@ Checking the paint list route:
   nine-slice on its own, so parts can overlap by a pixel.
 * The Unicode pages' letters have a font of the normal size only. At another size such a line is
   drawn in the client's letters, each after the other by its own width.
-* With an engine that has both fixes, over one pack's screens the mean share of pixels off by more than a pixel was 2.5%
+* Over one pack's screens, the mean share of pixels off by more than a pixel was 2.5%
   before this work and 0.3% after (1.0% with a helper without the paint list, where the two engine
   faults above remain).
 
