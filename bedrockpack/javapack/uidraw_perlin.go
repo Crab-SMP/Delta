@@ -476,7 +476,7 @@ func (lib *uiLib) perlinScreen(d *DrawData, sc float64, content bool) (*perlinLa
 		// The list is what the helper paints of the screen as it lays it out, so it needs the
 		// player's state in that layout.
 		if laid.state && features[featurePaint] && paintAsked() {
-			req["paint"] = map[string]any{"gs": k, "all": d.seenAll}
+			req["paint"] = map[string]any{"gs": k}
 		}
 		return req
 	})
