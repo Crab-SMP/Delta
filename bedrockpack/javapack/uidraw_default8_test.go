@@ -57,3 +57,16 @@ func TestGameLetters(t *testing.T) {
 		t.Fatalf("é is not in the rows: %q", g.more.rows)
 	}
 }
+
+// The game's own sidebar is read with the game's letters, so a pack that changes nothing of it
+// compares equal and Java's sidebar stays.
+func TestGameSideLibLetters(t *testing.T) {
+	game := &Source{files: map[string][]byte{
+		"font/default8.json": []byte(`{"ascii_character_height":12,"ascii_character_y_offset":-3}`),
+		"font/default8.png":  inkSheet(default8Rows[:], 8, 12, map[rune]int{'·': 3}),
+	}}
+	g, p := gameSideLib(game), loadUILibOn(game, []*Source{{files: map[string][]byte{}}})
+	if g.letters == 0 || g.letters != p.letters || g.ten != p.ten || g.uni != p.uni {
+		t.Fatalf("faces: game's %d %d %d, a pack's %d %d %d", g.letters, g.ten, g.uni, p.letters, p.ten, p.uni)
+	}
+}

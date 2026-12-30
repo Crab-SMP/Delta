@@ -47,7 +47,8 @@ func TestWideLabels(t *testing.T) {
 	}
 	// The sheets' cells have the ink at their left edge, as Java measures it; the arrow is in
 	// the sheet of wide cells.
-	if f.more == nil || len(f.more.rows) != 1 || !strings.ContainsRune(f.more.rows[0], '→') || strings.ContainsRune(f.rows[0], '→') {
+	// (With a helper's fonts about, the game's letters join these sheets.)
+	if f.more == nil || !strings.ContainsRune(strings.Join(f.more.rows, ""), '→') || strings.ContainsRune(strings.Join(f.rows, ""), '→') {
 		t.Fatalf("sheets: %q, %+v", f.rows, f.more)
 	}
 	img, err := png.Decode(bytes.NewReader(f.png))

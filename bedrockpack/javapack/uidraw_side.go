@@ -1024,7 +1024,10 @@ func (a *SideAtlas) sideRuns(es []*uiEmit, left int) []DrawRun {
 func gameSideLib(gameUI *Source) *uiLib {
 	g := loadUILibOn(gameUI, nil)
 	g.side = []any{map[string]any{"sidebar@" + sideControl: map[string]any{}}}
-	l := &uiLib{defs: map[string]map[string]any{}, keys: g.keys, ns: g.ns, textures: g.textures, game: g.game, vars: g.vars, side: g.side}
+	// The letters too: the pack's sidebar is compared with this one, text by text, and a text
+	// names the face it is drawn in.
+	l := &uiLib{defs: map[string]map[string]any{}, keys: g.keys, ns: g.ns, textures: g.textures, game: g.game, vars: g.vars, side: g.side,
+		letters: g.letters, ten: g.ten, uni: g.uni}
 	for k, d := range g.defs {
 		if strings.HasPrefix(k, "scoreboard.") {
 			l.defs[k] = d
