@@ -202,26 +202,27 @@ func (a *DrawAtlas) emits(dl *DrawList, c *Compiled) []*uiEmit {
 					a.wantPic(im) // drawn at the nearest size or place it has, or softer: made at this one next time
 				}
 			}
-			if es != nil {
-				if im.Tint != 0 {
-					for _, e := range es {
-						e.color = tintColor(e.color, im.Tint)
-					}
+			if es == nil {
+				if e := a.boundEmit(im, order); e != nil {
+					es = []*uiEmit{e}
+				} else if near := a.nearPlain(pi, im, order); near != nil {
+					es = near // a bound picture in a box far bigger than its folder's glyphs
+				} else if e := a.iconEmit(im, order); e != nil {
+					es = []*uiEmit{e}
+				} else if e := a.packIconEmit(im, order); e != nil {
+					a.wantPic(im)
+					es = []*uiEmit{e} // a picture the screens were not seen to draw: its form icon
+				} else if a.wantPic(im); !missing[im.Tex] {
+					missing[im.Tex] = true
+					c.Missing = append(c.Missing, im.Tex)
 				}
-				all = append(all, es...)
-			} else if e := a.boundEmit(im, order); e != nil {
-				all = append(all, e)
-			} else if near := a.nearPlain(pi, im, order); near != nil {
-				all = append(all, near...) // a bound picture in a box far bigger than its folder's glyphs
-			} else if e := a.iconEmit(im, order); e != nil {
-				all = append(all, e)
-			} else if e := a.packIconEmit(im, order); e != nil {
-				a.wantPic(im)
-				all = append(all, e) // a picture the screens were not seen to draw: its form icon
-			} else if a.wantPic(im); !missing[im.Tex] {
-				missing[im.Tex] = true
-				c.Missing = append(c.Missing, im.Tex)
 			}
+			if im.Tint != 0 {
+				for _, e := range es {
+					e.color = tintColor(e.color, im.Tint)
+				}
+			}
+			all = append(all, es...)
 			continue
 		}
 		t := dl.Texts[-1-op]

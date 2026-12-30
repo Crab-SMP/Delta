@@ -119,3 +119,24 @@ func TestOwnPicturesByPart(t *testing.T) {
 		t.Error("a button's picture is counted")
 	}
 }
+
+// A picture of the client's own has no variant for the control's alpha: it is darkened.
+func TestClientPictureDarkenedByAlpha(t *testing.T) {
+	ui := `{"namespace":"server_form","custom_form":{"type":"panel","size":[100,50],"controls":[
+	 {"back":{"type":"image","texture":"textures/page","size":[100,50],"keep_ratio":false}},
+	 {"dim":{"type":"image","texture":"textures/blocks/stone","size":[16,16],"alpha":0.5}},
+	 {"gone":{"type":"image","texture":"textures/blocks/dirt","size":[16,16],"alpha":0}}]}}`
+	white := color.NRGBA{255, 255, 255, 255}
+	lib := loadUILib([]*Source{{files: map[string][]byte{"ui/server_form.json": []byte(ui), "textures/page.png": solidPNG(6, 6, white)}}})
+	dl, ok := lib.layoutAt(&DrawData{Custom: []FormElementIn{}, Toggles: map[string]bool{}, Scroll: map[string]int{}}, 1)
+	if !ok {
+		t.Fatalf("not drawn: %v", dl.Missing)
+	}
+	got := map[string]uint32{}
+	for _, im := range dl.Images {
+		got[im.Tex] = im.Tint
+	}
+	if _, there := got["textures/blocks/dirt"]; there || got["textures/blocks/stone"] != 0x808080 {
+		t.Errorf("tints %x", got)
+	}
+}

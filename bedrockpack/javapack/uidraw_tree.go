@@ -481,6 +481,18 @@ type DrawImage struct {
 	whole *DrawImage
 }
 
+// darkened is a picture's tint (0: none) at the share a of its brightness.
+func darkened(tint uint32, a float64) uint32 {
+	if tint == 0 {
+		tint = 0xFFFFFF
+	}
+	var out uint32
+	for shift := 16; shift >= 0; shift -= 8 {
+		out |= uint32(round(float64(tint>>shift&255)*a)) << shift
+	}
+	return max(out, 0x010101) // black: 0 means none
+}
+
 // picture is a picture laid out at x, y, w, h, on whole pixels.
 func picture(tex string, x, y, w, h float64, tint uint32) DrawImage {
 	im := DrawImage{Tex: tex, Tint: tint, at: [4]float64{x, y, w, h}}
@@ -2021,6 +2033,15 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 			if b.data.Side != nil {
 				if tex = b.sideTexture(n, tex, out); tex == "" {
 					return
+				}
+			}
+			// A picture of the client's own (an item) is a glyph, with no variant of its own for
+			// the control's alpha: darkened instead, over what is mostly dark under it.
+			if b.data.Side == nil && n.ctl != nil && b.lib.textures[tex] == nil {
+				if a := jsonui.EffAlpha(n.ctl); a < 0.05 {
+					return
+				} else if a < 0.975 {
+					tint = darkened(tint, a)
 				}
 			}
 			x, w := n.x, n.w
