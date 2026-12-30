@@ -496,6 +496,10 @@ func paintLetters(letters int, r rune) bool {
 	return r > ' ' && r < 0x7f
 }
 
+// nearer reports whether a font of its own at distance d from a text's height is worth it over the
+// client's at best: always when that one has the text squeezed (a height asked for, wantSize).
+func nearer(d, best float64) bool { return d < best && (best > 0.5 || d < best-0.25) }
+
 // paintEmits draws a line of the paint list: runs of one font, colour and style, with spaces
 // between glyphs that are not where the client's advances would put them.
 func (a *DrawAtlas) paintEmits(t DrawText, order int) []*uiEmit {
@@ -519,7 +523,7 @@ func (a *DrawAtlas) paintEmits(t DrawText, order int) []*uiEmit {
 	}
 	if plan != nil && !allTen {
 		for _, s := range plan.Sizes {
-			if d := math.Abs(float64(s) - H); d < best-0.25 {
+			if d := math.Abs(float64(s) - H); nearer(d, best) {
 				h, ts, sized, best = float64(s), textNormal, paintSizedFont(s), d
 			}
 		}
@@ -527,7 +531,7 @@ func (a *DrawAtlas) paintEmits(t DrawText, order int) []*uiEmit {
 	title := 0
 	if plan != nil && allTen && best > 0.5 {
 		for _, c := range plan.Ten {
-			if d := math.Abs(float64(c)*8/tenCell - H); d < best-0.25 {
+			if d := math.Abs(float64(c)*8/tenCell - H); nearer(d, best) {
 				h, ts, title, best = float64(c)*8/tenCell, textNormal, c, d
 			}
 		}

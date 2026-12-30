@@ -431,3 +431,20 @@ func TestPaintSizeWanted(t *testing.T) {
 		t.Errorf("asked again: %v", w)
 	}
 }
+
+// The height asked for is the one drawn with, also where the client's is nearly as near.
+func TestPaintWantedSizeUsed(t *testing.T) {
+	for _, h := range []string{"5.4", "6.8", "7.2", "8.8", "9.4", "10.6"} {
+		op := `{"o":"t","h":` + h + `,"g":` + glyphList("Pick", 40, 10, 1, white, 0) + `}`
+		a := &DrawAtlas{paint: &paintPlan{}}
+		paintOps(t, a, &uiLib{}, op)
+		lib := &uiLib{}
+		lib.painted.used = true
+		lib.paintSizeWants(a.PicWants())
+		b := &DrawAtlas{paint: lib.paintPlan()}
+		paintOps(t, b, lib, op)
+		if w := b.PicWants(); len(w) != 0 {
+			t.Errorf("height %s asked again: %v", h, w)
+		}
+	}
+}
