@@ -839,6 +839,9 @@ func buildJavaPack(log *slog.Logger, packs []*resource.Pack, stack []string, ite
 	fmt.Fprintf(key, "v%d,%s|p%d,%v|i%v|d%v|g%s|m%s|", javapack.Version, converterBuild(), in.MaxParts, in.FullParts, in.FormIcons, in.DrawScreens, gameDir, menu)
 	in.IconWants, in.PicWants = iconWants(menu), append(picWants(menu), hudWants()...)
 	in.FineOffsets = strings.TrimSpace(option("drawn_offsets", "9")) == "18"
+	if gpuMenusOn() {
+		key.Write([]byte("gpu|")) // a pack with GPU menus is another build
+	}
 	fmt.Fprintf(key, "o%v|", in.FineOffsets)
 	for _, pk := range packs {
 		fmt.Fprintf(key, "%s_%s_%x|", pk.UUID(), pk.Version(), pk.Checksum()) // an edited pack may keep its version and size

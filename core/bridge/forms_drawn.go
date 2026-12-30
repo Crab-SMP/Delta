@@ -38,6 +38,8 @@ import (
 // A dialog stays open after a click on its text, so after a button the dialog is closed when the
 // server sends no other form soon (drawnCloseAfter); a form that comes replaces it at once.
 //
+// With DELTA_GPU_MENUS the screen is a GPU menu where the client can show one (forms_gpu.go).
+//
 // Shown only when the client loaded the converted pack (the glyphs are in it) and the layout
 // has nothing the drawing does not know; else the form is the plain dialog of forms.go.
 // Clients older than 1.21.6 have no dialogs at all: Delta's oldest client is 26.2, and a proxy
@@ -169,6 +171,7 @@ func (p *Player) showDrawnForm(id uint32, bf *bedrockForm) bool {
 func (p *Player) drawForm(id uint32, data *javapack.DrawData, atlas *javapack.DrawAtlas) bool {
 	start := time.Now()
 	dumpForm(data) // option form_dump: the form as a preview sample
+	gpuLayout(data, p.useGPUMenu(atlas))
 	dl, ok := atlas.LayoutForm(data)
 	if !ok {
 		if dl != nil && len(dl.Missing) > 0 {
@@ -176,13 +179,27 @@ func (p *Player) drawForm(id uint32, data *javapack.DrawData, atlas *javapack.Dr
 		}
 		return false
 	}
-	c := atlas.Compile(dl)
-	menu := javapack.MenuOriginal
-	if data.Small {
-		menu = javapack.MenuSmall
+	c, gpu := gpuCompile(atlas, dl)
+	// GPU menus need no picture sizes made for them: with them on, menus ask for none, so no
+	// pack is converted again for one.
+	if !gpuMenusOn() {
+		menu := javapack.MenuOriginal
+		if data.Small {
+			menu = javapack.MenuSmall
+		}
+		addIconWants(menu, atlas.Wants()) // packwants.go: made for the next conversion
+		addPicWants(menu, atlas.PicWants())
 	}
-	addIconWants(menu, atlas.Wants()) // packwants.go: made for the next conversion
-	addPicWants(menu, atlas.PicWants())
+	size := p.sendDrawn(id, data, c, gpu)
+	p.log.Debug("form drawn", "id", id, "size", strconv.Itoa(dl.W)+"x"+strconv.Itoa(dl.H), "lines", len(c.Lines),
+		"areas", len(c.Hits), "gpu", gpu, "bytes", size, "took", time.Since(start).Round(time.Microsecond),
+		"missing", strings.Join(c.Missing, ", "))
+	return true
+}
+
+// sendDrawn shows the dialog of a compiled screen (gpu: a GPU menu) and keeps its click areas;
+// it gives the packet's size. p.mu is held.
+func (p *Player) sendDrawn(id uint32, data *javapack.DrawData, c *javapack.Compiled, gpu bool) int {
 	w := p.pk()
 	w.VarInt(0) // a dialog given inline
 	w.Byte(text.TagCompound)
@@ -194,11 +211,17 @@ func (p *Player) drawForm(id uint32, data *javapack.DrawData, atlas *javapack.Dr
 	text.ListStart(w, "body", text.TagCompound, 1)
 	text.StringTag(w, "type", "minecraft:plain_message")
 	text.Key(w, text.TagCompound, "contents")
-	writeDrawnLines(w, c, id)
 	// The text area is the width less 4 pixels each side; one more for the last glyph's spacing,
 	// and room for unifont symbols the client draws wider than measured (a line that does not fit
 	// wraps and tears the screen apart).
-	text.IntTag(w, "width", int32(min(1024, c.Width+9+drawnSlack)))
+	width := int32(min(1024, c.Width+9+drawnSlack))
+	if gpu {
+		writeGPULines(w, c, id)
+		width = gpuBodyWidth(c.Width)
+	} else {
+		writeDrawnLines(w, c, id)
+	}
+	text.IntTag(w, "width", width)
 	w.Byte(text.TagEnd)
 	text.Key(w, text.TagCompound, "action")
 	closeLabel := "gui.done"
@@ -207,11 +230,10 @@ func (p *Player) drawForm(id uint32, data *javapack.DrawData, atlas *javapack.Dr
 	}
 	writeButton(w, text.Translatable(closeLabel), int32(id), -2) // closes the action compound
 	w.Byte(text.TagEnd)
+	size := len(w.B)
 	p.showDialog(w)
 	p.drawn = drawnState{form: id, shown: true, seq: p.drawn.seq, data: data, hits: c.Hits, title: data.Title}
-	p.log.Debug("form drawn", "id", id, "size", strconv.Itoa(dl.W)+"x"+strconv.Itoa(dl.H), "lines", len(c.Lines),
-		"areas", len(c.Hits), "took", time.Since(start).Round(time.Microsecond), "missing", strings.Join(c.Missing, ", "))
-	return true
+	return size
 }
 
 // writeDrawnLines writes the body's text: a compound whose children are the lines' runs, the
