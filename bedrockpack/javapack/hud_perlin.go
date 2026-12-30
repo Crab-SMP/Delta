@@ -175,6 +175,7 @@ func (v *HudView) perlinVals(out map[string]HudVal, g HudGlobals, at float64, ti
 		if c.Type == "label" {
 			hv.Text = info.labels[c].text
 		}
+		hv.Clip, hv.Clipped = hudClipValue(c)
 		out[keys[i]] = hv
 	}
 	return true

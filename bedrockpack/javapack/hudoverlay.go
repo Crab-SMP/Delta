@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"image"
-	"image/draw"
 	"math"
 	"regexp"
 	"slices"
@@ -111,6 +110,8 @@ type HudElem struct {
 
 	Tex    string // a picture's texture, until writeFont
 	GlyphH int    // its glyph's height
+	// Clip is a picture's clip that follows the server's data (hudoverlay_clip.go).
+	Clip *HudClip
 }
 
 // HudOp is a binding: a global value under a name (Alias, Name: "#hud_title_text_string"), or
@@ -237,8 +238,15 @@ func (o *HudOverlay) Pieces(g HudGlobals, bar string) []HudPiece {
 	for _, e := range o.Elems {
 		var txt string
 		var ok bool
+		var clip float64
+		if e.Clip != nil {
+			clip = e.Clip.Ratio
+		}
 		if o.Engine {
 			hv := vals[e.Path]
+			if hv.Clipped {
+				clip = hv.Clip
+			}
 			txt, ok = hv.Text, hv.Shown
 			if hv.Color != "" {
 				e.Color = hv.Color // a colour a binding gives
@@ -247,6 +255,12 @@ func (o *HudOverlay) Pieces(g HudGlobals, bar string) []HudPiece {
 			txt, ok = e.value(g)
 		}
 		if !ok {
+			continue
+		}
+		if e.Clip != nil {
+			if t := e.Clip.pieces(clip); t != "" {
+				out = append(out, HudPiece{Text: t, Font: e.Font, Color: cmp.Or(e.Color, "#FFFFFF"), NoShadow: true})
+			}
 			continue
 		}
 		if e.Image {
@@ -952,15 +966,10 @@ func (ui *hudUI) image(name string, node, vars map[string]any, px, py lin, wp, h
 		ui.report(name, "texture %s not in the pack", tex)
 		return false
 	}
-	if u, us := value(node, vars, "uv"), value(node, vars, "uv_size"); u != nil && us != nil {
-		ux, uy, ok1 := pair(u)
-		uw, uh, ok2 := pair(us)
-		r := image.Rect(int(ux), int(uy), int(ux+uw), int(uy+uh)).Intersect(src.Bounds())
-		if ok1 && ok2 && !r.Empty() {
-			c := image.NewNRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
-			draw.Draw(c, c.Bounds(), src, r.Min, draw.Src)
-			src = c
-		}
+	src = hudUV(src, value(node, vars, "uv"), value(node, vars, "uv_size"))
+	if gray, _ := value(node, vars, "grayscale").(bool); gray {
+		src = crop(src, src.Bounds())
+		grayscale(src)
 	}
 	if _, ok := node["nineslice_size"]; ok {
 		ui.report(name, "nineslice picture is stretched")
@@ -968,15 +977,33 @@ func (ui *hudUI) image(name string, node, vars map[string]any, px, py lin, wp, h
 	if t, _ := value(node, vars, "tiled").(bool); t {
 		ui.report(name, "tiled picture is stretched")
 	}
-	if _, ok := node["clip_ratio"]; ok {
-		ui.report(name, "clipped picture is drawn whole")
-	}
 	if auto {
 		w, h = lin{0, float64(src.Bounds().Dx())}, lin{0, float64(src.Bounds().Dy())}
 		*wp, *hp = w, h
 	}
+	x, y := px.add(w.mul(-to[0])), py.add(h.mul(-to[1]))
+	dir, ratio, bound := hudClipOf(node, vars)
+	if dir != "" && bound && ui.ov.Engine {
+		return ui.clipped(name, tex, node, src, x, y, w, h, dir, ratio, layer)
+	}
+	if dir != "" && ratio > 0 {
+		if ratio >= 1 {
+			return false // all of it is clipped away
+		}
+		l, t, r, b := hudCutSides(dir, ratio, src.Bounds().Dx(), src.Bounds().Dy())
+		sw, sh := float64(src.Bounds().Dx()), float64(src.Bounds().Dy())
+		keep := image.Rect(int(math.Round(l*sw)), int(math.Round(t*sh)), int(math.Round((1-r)*sw)), int(math.Round((1-b)*sh)))
+		if keep.Empty() {
+			return false
+		}
+		src = crop(src, keep)
+		x, y = x.add(w.mul(l)), y.add(h.mul(t))
+		w, h = w.mul(1-l-r), h.mul(1-t-b)
+		// A clipped picture is not fitted to its shape (the client fits one it shows whole).
+		node = merge(node, map[string]any{"keep_ratio": false})
+	}
 	if ui.ov.Engine {
-		return ui.tiles(name, tex, node, src, px.add(w.mul(-to[0])), py.add(h.mul(-to[1])), w, h, layer)
+		return ui.tiles(name, tex, node, src, x, y, w, h, layer)
 	}
 	src = fitGlyph(src)
 	gw, gh := src.Bounds().Dx(), src.Bounds().Dy()
@@ -1010,7 +1037,7 @@ func (ui *hudUI) image(name string, node, vars map[string]any, px, py lin, wp, h
 		e.Color = c
 	}
 	ui.add(e, hudLayout{
-		x: px.add(w.mul(-to[0])), y: py.add(h.mul(-to[1])),
+		x: x, y: y,
 		sx:    "(" + w.glsl("ui.x") + "/" + glslFloat(float64(gw)) + ")",
 		sy:    "(" + h.glsl("ui.y") + "/" + glslFloat(float64(gh)) + ")",
 		alpha: alpha,
@@ -1142,6 +1169,11 @@ func scopeHas(ops []HudOp, prop string) bool {
 // their own, so one a client does not have takes only its element along.
 func (ui *hudUI) writeFont(k int, e *HudElem) {
 	region := (k + 1) * hudRegion
+	if e.Clip != nil {
+		e.Font = Namespace + ":hud/e" + strconv.Itoa(k)
+		ui.clipFont(k, e, 7-region)
+		return
+	}
 	if e.Image {
 		e.Font = Namespace + ":hud/e" + strconv.Itoa(k)
 		if len(e.Files) > 0 {
@@ -1169,12 +1201,7 @@ func (ui *hudUI) writeFont(k int, e *HudElem) {
 
 // writeSpaces writes the space font.
 func (ui *hudUI) writeSpaces() {
-	adv := map[string]int{}
-	for bit := 0; bit < hudSpaceBits; bit++ {
-		adv[string(HudSpaceRune(bit, false))] = 1 << bit
-		adv[string(HudSpaceRune(bit, true))] = -(1 << bit)
-	}
 	ui.b.json("assets/"+Namespace+"/font/hud/space.json", map[string]any{"providers": []any{
-		map[string]any{"type": "space", "advances": adv},
+		map[string]any{"type": "space", "advances": hudSpaceAdvances()},
 	}})
 }

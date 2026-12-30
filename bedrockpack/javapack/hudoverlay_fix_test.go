@@ -1,9 +1,12 @@
 package javapack
 
 import (
+	"bytes"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/draw"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -95,5 +98,126 @@ func TestHudOverlayGamePictureColour(t *testing.T) {
 	files := unzipAll(t, res.Zip)
 	if s := string(files["assets/minecraft/shaders/core/text.vsh"]); !strings.Contains(s, "alpha = 0.5;") {
 		t.Error("the parent's alpha is not the picture's")
+	}
+}
+
+// glyphPlaces walks text in a picture element's font as the client does: the place of every
+// picture glyph, by its character, and where the text ends.
+func glyphPlaces(t *testing.T, files map[string][]byte, font, text string) (map[rune]int, int) {
+	t.Helper()
+	ns, name, _ := strings.Cut(font, ":")
+	var f struct {
+		Providers []struct {
+			Type, File     string
+			Height         int
+			Advances       map[string]int
+			Chars          []string
+		}
+	}
+	if err := json.Unmarshal(files["assets/"+ns+"/font/"+name+".json"], &f); err != nil {
+		t.Fatal(font, err)
+	}
+	spaces, adv := map[rune]int{}, map[rune]int{}
+	for _, p := range f.Providers {
+		for s, a := range p.Advances {
+			spaces[[]rune(s)[0]] = a
+		}
+		if p.Type != "bitmap" {
+			continue
+		}
+		_, path, _ := strings.Cut(p.File, ":")
+		m, err := png.Decode(bytes.NewReader(files["assets/"+ns+"/textures/"+path]))
+		if err != nil {
+			t.Fatal(p.File, err)
+		}
+		img := toNRGBA(m)
+		cols := len([]rune(p.Chars[0]))
+		cw, ch := img.Bounds().Dx()/cols, img.Bounds().Dy()/len(p.Chars)
+		for y, row := range p.Chars {
+			for x, r := range []rune(row) {
+				if r != 0 {
+					ink := inkWidth(img, image.Rect(x*cw, y*ch, (x+1)*cw, (y+1)*ch))
+					adv[r] = int(0.5+float32(ink)*(float32(p.Height)/float32(ch))) + 1
+				}
+			}
+		}
+	}
+	at, x := map[rune]int{}, 0
+	for _, r := range text {
+		if a, ok := spaces[r]; ok {
+			x += a
+		} else if a, ok := adv[r]; ok {
+			at[r], x = x, x+a
+		} else {
+			t.Fatalf("%U has no glyph in %s", r, font)
+		}
+	}
+	return at, x
+}
+
+// A picture clipped by a fixed clip_ratio keeps the part its direction leaves, and one whose
+// ratio the title gives is cut when the line is sent.
+func TestHudOverlayClip(t *testing.T) {
+	bar := func(dir string) string {
+		return `"bar_` + dir + `":{"type":"image","texture":"textures/bar","size":[20,4],"clip_direction":"` + dir + `",
+		 "bindings":[{"binding_name":"#hud_title_text_string"},{"binding_type":"view","source_property_name":"(#hud_title_text_string - 'hp:')","target_property_name":"#clip_ratio"}]}`
+	}
+	res := hudTestConvert(t, bar("left")+","+bar("right")+","+bar("up")+`,
+	 "fixed":{"type":"image","texture":"textures/bar","size":[40,4],"clip_ratio":0.25,"clip_direction":"left"}`,
+		[]string{"bar_left", "bar_right", "bar_up", "fixed"},
+		map[string]any{"pack/textures/bar.png": solidPic(10, 4, color.NRGBA{255, 0, 0, 255})})
+	ov := res.HudOverlay
+	files := unzipAll(t, res.Zip)
+	clips := map[string]*HudElem{}
+	for i := range ov.Elems {
+		e := &ov.Elems[i]
+		if e.Clip != nil {
+			clips[e.Name] = e
+			continue
+		}
+		data := files["assets/delta/textures/"+e.Tex+".png"]
+		c, err := png.DecodeConfig(bytes.NewReader(data))
+		if err != nil || e.Name != "fixed" || c.Width != 8 {
+			t.Errorf("fixed clip: %s %d wide, want the 8 of 10 columns that stay", e.Name, c.Width)
+		}
+	}
+	if len(clips) != 3 {
+		t.Fatalf("bound clips %d: %v", len(clips), ov.Report)
+	}
+	for _, c := range []struct {
+		title       string
+		name        string
+		first, last int // the columns that show
+	}{
+		{"hp:.3", "bar_left", 0, 6},
+		{"hp:.3", "bar_right", 3, 9},
+		{"hp:0", "bar_left", 0, 9},
+		{"hp:1", "bar_left", 1, 0},
+	} {
+		e := clips[c.name]
+		var text string
+		for _, p := range ov.Pieces(HudGlobals{"#hud_title_text_string": c.title}, "") {
+			if p.Font == e.Font {
+				text += p.Text
+			}
+		}
+		at, end := glyphPlaces(t, files, e.Font, text)
+		if len(at) != c.last-c.first+1 || end != 0 {
+			t.Errorf("%s %s: %d columns, ends at %d", c.title, c.name, len(at), end)
+		}
+		for j := c.first; j <= c.last; j++ {
+			if x, ok := at[[]rune(hudGlyph(j))[0]]; !ok || x != j {
+				t.Errorf("%s %s: column %d at %d", c.title, c.name, j, x)
+			}
+		}
+	}
+	up := clips["bar_up"]
+	for _, p := range ov.Pieces(HudGlobals{"#hud_title_text_string": "hp:.5"}, "") {
+		if p.Font == up.Font {
+			at, end := glyphPlaces(t, files, up.Font, p.Text)
+			if _, ok := at[[]rune(hudGlyph(2))[0]]; !ok || len(at) != 1 || end != 0 {
+				t.Errorf("up at half: %v ends at %d", at, end)
+			}
+		}
 	}
 }

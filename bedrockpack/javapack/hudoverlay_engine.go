@@ -165,9 +165,15 @@ func (ui *hudUI) engineElems(cs []*jsonui.Control, own map[*jsonui.Control]strin
 				continue
 			}
 			node := map[string]any{"texture": tex, "uv": c.Props["uv"], "uv_size": c.Props["uv_size"], "alpha": hudAlpha(c)}
-			for _, k := range []string{"nineslice_size", "tiled", "clip_ratio", "keep_ratio", "fill"} {
+			for _, k := range []string{"nineslice_size", "tiled", "clip_ratio", "clip_direction", "grayscale", "keep_ratio", "fill"} {
 				if v, ok := c.Props[k]; ok {
 					node[k] = v
+				}
+			}
+			if hudBinds(c, "#clip_ratio") {
+				node["clip_bound"] = true
+				if f, ok := c.Bag["#clip_ratio"].(float64); ok {
+					node["clip_ratio"] = f
 				}
 			}
 			ww, hh := w, h
@@ -228,6 +234,23 @@ func hudColour(c *jsonui.Control) string {
 	return col
 }
 
+// hudBinds reports whether a binding gives the control the property: one of its bindings writes
+// it (the Go engine's tree), or it has a value of it (the layout helper's, which has no
+// bindings).
+func hudBinds(c *jsonui.Control, prop string) bool {
+	if _, ok := c.Bag[prop]; ok {
+		return true
+	}
+	for _, l := range c.Bindings {
+		for _, b := range l {
+			if b.Target == prop || b.Override == prop || b.Name == prop && b.Override == "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // hudBoundColour is the colour a binding gave a picture or label, "" none.
 func hudBoundColour(c *jsonui.Control) string {
 	_, bound := c.Bag["#color"]
@@ -259,6 +282,9 @@ type HudVal struct {
 	// Color is the colour a binding gives the control ("#RRGGBB", "": the one it was
 	// converted with).
 	Color string
+	// Clip is the part of a picture a binding clips away, when Clipped.
+	Clip    float64
+	Clipped bool
 }
 
 // Overlay is what the packs' HUD controls show with these globals (by element path).
@@ -317,6 +343,7 @@ func (v *HudView) overlay(g HudGlobals, helper bool) map[string]HudVal {
 		if c.Type == "label" {
 			hv.Text = s.LabelText(c)
 		}
+		hv.Clip, hv.Clipped = hudClipValue(c)
 		out[keys[i]] = hv
 	}
 	if v.ovCache == nil || len(v.ovCache) > 256 {
