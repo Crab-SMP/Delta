@@ -88,7 +88,7 @@ func (b *builder) hudOverlayEngine() bool {
 	}
 	lib := loadUILibOn(game, b.in.Packs)
 	defs, _ := lib.engineDefs()
-	s := hudScreen(lib, defs, hudLayoutW1, hudLayoutH1, map[string]any{})
+	s := hudScreen(lib, defs, hudLayoutW1, hudLayoutH1, map[string]any{"#hud_title_text_string": "", "#hud_subtitle_text_string": "", "#hud_actionbar_text_string": "", "#tip_text": ""})
 	if s == nil {
 		return false
 	}
@@ -163,7 +163,19 @@ func (ui *hudUI) engineElems(cs []*jsonui.Control, own map[*jsonui.Control]strin
 			ui.item(c, x, y, w, h, layer)
 		case "image":
 			tex := jsonui.TexturePath(c)
-			if t, _ := c.Props["texture"].(string); strings.HasPrefix(t, "#") {
+			// A texture a binding gives, or one that names no picture until it does: the
+			// element switches between the pictures its path can name.
+			t, _ := c.Props["texture"].(string)
+			bound := strings.HasPrefix(t, "#")
+			var paths []string
+			if found, own := ui.picture(tex); bound || found == nil && own == "" {
+				prefix := tex
+				if found != nil {
+					prefix = textureDir2(strings.ToLower(tex))
+				}
+				paths = ui.pathPictures(prefix)
+			}
+			if bound && paths == nil {
 				ui.report(c.Name, "picture whose texture a binding gives is not drawn")
 				continue
 			}
@@ -180,7 +192,11 @@ func (ui *hudUI) engineElems(cs []*jsonui.Control, own map[*jsonui.Control]strin
 				}
 			}
 			ww, hh := w, h
-			ui.image(c.Name, node, nil, x, y, &ww, &hh, false, [2]float64{}, nil, layer)
+			if paths != nil {
+				ui.switched(c.Name, paths, node, x, y, ww, hh, [2]float64{}, false, layer)
+			} else {
+				ui.image(c.Name, node, nil, x, y, &ww, &hh, false, [2]float64{}, nil, layer)
+			}
 			colour := hudColour(c)
 			for i := n; i < len(ui.ov.Elems); i++ {
 				ui.ov.Elems[i].Color = colour
@@ -331,6 +347,8 @@ type HudVal struct {
 	// Clip is the part of a picture a binding clips away, when Clipped.
 	Clip    float64
 	Clipped bool
+	// Tex is the texture a picture has now.
+	Tex string
 }
 
 // Overlay is what the packs' HUD controls show with these globals (by element path).
@@ -389,6 +407,8 @@ func (v *HudView) overlay(g HudGlobals, helper, fresh bool) map[string]HudVal {
 		hv := HudVal{Shown: shownChain(c) && jsonui.EffAlpha(c) > 0, Color: hudBoundColour(c)}
 		if c.Type == "label" {
 			hv.Text = s.LabelText(c)
+		} else if c.Type == "image" {
+			hv.Tex = jsonui.TexturePath(c)
 		}
 		hv.Clip, hv.Clipped = hudClipValue(c)
 		out[keys[i]] = hv

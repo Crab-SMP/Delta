@@ -243,6 +243,7 @@ func (o *HudOverlay) Pieces(g HudGlobals, bar string) []HudPiece {
 		var txt string
 		var ok bool
 		var clip float64
+		var tex string
 		if e.Clip != nil {
 			clip = e.Clip.Ratio
 		}
@@ -251,7 +252,7 @@ func (o *HudOverlay) Pieces(g HudGlobals, bar string) []HudPiece {
 			if hv.Clipped {
 				clip = hv.Clip
 			}
-			txt, ok = hv.Text, hv.Shown
+			txt, ok, tex = hv.Text, hv.Shown, hv.Tex
 			if hv.Color != "" {
 				e.Color = hv.Color // a colour a binding gives
 			}
@@ -262,7 +263,13 @@ func (o *HudOverlay) Pieces(g HudGlobals, bar string) []HudPiece {
 			continue
 		}
 		if e.Clip != nil {
-			if t := e.Clip.pieces(clip); t != "" {
+			t := ""
+			if e.Clip.Dir == hudPathDir {
+				t = e.Clip.path(tex)
+			} else {
+				t = e.Clip.pieces(clip)
+			}
+			if t != "" {
 				out = append(out, HudPiece{Text: t, Font: e.Font, Color: cmp.Or(e.Color, "#FFFFFF"), NoShadow: true})
 			}
 			continue

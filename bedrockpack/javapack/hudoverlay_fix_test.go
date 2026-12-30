@@ -441,3 +441,34 @@ func TestHudOverlayWraps(t *testing.T) {
 	}
 	t.Errorf("not wrapped: %+v", vals)
 }
+
+// A picture whose texture is built from the title shows the picture the title names.
+func TestHudOverlayBoundTexture(t *testing.T) {
+	res := hudTestConvert(t, `"icon":{"type":"image","texture":"#tex","size":[16,16],"bindings":[
+	   {"binding_name":"#hud_title_text_string"},
+	   {"binding_type":"view","source_property_name":"('textures/ui/made/' + (#hud_title_text_string - 'icon:'))","target_property_name":"#tex"}]}`,
+		[]string{"icon"}, map[string]any{
+			"pack/textures/ui/made/one.png": solidPic(8, 8, color.NRGBA{1, 2, 3, 255}),
+			"pack/textures/ui/made/two.png": solidPic(8, 8, color.NRGBA{4, 5, 6, 255}),
+		})
+	ov := res.HudOverlay
+	if ov == nil || len(ov.Elems) != 1 || ov.Elems[0].Clip == nil || len(ov.Elems[0].Clip.Paths) != 2 {
+		t.Fatalf("overlay %+v", ov)
+	}
+	shown := func(title string) string {
+		var s strings.Builder
+		for _, p := range ov.Pieces(HudGlobals{"#hud_title_text_string": title}, "") {
+			if p.Font != HudSpaceFont {
+				s.WriteString(p.Text)
+			}
+		}
+		return s.String()
+	}
+	one, two := shown("icon:one"), shown("icon:two")
+	if !strings.HasPrefix(one, hudGlyph(0)) || !strings.HasPrefix(two, hudGlyph(1)) {
+		t.Errorf("glyphs %q %q", one, two)
+	}
+	if got := shown("icon:none"); got != "" {
+		t.Errorf("a picture the pack has not: %q", got)
+	}
+}

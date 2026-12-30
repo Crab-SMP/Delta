@@ -172,6 +172,9 @@ func (v *HudView) perlinVals(out map[string]HudVal, g HudGlobals, at float64, ti
 			continue
 		}
 		hv := HudVal{Shown: jsonui.EffAlpha(c) > 0, Color: hudBoundColour(c)}
+		if c.Type == "image" {
+			hv.Tex = jsonui.TexturePath(c)
+		}
 		if c.Type == "label" {
 			// The helper's lines: wrapped at the label's width, as the client draws them.
 			if l := info.labels[c]; len(l.lines) > 1 {

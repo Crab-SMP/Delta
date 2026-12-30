@@ -36,6 +36,8 @@ type HudClip struct {
 	N, CellW int
 	Adv      []int // the glyphs' advances
 	Cols     int   // steps in a row of the sheet
+	// Paths are the pictures of a bound texture (Dir hudPathDir, hudoverlay_path.go).
+	Paths []string
 }
 
 func (c *HudClip) columns() bool { return c.Dir == "left" || c.Dir == "right" }
