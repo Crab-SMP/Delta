@@ -13,6 +13,10 @@
 // bindings say now), "defer_hidden":false evaluates hidden subtrees too, "fresh":true starts the
 // screen anew (its animations from the start); else a screen is kept per reference and mode.
 //
+// What the player changed on the screen goes into the layout (the load reply's feature "state"):
+// "toggles":{"<toggle_name>#<forced index>":true|false} and "scroll":{"<scroll_view path>":offset},
+// the offset in GUI units.
+//
 // A layout answers with the laid-out control tree in paint order: per control its parent index,
 // id, instance path, type, collection and index, layer, rect and clip (GUI units), alpha, enabled,
 // text and wrapped lines, resolved properties (texture, uv, uv_size, colour, ...) and property bag,
@@ -27,6 +31,7 @@
 #include <fstream>
 #include <iostream>
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <unordered_map>
 #include <string>
@@ -108,19 +113,105 @@ std::vector<std::string> titleWords(const std::vector<std::filesystem::path>& pa
     return out;
 }
 
+// A screen kept across requests, with what was set on it.
+struct kept {
+    std::unique_ptr<jsonui::screen> screen;
+    std::vector<std::string> globals, collections;
+    std::unordered_map<std::string, int> radio;     // selected index by toggle group
+    std::unordered_map<std::string, float> scroll;  // offset by scroll view path
+    std::map<std::string, bool> toggles;            // the states set as control properties
+    bool show_all = false, defer_hidden = true;
+
+    // The host services of the screen; they read radio and scroll at every layout.
+    jsonui::services services() {
+        jsonui::services svc;
+        if (show_all) {
+            // Every control laid out shown (its #visible overridden after its bindings ran).
+            static const jsonui::bindings shown{{"#visible", value(true)}};
+            svc.controlOverrides = [](std::string_view) { return &shown; };
+        } else {
+            // A pack's form screens hang in one tree, chosen by the title: the hidden ones
+            // are not evaluated until a form shows them ("defer_hidden":false: all are).
+            svc.deferHiddenSubtrees = defer_hidden;
+        }
+        svc.radioSelection = &radio;
+        svc.scrollOffsets = &scroll;
+        return svc;
+    }
+};
+
+std::string text_of(const value& props, const char* key) {
+    const auto* v = props.Find(key);
+    return v && v->IsString() ? v->StringOrEmpty() : std::string();
+}
+
+// The player's toggle states and the open dropdown's choice, set on the laid-out screen. A toggle
+// of a radio group is chosen through its group, any other has its #toggle_state set. Laid out again
+// while something changed: a state can bring up controls with toggles of their own.
+void set_toggles(kept& k, const value* choice, const std::map<std::string, bool>& states, jsonui::extent view,
+                 double settle) {
+    for (int pass = 0; pass < 4; ++pass) {
+        const auto& frame = k.screen->layout(view);
+        std::unordered_map<std::string, int> radio; // only what this request chooses
+        std::vector<std::string> picked;
+        std::vector<std::pair<std::string, int>> cleared;
+        bool changed = false;
+        for (const auto& c : frame.controls) {
+            if (c.type != "toggle" && c.type != "dropdown")
+                continue;
+            const auto name = text_of(c.properties, "toggle_name");
+            if (name.empty())
+                continue;
+            if (choice && c.type == "toggle")
+                if (auto* want = choice->Find(c.collection))
+                    radio[name] = static_cast<int>(want->NumberOr(0));
+            const auto* forced = c.properties.Find("toggle_group_forced_index");
+            const auto found = states.find(
+                name + "#" + std::to_string(forced && forced->IsNumber() ? static_cast<int>(forced->NumberOr(0)) : 0));
+            if (found == states.end())
+                continue;
+            const auto* now = c.property_bag.Find("#toggle_state");
+            const bool on = now && now->IsBool() && now->BoolOr(false);
+            const auto* group = c.properties.Find("radio_toggle_group");
+            const auto* index = c.property_bag.Find("#toggle_index");
+            if (group && group->BoolOr(false) && index) {
+                const int at = static_cast<int>(index->NumberOr(0));
+                if (found->second) {
+                    radio[name] = at;
+                    picked.push_back(name);
+                } else if (const auto was = k.radio.find(name); on || (was != k.radio.end() && was->second == -1))
+                    cleared.emplace_back(name, at);
+            } else if (on != found->second) {
+                k.screen->set_control_property(c.path, "#toggle_state", value(found->second));
+                k.toggles = states;
+                changed = true;
+            }
+        }
+        // A group whose selected toggle was switched off, with no other switched on: none.
+        for (const auto& [name, at] : cleared)
+            if (std::ranges::find(picked, name) == picked.end())
+                radio[name] = -1;
+        if (radio != k.radio) {
+            k.radio = std::move(radio);
+            k.screen->set_services(k.services());
+            changed = true;
+        }
+        if (!changed)
+            return;
+        k.screen->layout(view);
+        if (settle > 0 && k.screen->animating())
+            k.screen->update(settle);
+    }
+}
+
 struct helper {
     std::unique_ptr<jsonui::context> ctx;
-    std::unordered_map<std::string, std::unique_ptr<jsonui::screen>> screens;
-    std::unordered_map<std::string, std::vector<std::string>> globalsSet, collectionsSet;
-    std::unordered_map<std::string, std::unordered_map<std::string, int>> radioChoice;
+    std::unordered_map<std::string, kept> screens;
 
     std::string load(const value& req) {
         auto packs = paths(get(req, "packs"));
         auto assets = paths(get(req, "assets"));
         screens.clear();
-        radioChoice.clear();
-        globalsSet.clear();
-        collectionsSet.clear();
         ctx = std::make_unique<jsonui::context>();
         ctx->set_platform(jsonui::platform::windows_desktop);
         ctx->set_locale(get(req, "locale") ? get(req, "locale")->StringOrEmpty() : "en_US");
@@ -137,7 +228,8 @@ struct helper {
             const auto t = std::chrono::steady_clock::now();
             try {
                 const std::string ref = "server_form.third_party_server_screen";
-                auto& slot = screens[ref];
+                auto& k = screens[ref];
+                auto& slot = k.screen;
                 slot = std::make_unique<jsonui::screen>(ctx->create(ref));
                 for (const char* kind : {"custom_form", "long_form"}) {
                     jsonui::factory_item fi;
@@ -145,9 +237,7 @@ struct helper {
                     slot->set_factory("server_form_factory", {fi});
                     slot->layout({640, 360});
                 }
-                jsonui::services svc;
-                svc.deferHiddenSubtrees = true;
-                slot->set_services(std::move(svc));
+                slot->set_services(k.services());
                 slot->fire("screen.entrance");
                 slot->layout({640, 360});
                 // Each screen a form title selects (the quoted words the packs' bindings test
@@ -169,6 +259,7 @@ struct helper {
             prebuildMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         }
         std::string o = ok ? "{\"ok\":true" : "{\"ok\":false,\"error\":\"load_packs failed\"";
+        o += ",\"proto\":2,\"features\":[\"state\"]";
         o += ",\"prebuilt\":" + std::to_string(prebuilt) + ",\"prebuild_ms\":";
         num(o, prebuildMs);
         o += ",\"fonts\":";
@@ -206,31 +297,33 @@ struct helper {
         const bool showAll = get(req, "show_all") && get(req, "show_all")->BoolOr(false);
         const bool deferHidden = !get(req, "defer_hidden") || get(req, "defer_hidden")->BoolOr(true);
         const std::string key = showAll ? ref + "\x01all" : deferHidden ? ref : ref + "\x01eval";
-        auto& slot = screens[key];
-        if (get(req, "fresh") && get(req, "fresh")->BoolOr(false)) {
-            // A new screen: its animations start again from this request (a HUD frame).
-            slot.reset();
-            globalsSet.erase(key);
-            collectionsSet.erase(key);
-        }
-        const bool fresh = !slot;
+        auto& k = screens[key];
+        std::map<std::string, bool> toggles;
+        if (auto* t = get(req, "toggles"))
+            for (const auto& [name, v] : t->ObjectOrEmpty())
+                toggles.insert_or_assign(name, v.BoolOr(false));
+        std::unordered_map<std::string, float> scroll;
+        if (auto* t = get(req, "scroll"))
+            for (const auto& [path, v] : t->ObjectOrEmpty())
+                scroll.insert_or_assign(path, static_cast<float>(v.NumberOr(0)));
+        // "fresh": a new screen, its animations started again from this request (a HUD frame).
+        // A state set on a control cannot be taken back, so other states need a new screen too.
+        if ((get(req, "fresh") && get(req, "fresh")->BoolOr(false)) || (!k.toggles.empty() && k.toggles != toggles))
+            k = kept{};
+        const bool fresh = !k.screen;
         if (fresh) {
-            slot = std::make_unique<jsonui::screen>(ctx->create(ref));
-            slot->set_gui_scale(scale);
-            jsonui::services svc;
-            if (showAll) {
-                // Every control laid out shown (its #visible overridden after its bindings ran).
-                static const jsonui::bindings shown{{"#visible", value(true)}};
-                svc.controlOverrides = [](std::string_view) { return &shown; };
-            } else {
-                // A pack's form screens hang in one tree, chosen by the title: the hidden ones
-                // are not evaluated until a form shows them ("defer_hidden":false: all are).
-                svc.deferHiddenSubtrees = deferHidden;
-            }
-            slot->set_services(std::move(svc));
+            k.show_all = showAll;
+            k.defer_hidden = deferHidden;
+            k.scroll = std::move(scroll);
+            k.screen = std::make_unique<jsonui::screen>(ctx->create(ref));
+            k.screen->set_gui_scale(scale);
+            k.screen->set_services(k.services());
+        } else if (k.scroll != scroll) {
+            k.scroll = std::move(scroll);
+            k.screen->set_services(k.services());
         }
-        auto& screen = *slot;
-        auto& last = globalsSet[key];
+        auto& screen = *k.screen;
+        auto& last = k.globals;
         std::vector<std::string> now;
         if (auto* g = get(req, "globals"))
             for (const auto& [k, v] : g->ObjectOrEmpty()) {
@@ -244,7 +337,7 @@ struct helper {
             if (std::find(now.begin(), now.end(), k) == now.end())
                 k.starts_with('$') ? (void)screen.unset_variable(k) : (void)screen.unset(k);
         last = now;
-        auto& lastColl = collectionsSet[key];
+        auto& lastColl = k.collections;
         std::vector<std::string> nowColl;
         if (auto* c = get(req, "collections"))
             for (const auto& [name, rows] : c->ObjectOrEmpty()) {
@@ -294,22 +387,18 @@ struct helper {
             screen.update(settle);
             screen.layout({w, h});
         }
-        // Radio groups (a dropdown's options): the host's choice per collection, by the
-        // group name the laid-out toggles of that collection carry.
-        if (auto* radio = get(req, "radio"); radio && !radio->ObjectOrEmpty().empty()) {
-            const auto& first = screen.layout({w, h});
-            std::unordered_map<std::string, int> chosen;
-            for (const auto& c : first.controls)
-                if (c.type == "toggle")
-                    if (auto* want = radio->Find(c.collection))
-                        if (auto* name = c.properties.Find("toggle_name"); name && name->IsString())
-                            chosen[name->StringOrEmpty()] = static_cast<int>(want->NumberOr(0));
-            if (chosen != radioChoice[key] && !showAll) {
-                radioChoice[key] = std::move(chosen);
-                jsonui::services svc;
-                svc.deferHiddenSubtrees = true;
-                svc.radioSelection = &radioChoice[key];
-                screen.set_services(std::move(svc));
+        const auto* radio = get(req, "radio");
+        if (radio && radio->ObjectOrEmpty().empty())
+            radio = nullptr;
+        if (!showAll) {
+            if (radio || !toggles.empty())
+                set_toggles(k, radio, toggles, {w, h}, settle);
+            else if (!k.radio.empty()) {
+                k.radio.clear();
+                screen.set_services(k.services());
+                screen.layout({w, h});
+                if (settle > 0 && screen.animating())
+                    screen.update(settle);
             }
         }
         const auto& fr = screen.layout({w, h});
