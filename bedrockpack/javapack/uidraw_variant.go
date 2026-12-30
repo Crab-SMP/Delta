@@ -261,8 +261,8 @@ func (lib *uiLib) cutPicture(im DrawImage, x, y, w, h, cy, ch float64) (DrawImag
 func (lib *uiLib) cutFrame(im DrawImage, top, bottom int) DrawImage {
 	t := lib.textures[im.Tex]
 	tw, th, ok := (engineTextures{lib}).Size(im.Tex)
-	if t == nil || !ok || unscaled(im.Tex) != im.Tex {
-		return im
+	if t == nil || !ok || unscaled(im.Tex) != im.Tex || t.isNine && hasBase(t.base, tw, th) {
+		return im // (with a base_size the borders are not texels: the frame stays closed)
 	}
 	nine, y0, y1 := t.nine, 0, th
 	if k := min(top, nine[1]); k > 0 {

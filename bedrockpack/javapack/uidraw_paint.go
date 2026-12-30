@@ -315,8 +315,8 @@ func (b *uiBuild) paintQuads(out *DrawList, ops []*paintOp) {
 		bounds[2], bounds[3] = math.Max(bounds[2], q.vis[0]+q.vis[2]), math.Max(bounds[3], q.vis[1]+q.vis[3])
 		quads = append(quads, q)
 	}
-	if len(quads) == 0 {
-		return
+	if len(quads) == 0 || paintAlpha(quads[0].col) < 7 {
+		return // one tint a control: too faint to see
 	}
 	if len(quads) > 1 && bounds[0] <= 0 && bounds[1] <= 0 && bounds[2] >= uiCanvasW && bounds[3] >= uiCanvasH {
 		return // a backdrop in parts (uiDropBackdrops has the whole ones)
@@ -346,10 +346,6 @@ func (b *uiBuild) paintQuads(out *DrawList, ops []*paintOp) {
 	}
 	for i := range quads {
 		q := &quads[i]
-		_, alpha := paintColour(q.col)
-		if alpha < 7 {
-			continue
-		}
 		if bars && flat != nil && paintBars(out, tex, flat.img, q) {
 			continue
 		}
