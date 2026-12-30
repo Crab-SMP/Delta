@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"cmp"
+	"strings"
 
 	"github.com/ezchr/delta/bedrockpack/javapack"
 
@@ -89,6 +90,7 @@ func (p *Player) overlayTitle(pk *packet.SetTitle, t string) {
 	default:
 		return
 	}
+	p.keepHudText(t, pk.ActionType)
 	if t != "" {
 		switch pk.ActionType {
 		case packet.TitleActionSetTitle, packet.TitleActionTitleTextObject:
@@ -98,6 +100,29 @@ func (p *Player) overlayTitle(pk *packet.SetTitle, t string) {
 		}
 	}
 	p.drawHudOverlay(false)
+}
+
+// keepHudText remembers a text the pack's HUD keeps on screen when others follow it
+// (javapack HudKeep).
+func (p *Player) keepHudText(t string, action int32) {
+	jp := p.packFor()
+	if jp == nil || jp.res.HudOverlay == nil {
+		return
+	}
+	var global string
+	switch action {
+	case packet.TitleActionSetTitle, packet.TitleActionTitleTextObject:
+		global = "#hud_title_text_string"
+	case packet.TitleActionSetSubtitle, packet.TitleActionSubtitleTextObject:
+		global = "#hud_subtitle_text_string"
+	default:
+		global = "#hud_actionbar_text_string"
+	}
+	for _, k := range jp.res.HudOverlay.Keeps {
+		if k.Global == global && strings.Contains(t, k.Marker) {
+			p.hudOv.globals[javapack.HudKeptKey(k)] = t
+		}
+	}
 }
 
 // hudTitleStay is how long a title is shown when the server does not say: fading in, there, fading out.

@@ -1,6 +1,7 @@
 package javapack
 
 import (
+	"maps"
 	"math"
 	"strconv"
 	"strings"
@@ -276,6 +277,49 @@ func hudAutoSize(c *jsonui.Control, ax int) bool {
 	return s == "default" || strings.HasPrefix(s, "100%c") || strings.HasPrefix(s, "100%sm")
 }
 
+// withKept are vals with what the HUD keeps of earlier texts (HudKeptKey in g): the elements
+// that show otherwise with such a text than with none are as with that text.
+func (o *HudOverlay) withKept(g HudGlobals, vals map[string]HudVal) map[string]HudVal {
+	if len(o.Keeps) == 0 {
+		return vals
+	}
+	var made map[string]bool
+	out, copied := vals, false
+	for _, k := range o.Keeps {
+		t, ok := g[HudKeptKey(k)]
+		if !ok || strings.Contains(g[k.Global], k.Marker) {
+			continue
+		}
+		if made == nil {
+			made = map[string]bool{}
+			for _, e := range o.Elems {
+				if e.Made {
+					made[e.Path] = true
+				}
+			}
+		}
+		at := func(text string) map[string]HudVal {
+			with := maps.Clone(g)
+			with[k.Global] = text
+			return o.eng.overlay(with, o.Perlin, true)
+		}
+		kept, none := at(t), at("")
+		for path, v := range kept {
+			if v == none[path] || made[path] {
+				continue
+			}
+			if !copied {
+				out, copied = maps.Clone(vals), true
+				if out == nil {
+					out = map[string]HudVal{}
+				}
+			}
+			out[path] = v
+		}
+	}
+	return out
+}
+
 // HudVal is what an overlay element shows: false when hidden.
 type HudVal struct {
 	Shown bool
@@ -290,12 +334,13 @@ type HudVal struct {
 
 // Overlay is what the packs' HUD controls show with these globals (by element path).
 func (v *HudView) Overlay(g HudGlobals) map[string]HudVal {
-	return v.overlay(g, true)
+	return v.overlay(g, true, false)
 }
 
 // overlay is Overlay; helper: an overlay built on the layout helper's HUD (its keys are the
-// helper's), else one built on the Go engine.
-func (v *HudView) overlay(g HudGlobals, helper bool) map[string]HudVal {
+// helper's), else one built on the Go engine. fresh: the HUD keeps texts, so the Go engine's
+// screen, which every player shares, is built anew (the helper's always is).
+func (v *HudView) overlay(g HudGlobals, helper, fresh bool) map[string]HudVal {
 	if v == nil {
 		return nil
 	}
@@ -329,7 +374,7 @@ func (v *HudView) overlay(g HudGlobals, helper bool) map[string]HudVal {
 		v.vals[n] = g[n]
 	}
 	s := v.goScreen()
-	if s == nil {
+	if s == nil || fresh && s.Build("hud.hud_screen") != nil {
 		return nil
 	}
 	s.InputEvent()

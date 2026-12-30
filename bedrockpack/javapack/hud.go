@@ -1,7 +1,9 @@
 package javapack
 
 import (
+	"encoding/json"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -131,6 +133,95 @@ func HudOf(packs []*Source) (markers, panels []string) {
 	sort.Strings(markers)
 	sort.Strings(panels)
 	return markers, panels
+}
+
+// A pack can keep a text on screen after the server has sent another one ("title preserve"): a
+// control reads the title under a second name only when its own visibility changes, which it
+// ties to a marker, and writes what follows the marker. A screen laid out afresh has nothing
+// kept, so the bridge remembers the last text with each such marker and the overlay shows what
+// the HUD shows of it (hudoverlay_engine.go).
+
+// HudKeep is a text the packs' HUD keeps: the last one of this kind (Global) with the marker.
+type HudKeep struct{ Global, Marker string }
+
+// HudKeptKey is the HudGlobals key of the last text kept for k.
+func HudKeptKey(k HudKeep) string { return "kept:" + k.Global + ":" + k.Marker }
+
+// hudKeeps are the texts the packs' HUD keeps.
+func hudKeeps(packs []*Source) []HudKeep {
+	vars := map[string][]string{}
+	var roots []any
+	for _, s := range packs {
+		for _, name := range s.Files("ui/") {
+			data, ok := s.File(name)
+			if !ok || !strings.HasSuffix(name, ".json") {
+				continue
+			}
+			for _, m := range uiVariable.FindAllSubmatch(data, -1) {
+				vars[string(m[1])] = append(vars[string(m[1])], string(m[2]))
+			}
+			var root any
+			if strings.Contains(string(data), "binding_condition") && json.Unmarshal(stripJSON(data), &root) == nil {
+				roots = append(roots, root)
+			}
+		}
+	}
+	found := map[HudKeep]bool{}
+	var walk func(v any)
+	walk = func(v any) {
+		switch t := v.(type) {
+		case []any:
+			keepsOf(t, vars, found)
+			for _, e := range t {
+				walk(e)
+			}
+		case map[string]any:
+			for _, e := range t {
+				walk(e)
+			}
+		}
+	}
+	for _, r := range roots {
+		walk(r)
+	}
+	out := make([]HudKeep, 0, len(found))
+	for k := range found {
+		out = append(out, k)
+	}
+	sort.Slice(out, func(i, j int) bool { return HudKeptKey(out[i]) < HudKeptKey(out[j]) })
+	return out
+}
+
+// keepsOf adds what one list of bindings keeps: a HUD text read under another name only when
+// the control's visibility changes, and the markers its view bindings test that text with.
+func keepsOf(list []any, vars map[string][]string, out map[HudKeep]bool) {
+	var globals []string
+	for _, raw := range list {
+		m, _ := raw.(map[string]any)
+		name, _ := m["binding_name"].(string)
+		_, renamed := m["binding_name_override"].(string)
+		if m["binding_condition"] == "visibility_changed" && renamed && slices.Contains(hudStrings, name) {
+			globals = append(globals, name)
+		}
+	}
+	if len(globals) == 0 {
+		return
+	}
+	for _, raw := range list {
+		m, _ := raw.(map[string]any)
+		src, _ := m["source_property_name"].(string)
+		for _, t := range uiTested.FindAllStringSubmatch(src, -1) {
+			values := []string{t[1], t[3]}
+			values = append(append(values, vars[t[2]]...), vars[t[4]]...)
+			for _, v := range values {
+				if hudMarkerText(v) {
+					for _, g := range globals {
+						out[HudKeep{g, v}] = true
+					}
+				}
+			}
+		}
+	}
 }
 
 // HudMarkersOf lists the HUD markers of the packs' ui files, sorted.

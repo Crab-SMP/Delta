@@ -240,3 +240,44 @@ func TestHudOverlaySidebarByReading(t *testing.T) {
 		t.Errorf("elements %q, want the title's panel alone", got)
 	}
 }
+
+// A panel that keeps the last title with its marker (the title preserve pattern) goes on showing
+// it when other titles come.
+func TestHudOverlayKeptTitle(t *testing.T) {
+	res := hudTestConvert(t, `
+	 "keep":{"type":"panel","size":[100,20],"controls":[
+	  {"data":{"type":"panel","size":[0,0],"bindings":[
+	    {"binding_name":"#hud_title_text_string"},
+	    {"binding_name":"#hud_title_text_string","binding_name_override":"#preserved_text","binding_condition":"visibility_changed"},
+	    {"binding_type":"view","source_property_name":"(not (#hud_title_text_string = #preserved_text) and not ((#hud_title_text_string - 'sb:') = #hud_title_text_string))","target_property_name":"#visible"}]}},
+	  {"text":{"type":"label","text":"#t","bindings":[{"binding_type":"view","source_control_name":"data","source_property_name":"(#preserved_text - 'sb:')","target_property_name":"#t"}]}}]}`,
+		[]string{"keep"}, nil)
+	ov := res.HudOverlay
+	k := HudKeep{"#hud_title_text_string", "sb:"}
+	if len(ov.Keeps) != 1 || ov.Keeps[0] != k {
+		t.Fatalf("keeps %v", ov.Keeps)
+	}
+	shows := func(g HudGlobals) string {
+		var s strings.Builder
+		for _, p := range ov.Pieces(g, "") {
+			if p.Font != HudSpaceFont {
+				s.WriteString(p.Text)
+			}
+		}
+		return s.String()
+	}
+	for _, c := range []struct{ title, kept, want string }{
+		{"sb:Money", "sb:Money", "Money"},
+		{"Welcome", "sb:Money", "Money"},
+		{"", "sb:Money", "Money"},
+		{"sb:More", "sb:More", "More"},
+	} {
+		g := HudGlobals{"#hud_title_text_string": c.title, HudKeptKey(k): c.kept}
+		if got := shows(g); got != c.want {
+			t.Errorf("title %q after %q: %q, want %q", c.title, c.kept, got, c.want)
+		}
+	}
+	if got := shows(HudGlobals{}); got != "" {
+		t.Errorf("before any title: %q", got)
+	}
+}

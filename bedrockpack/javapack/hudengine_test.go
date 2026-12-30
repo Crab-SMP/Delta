@@ -39,7 +39,7 @@ func TestHudViewPacks(t *testing.T) {
 			for _, m := range append([]string{""}, markers...) {
 				g := HudGlobals{"#hud_title_text_string": m + "12;34"}
 				var shown []string
-				vals := ov.eng.overlay(g, ov.Perlin)
+				vals := ov.eng.overlay(g, ov.Perlin, false)
 				for _, e := range ov.Elems {
 					if hv := vals[e.Path]; hv.Shown {
 						shown = append(shown, e.Name+"="+strings.ReplaceAll(hv.Text, "\n", "|"))

@@ -69,6 +69,8 @@ type HudOverlay struct {
 	// Draws are the kinds of text (HudTitle, HudActionbar, HudTip) the overlay shows whole, Fades
 	// those of them the client takes away after a time (hud_factory.go).
 	Draws, Fades []string
+	// Keeps are the texts the HUD keeps on screen after others have come (hud.go).
+	Keeps        []HudKeep
 	ID           string            // of the packs' HUD
 	Samples      map[string]string // the texts its boxes were laid out with
 	Letters      map[rune]int      // the packs' own letters' advances
@@ -110,6 +112,8 @@ type HudElem struct {
 
 	Tex    string // a picture's texture, until writeFont
 	GlyphH int    // its glyph's height
+	// Made: a text's factory makes the control anew with every text, so it keeps none.
+	Made bool
 	// Clip is a picture's clip that follows the server's data (hudoverlay_clip.go).
 	Clip *HudClip
 }
@@ -232,7 +236,7 @@ func (o *HudOverlay) Pieces(g HudGlobals, bar string) []HudPiece {
 	var out []HudPiece
 	var vals map[string]HudVal
 	if o.Engine {
-		vals = o.eng.overlay(g, o.Perlin)
+		vals = o.withKept(g, o.eng.overlay(g, o.Perlin, len(o.Keeps) > 0))
 		o.wantTexts(g)
 	}
 	for _, e := range o.Elems {
@@ -477,6 +481,9 @@ func (ui *hudUI) finish() {
 		elems[n], lays[n] = ui.ov.Elems[i], ui.lays[i]
 	}
 	ui.ov.Elems = elems
+	if ui.ov.Engine {
+		ui.ov.Keeps = hudKeeps(b.in.Packs)
+	}
 	ui.hudGlyphs()
 	ui.thinLetters()
 	if f := faceOf(withFace(0, b.lib().letters)); f != nil && !f.tall {

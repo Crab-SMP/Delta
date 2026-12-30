@@ -168,7 +168,11 @@ func (b *builder) hudKindElems(ui *hudUI, lib *uiLib, at float64, kinds ...strin
 		}
 	}
 	ui.lines = hudFactoryLines
+	n := len(ui.ov.Elems)
 	ui.engineElems(cs, own, rect1, rect2)
+	for i := n; i < len(ui.ov.Elems); i++ {
+		ui.ov.Elems[i].Made = true
+	}
 	ui.lines = 0
 }
 
