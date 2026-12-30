@@ -43,3 +43,10 @@ func TestOtherScriptsUseUnifont(t *testing.T) {
 		t.Errorf("no-break space width %d", w)
 	}
 }
+
+// A § code that is no colour does not end the colour carried to the next line.
+func TestLastFormatKeepsColourOverUnknownCode(t *testing.T) {
+	if got := lastFormat("§a§lx §zy §Az"); got != "§a§l" {
+		t.Errorf("lastFormat = %q", got)
+	}
+}

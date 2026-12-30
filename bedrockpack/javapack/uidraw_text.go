@@ -198,7 +198,10 @@ func lastFormat(s string) string {
 				style += "§" + string(c)
 			}
 		default:
-			col = "§" + string(c)
+			// A code that is no colour changes nothing: it must not end the colour before it.
+			if _, ok := bedrockColour[c]; ok {
+				col = "§" + string(c)
+			}
 		}
 		i++
 	}
