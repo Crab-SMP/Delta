@@ -757,6 +757,11 @@ func perlinColorLines(text string, lines []string) []string {
 				i++ // a break the line dropped
 				continue
 			}
+			if want[k] == ' ' { // the line's own, or one the break above took
+				b.WriteRune(' ')
+				k++
+				continue
+			}
 			// The helper changed a character (a replacement glyph): keep its line's character.
 			b.WriteRune(want[k])
 			k++
@@ -770,7 +775,11 @@ func perlinColorLines(text string, lines []string) []string {
 			apply(src[i+1])
 			i += 2
 		}
-		for i < len(src) && (src[i] == '\n' || src[i] == ' ') {
+		// The break itself: the spaces it dropped and one line end. Spaces after that start the next line.
+		for i < len(src) && src[i] == ' ' {
+			i++
+		}
+		if i < len(src) && src[i] == '\n' {
 			i++
 		}
 		out = append(out, b.String())

@@ -84,6 +84,11 @@ func (lib *uiLib) perlinHudAt(globals, factories map[string]any, showAll bool, w
 	paths := make(map[*jsonui.Control]string, len(cs))
 	for i, c := range cs {
 		paths[c] = fr.Controls[i].Path
+		// Read before the screen's own entrance fade is over (a tip): that fade is no part of what
+		// a factory made.
+		if time < hudSettle && inHudFactory(paths[c]) == "" {
+			c.Alpha = 1
+		}
 	}
 	return cs[0], perlinHudInfo{labels, paths}, true
 }

@@ -35,3 +35,15 @@ func TestLinesInALabel(t *testing.T) {
 		}
 	}
 }
+
+// A line that starts with spaces keeps its colours at their letters.
+func TestPerlinColorLinesIndent(t *testing.T) {
+	text := "  \n  §aCommon §7Key: §a7 \n\n  §6Epic §7Key: §65"
+	got := perlinColorLines(text, []string{"  ", "  Common Key: 7 ", "", "  Epic Key: 5"})
+	want := []string{"  ", "  §aCommon §7Key: §a7 ", "§a", "§a  §6Epic §7Key: §65"}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("line %d: %q, want %q", i, got[i], want[i])
+		}
+	}
+}
