@@ -515,6 +515,9 @@ func hitAt(x, y, w, h float64, button int) DrawHit {
 func (im *DrawImage) move(dx, dy int) {
 	im.X, im.Y = im.X+dx, im.Y+dy
 	im.at[0], im.at[1] = im.at[0]+float64(dx), im.at[1]+float64(dy)
+	if im.whole != nil {
+		im.whole.move(dx, dy)
+	}
 }
 
 type DrawText struct {
@@ -835,6 +838,7 @@ func uiDropBackdrops(dl *DrawList) {
 	for i := range dl.Images {
 		if drop[i] {
 			dl.Images[i].W, dl.Images[i].H = 0, 0 // kept for the indexes, drawn as nothing
+			dl.Images[i].cut, dl.Images[i].whole = false, nil
 		}
 	}
 }

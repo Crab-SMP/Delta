@@ -853,10 +853,14 @@ func ownPictures(lib *uiLib, d *DrawData, out *DrawList) bool {
 		buttons[strings.ToLower(trimPicExt(b.Image))] = true
 	}
 	for _, im := range out.Images {
-		if im.W <= 0 || im.H <= 0 || buttons[im.Tex] {
+		tex := im.Tex
+		if im.cut && im.whole != nil {
+			tex = im.whole.Tex // a part of a picture counts as the picture
+		}
+		if im.W <= 0 || im.H <= 0 || buttons[tex] {
 			continue
 		}
-		if t := lib.textures[im.Tex]; t != nil && !t.game {
+		if t := lib.textures[tex]; t != nil && !t.game {
 			return true
 		}
 	}

@@ -47,3 +47,47 @@ func TestCutFrame(t *testing.T) {
 		t.Fatalf("variant %+v", v)
 	}
 }
+
+// The whole picture behind a cut one stays with it when the drawn part of the screen is moved to
+// the dialog's corner.
+func TestCutPictureMovesWithTheScreen(t *testing.T) {
+	ui := `{"namespace":"server_form","custom_form":{"type":"panel","size":[100,50],"controls":[
+	 {"sv":{"type":"scroll_view","size":[100,50],"scroll_view_port":"port","scroll_content":"content","controls":[
+	  {"port":{"type":"panel","size":["100%","100%"],"controls":[
+	   {"content":{"type":"image","texture":"textures/page","size":[90,60],"keep_ratio":false,"anchor_from":"top_left","anchor_to":"top_left"}}]}}]}}]}}`
+	white := color.NRGBA{255, 255, 255, 255}
+	lib := loadUILib([]*Source{{files: map[string][]byte{"ui/server_form.json": []byte(ui), "textures/page.png": solidPNG(6, 6, white)}}})
+	dl, ok := lib.layoutAt(&DrawData{Custom: []FormElementIn{}, Toggles: map[string]bool{}, Scroll: map[string]int{}}, 1)
+	if !ok {
+		t.Fatalf("not drawn: %v", dl.Missing)
+	}
+	if dl.X0 == 0 && dl.Y0 == 0 {
+		t.Fatal("the screen was not moved")
+	}
+	for _, im := range dl.Images {
+		if im.cut {
+			if im.whole == nil || im.whole.X != im.X || im.whole.Y != im.Y || im.whole.H <= im.H {
+				t.Errorf("cut %+v whole %+v", im, im.whole)
+			}
+			return
+		}
+	}
+	t.Fatalf("nothing cut: %+v", dl.Images)
+}
+
+// The shown part of a picture is that picture: the pack's own counts, a form button's does not.
+func TestOwnPicturesByPart(t *testing.T) {
+	white := color.NRGBA{255, 255, 255, 255}
+	lib := loadUILib([]*Source{{files: map[string][]byte{"textures/page.png": solidPNG(6, 6, white), "textures/icon.png": solidPNG(6, 6, white)}}})
+	d := &DrawData{Buttons: []FormButtonIn{{Image: "textures/icon"}}}
+	has := func(tex string) bool {
+		im := DrawImage{Tex: tex + "#c0,0,6,3", W: 6, H: 3, cut: true, whole: &DrawImage{Tex: tex, W: 6, H: 6}}
+		return ownPictures(lib, d, &DrawList{Images: []DrawImage{im}})
+	}
+	if !has("textures/page") {
+		t.Error("the pack's picture is not counted")
+	}
+	if has("textures/icon") {
+		t.Error("a button's picture is counted")
+	}
+}
