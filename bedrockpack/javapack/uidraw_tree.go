@@ -549,6 +549,7 @@ type DrawHit struct {
 	Key        string // the toggle or scrolling panel it acts on; for HitElement what it does
 	Arg        int    // scroll step (+/-) for HitScroll; 1 for a toggle of a radio group; the element for HitElement
 	Val        int    // HitElement: the value it sets (a slider's step, an option)
+	layer      int    // the control's: a higher one takes the click
 }
 
 const (
@@ -1927,6 +1928,7 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 	if acc == nil {
 		var list []uiDraw
 		b.emit(n, out, layer, &list)
+		sortHits(out.Hits)
 		sort.SliceStable(list, func(i, j int) bool {
 			if list[i].layer != list[j].layer {
 				return list[i].layer < list[j].layer
@@ -1941,9 +1943,11 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 	if !n.visible {
 		return
 	}
-	if n.ctl != nil && jsonui.EffAlpha(n.ctl) <= 0 {
-		// Bedrock draws a control at alpha 0 (and everything under it) fully transparent.
-		return
+	// Bedrock draws a control at alpha 0 (and everything under it) fully transparent; its click
+	// area stays.
+	typ := n.typ
+	if n.ctl != nil && jsonui.EffAlpha(n.ctl) <= 0 && typ != "button" && typ != "jk_toggle" && typ != "edit_box" {
+		typ = ""
 	}
 	if n.modal {
 		start := len(out.Texts)
@@ -1982,7 +1986,8 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 		iw, ih := math.Min(x+w, box[2])-math.Max(x, box[0]), math.Min(y+h, box[3])-math.Max(y, box[1])
 		return iw >= w*0.6 && ih >= h*0.6
 	}
-	switch n.typ {
+	hits := len(out.Hits)
+	switch typ {
 	case "image":
 		func() {
 			tex, _ := b.val(n, "texture").(string)
@@ -2239,23 +2244,21 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 			}
 		}
 	case "jk_toggle":
-		if inClip(n.y, n.h) {
-			h := hitAt(n.x, n.y, n.w, n.h, HitToggle)
-			h.Key = n.toggle
-			if n.radio {
-				h.Arg = 1
-			}
-			if n.act != "" {
-				h = DrawHit{X: h.X, Y: h.Y, W: h.W, H: h.H, Button: HitElement, Key: n.act, Arg: n.elem, Val: n.actVal}
-			}
-			out.Hits = append(out.Hits, h)
+		h := hitAt(n.x, n.y, n.w, n.h, HitToggle)
+		h.Key = n.toggle
+		if n.radio {
+			h.Arg = 1
 		}
+		if n.act != "" {
+			h = DrawHit{X: h.X, Y: h.Y, W: h.W, H: h.H, Button: HitElement, Key: n.act, Arg: n.elem, Val: n.actVal}
+		}
+		out.Hits = append(out.Hits, h)
 	case "jk_slider":
 		if inClip(n.y, n.h) {
 			b.emitSlider(n, out, layer, acc)
 		}
 	case "edit_box":
-		if n.elem >= 0 && inClip(n.y, n.h) {
+		if n.elem >= 0 {
 			h := hitAt(n.x, n.y, n.w, n.h, HitElement)
 			h.Key, h.Arg = "text", n.elem
 			out.Hits = append(out.Hits, h)
@@ -2263,6 +2266,7 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 	case "jk_scroll":
 		if n.bg != nil {
 			b.emit(n.bg, out, layer, acc)
+			hits = len(out.Hits) // the background's are done
 		}
 		scrolled := n.kids
 		if n.content != nil {
@@ -2285,9 +2289,46 @@ func (b *uiBuild) emit(n *uiInst, out *DrawList, layer int, acc *[]uiDraw) {
 			}
 		}
 	}
+	b.clickAreas(n, out, hits, layer, box)
 	for _, k := range n.kids {
 		b.emit(k, out, layer, acc)
 	}
+}
+
+// clickAreas keeps of the areas a control added (out.Hits[from:]) what a click reaches, as
+// Perlin's hit_test: nothing of a disabled control, of another the part its clipping ancestors
+// (box) and scrolling panel leave. They take the control's layer.
+func (b *uiBuild) clickAreas(n *uiInst, out *DrawList, from, layer int, box *[4]float64) {
+	kept := out.Hits[:from]
+	for _, h := range out.Hits[from:] {
+		if n.ctl != nil && !jsonui.Enabled(n.ctl) {
+			continue
+		}
+		x0, y0, x1, y1 := h.X, h.Y, h.X+h.W, h.Y+h.H
+		if box != nil {
+			x0, y0 = max(x0, round(box[0])), max(y0, round(box[1]))
+			x1, y1 = min(x1, round(box[2])), min(y1, round(box[3]))
+		}
+		if c := n.clip; c != nil && !b.data.seenAll {
+			x0, y0 = max(x0, round(c[0])), max(y0, round(c[1]))
+			x1, y1 = min(x1, round(c[0]+c[2])), min(y1, round(c[1]+c[3]))
+		}
+		if x1 <= x0 || y1 <= y0 {
+			continue
+		}
+		h.X, h.Y, h.W, h.H, h.layer = x0, y0, x1-x0, y1-y0, layer
+		if h.Button == HitScroll {
+			h.layer += 100 // the arrows are drawn over the rows (their glyphs' layer)
+		}
+		kept = append(kept, h)
+	}
+	out.Hits = kept
+}
+
+// sortHits orders click areas as they lie on each other: the higher layer last, ties in tree
+// order (the last one over a place takes the click).
+func sortHits(hits []DrawHit) {
+	sort.SliceStable(hits, func(i, j int) bool { return hits[i].layer < hits[j].layer })
 }
 
 func (dl *DrawList) miss(what string) {

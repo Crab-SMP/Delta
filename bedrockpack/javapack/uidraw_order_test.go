@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/ezchr/delta/bedrockpack/jsonui"
 )
 
 // boxEmits are the pieces of a picture filling a box, cut at the screen's lines.
@@ -109,5 +111,67 @@ func TestCoveredBoundPictureWanted(t *testing.T) {
 	resolveLines(append(all, e), 12, uiMaxDY)
 	if w := a.PicWants(); !slices.Contains(w, "textures/ui/pets/a|32|32|8") {
 		t.Errorf("not asked for: %v", w)
+	}
+}
+
+// Click areas as the game's hit test: a button at alpha 0 is not drawn and still takes clicks, a
+// disabled one takes none, a clipping panel cuts an area.
+func TestClickAreas(t *testing.T) {
+	button := func(ctl *jsonui.Control) []DrawHit {
+		n := &uiInst{typ: "button", visible: true, ctl: ctl, x: 10, y: 10, w: 40, h: 20,
+			vars: map[string]any{"$pressed_button_name": "button.form_button_click"}}
+		out := &DrawList{}
+		b := &uiBuild{data: &DrawData{}, scale: 1}
+		b.emit(n, out, 0, nil)
+		if len(out.Images) != 0 {
+			t.Error("drawn")
+		}
+		return out.Hits
+	}
+	ctl := func(alpha float64, enabled bool) *jsonui.Control {
+		return &jsonui.Control{Alpha: alpha, Visible: true, Props: map[string]any{}, Bag: map[string]any{"#enabled": enabled}}
+	}
+	if h := button(ctl(0, true)); len(h) != 1 || h[0].H != 20 {
+		t.Errorf("alpha 0: %v", h)
+	}
+	if h := button(ctl(1, false)); len(h) != 0 {
+		t.Errorf("disabled: %v", h)
+	}
+	cut := ctl(1, true)
+	cut.Rect, cut.Clip = [4]float64{10, 10, 40, 20}, &[4]float64{0, 0, 100, 16}
+	if h := button(cut); len(h) != 1 || h[0].H != 6 || h[0].W != 40 {
+		t.Errorf("clipped: %v", h)
+	}
+}
+
+// A higher layer's area lies over a lower one, and a line is the topmost area's that covers half
+// of it or half of itself: a small button across two lines of a row is clicked on both.
+func TestClickOrder(t *testing.T) {
+	hits := []DrawHit{{X: 0, Y: 0, W: 100, H: 27, Button: 0, layer: 1}, {X: 80, Y: 5, W: 8, H: 8, Button: 1, layer: 5},
+		{X: 0, Y: 14, W: 40, H: 20, Button: 2, layer: 1}}
+	hits[0], hits[1] = hits[1], hits[0]
+	sortHits(hits)
+	c := (&DrawAtlas{}).Compile(&DrawList{W: 100, H: 36, Hits: hits})
+	at := func(line, x int) int {
+		n := 0
+		for _, r := range c.Lines[line] {
+			for _, ch := range r.Text {
+				if k := int(ch) - spaceBase; k >= 0 && k < 16 {
+					n += 1 << k
+				}
+			}
+			if n > x {
+				if r.Click < 0 {
+					return -1
+				}
+				return c.Hits[r.Click].Button
+			}
+		}
+		return -1
+	}
+	for _, w := range [][3]int{{0, 84, 1}, {1, 84, 1}, {0, 10, 0}, {1, 10, 0}, {2, 10, 2}, {2, 60, 0}, {3, 10, 2}} {
+		if got := at(w[0], w[1]); got != w[2] {
+			t.Errorf("line %d x %d: button %d, want %d", w[0], w[1], got, w[2])
+		}
 	}
 }

@@ -745,15 +745,19 @@ func (a *DrawAtlas) line(row, width int, es []*uiEmit, hits []DrawHit) []DrawRun
 	for i := range owner {
 		owner[i] = -1
 	}
-	// A line's cell goes to the area covering most of the line's height there (a later one on a
-	// tie, so what is drawn over wins): an area reaching a few pixels into a line (a button just
-	// below a toggle) does not take the clicks of the control the line shows.
+	// A line's cell goes to the topmost area (the last: they are in paint order) that covers at
+	// least half of the line's height there, or half of itself; without one, to the area covering
+	// most. An area reaching a few pixels into a line (a button just below a toggle) does not take
+	// the clicks of the control the line shows.
 	top, bottom := row*uiRow, row*uiRow+uiRow
 	cover := make([]int, width)
 	for i, h := range hits {
 		c := min(bottom, h.Y+h.H) - max(top, h.Y)
 		if c <= 0 {
 			continue
+		}
+		if 2*c >= min(uiRow, h.H) {
+			c = uiRow + 1
 		}
 		for x := max(0, h.X); x < min(width, h.X+h.W); x++ {
 			if c >= cover[x] {
