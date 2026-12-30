@@ -1129,8 +1129,14 @@ and, where there was none, the layout helper's own rasterizer. What was learned:
 * Scrolling panels. A picture running out of the view is a picture variant (the shown part), a
   frame loses as much of its border as is hidden, and the pack's scroll track and box are drawn
   with the box moved by the offset (the arrows stay: they are what a Java player clicks). These
-  variants are made once a form has asked for them. A line of text the view cuts is left out:
-  a glyph cannot be cut.
+  variants are made once a form has asked for them; until the next conversion the whole picture
+  stands in, and it has to move with the screen like the cut one (it did not at first: tiles drawn
+  below the dialog). A glyph cannot be cut: a line of text the view cuts by its last two rows is
+  drawn whole, one cut further is left out.
+* Check the first conversion too, not only the one that has what the forms wanted: that is what
+  players see until the server's next start. And give the preview the client's jar
+  (`DELTA_UI_JAVA`), or the glyphs of the client's textures are missing and shift what follows on
+  their line.
 * A size a form wants of a picture adds to the sizes it is made at. It used to replace the sizes
   of the picture's shape, so icons stayed at the small screen's size from the second conversion on.
 * Java renamed `chain` to `iron_chain`. It has no flat picture of a chest's front (planks and
