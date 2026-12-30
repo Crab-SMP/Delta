@@ -472,13 +472,17 @@ func (b *uiBuild) paintNine(tex string, t *uiTexture, tw, th int, quads []paintQ
 		return "", none, false
 	}
 	var xs, ys []float64
+	right, bottom := math.Inf(-1), math.Inf(-1)
 	for _, q := range quads {
 		if q.f != quads[0].f || paintAlpha(q.col) != paintAlpha(quads[0].col) || paintRGB(q.col) != paintRGB(quads[0].col) {
 			return "", none, false
 		}
-		xs = append(xs, q.full[0], q.full[0]+q.full[2])
-		ys = append(ys, q.full[1], q.full[1]+q.full[3])
+		xs, ys = append(xs, q.full[0]), append(ys, q.full[1])
+		right, bottom = math.Max(right, q.full[0]+q.full[2]), math.Max(bottom, q.full[1]+q.full[3])
 	}
+	// The cells' left and top edges and the frame's far ones: the rasterizer rounds every part's
+	// size on its own, so a part may end a pixel past where the next one starts.
+	xs, ys = append(xs, right), append(ys, bottom)
 	slices.Sort(xs)
 	slices.Sort(ys)
 	xs, ys = slices.Compact(xs), slices.Compact(ys)
@@ -492,7 +496,7 @@ func (b *uiBuild) paintNine(tex string, t *uiTexture, tw, th int, quads []paintQ
 	grid := map[[2]int]bool{}
 	for _, q := range quads {
 		i, j := slices.Index(xs, q.full[0]), slices.Index(ys, q.full[1])
-		if i < 0 || j < 0 || i >= nx || j >= ny || xs[i+1] != q.full[0]+q.full[2] || ys[j+1] != q.full[1]+q.full[3] || grid[[2]int{i, j}] {
+		if i < 0 || j < 0 || i >= nx || j >= ny || math.Abs(xs[i+1]-q.full[0]-q.full[2]) > 1 || math.Abs(ys[j+1]-q.full[1]-q.full[3]) > 1 || grid[[2]int{i, j}] {
 			return "", none, false
 		}
 		grid[[2]int{i, j}] = true

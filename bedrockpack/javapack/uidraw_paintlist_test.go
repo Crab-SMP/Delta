@@ -300,3 +300,20 @@ func TestApplyBase(t *testing.T) {
 		t.Error("not mirrored")
 	}
 }
+
+// The rasterizer rounds each part of a frame on its own: a middle that ends a pixel past the far
+// border's start is still one frame.
+func TestPaintNineSliceRounded(t *testing.T) {
+	var ops []string
+	xs, ws := []int{100, 102, 157}, []int{2, 56, 2}
+	ys, hs := []int{100, 102, 128}, []int{2, 26, 2}
+	s := []int{0, 2, 6, 8}
+	for j := range 3 {
+		for i := range 3 {
+			ops = append(ops, paintQuadOp(3, 0, fmt.Sprintf("%d,%d,%d,%d", xs[i], ys[j], ws[i], hs[j]),
+				fmt.Sprintf("%d,%d,%d,%d", s[i], s[j], s[i+1]-s[i], s[j+1]-s[j])))
+		}
+	}
+	dl := paintDraw(t, paintFrame([]string{"frame 8 8"}, ops, drawnImage("frame")))
+	wantDrawn(t, dl, "textures/frame 100,100,59,30")
+}
