@@ -1,6 +1,10 @@
 package javapack
 
 import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
 	"strings"
 	"testing"
 
@@ -90,5 +94,34 @@ func TestItalicInShiftedFonts(t *testing.T) {
 	}, Ops: []int{-1, -2}})
 	if x, y := drawnX(t, c.Lines[0], "ab"), drawnX(t, c.Lines[0], "cd"); x != 12 || y != 60 {
 		t.Errorf("italic at %d, upright at %d", x, y)
+	}
+}
+
+// A pack's default8 is read in Bedrock's order: its accented letters, which sit where Java's
+// ascii.png has nothing, are its own too.
+func TestPackLettersInBedrockOrder(t *testing.T) {
+	img := image.NewNRGBA(image.Rect(0, 0, 128, 128))
+	ink := func(col, row, w int) {
+		for x := range w {
+			img.SetNRGBA(col*8+x, row*8+3, color.NRGBA{255, 255, 255, 255})
+		}
+	}
+	ink(2, 8, 5) // é, in the ninth row
+	ink(0, 0, 4) // À, in the first
+	ink(1, 4, 6) // A
+	ink(9, 1, 3) // §: never a letter
+	var buf bytes.Buffer
+	png.Encode(&buf, img)
+	f := readLetters(buf.Bytes())
+	if f == nil {
+		t.Fatal("no letters")
+	}
+	if f.adv[textNormal]['é'] != 6 || f.adv[textNormal]['À'] != 5 || f.adv[textNormal]['A'] != 7 || f.adv[textNormal]['§'] != 0 {
+		t.Fatalf("advances %v", f.adv[textNormal])
+	}
+	for _, row := range f.rows {
+		if len([]rune(row)) != 16 {
+			t.Fatalf("row %q", row)
+		}
 	}
 }

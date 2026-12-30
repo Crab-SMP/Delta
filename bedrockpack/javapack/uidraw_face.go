@@ -131,8 +131,9 @@ func facesOf(game *Source, packs []*Source) (letters, ten, uni int) {
 	return letters, ten, uni
 }
 
-// readLetters reads a default8.png: 16 x 16 cells laid out as Java's ascii.png from the third row
-// on. A character it leaves empty stays the client's.
+// readLetters reads a default8.png: 16 x 16 cells in Bedrock's order (default8Rows: accented
+// letters and signs in the rows Java's ascii.png leaves empty, ASCII and the box signs where
+// Java has them). A character it leaves empty stays the client's.
 func readLetters(data []byte) *letterFace {
 	src, err := png.Decode(bytes.NewReader(data))
 	if err != nil || src.Bounds().Dx() != src.Bounds().Dy() || src.Bounds().Dx()%16 != 0 || src.Bounds().Dx() > 1024 {
@@ -145,11 +146,11 @@ func readLetters(data []byte) *letterFace {
 		f.adv[i] = map[rune]int{}
 	}
 	n := 0
-	for row, chars := range uiFontRows[0] {
+	for row, chars := range default8Rows {
 		out := make([]rune, 0, 16)
 		for col, r := range []rune(chars) {
 			w := 0
-			if r != 0 && r != ' ' && col < 16 {
+			if r != ' ' && r != '§' && col < 16 { // § starts a code, it is never drawn
 				at := img.Bounds().Min.Add(image.Pt(col*c, row*c))
 				w = inkWidth(img, image.Rectangle{Min: at, Max: at.Add(image.Pt(c, c))})
 			}
