@@ -1,6 +1,7 @@
 package javapack
 
 import (
+	"math"
 	"fmt"
 	"strconv"
 	"strings"
@@ -38,6 +39,16 @@ func hudDraws(c *jsonui.Control) bool {
 // hudIsItem reports whether a control draws an item.
 func hudIsItem(c *jsonui.Control) bool {
 	return c.Type == "custom" && c.PropStr("renderer") == "inventory_item_renderer"
+}
+
+// reportRenderers names the pack's controls the game draws with code of its own that the
+// overlay has nothing for.
+func (ui *hudUI) reportRenderers(cs []*jsonui.Control, keys []string, vanilla map[string]bool, side []string) {
+	for i, c := range cs {
+		if c.Type == "custom" && !c.IsTemplate && !hudIsItem(c) && !vanilla[keys[i]] && !hudInSidebar(c, keys[i], side) {
+			ui.report(c.Name, "what the renderer %q draws is not drawn", c.PropStr("renderer"))
+		}
+	}
 }
 
 // hudItemName is the item a control draws ("" when a binding gives it).
@@ -125,6 +136,12 @@ func (ui *hudUI) gamePictures(e HudElem, x, y, w, h lin, alpha, layer float64) {
 			adv = int(a)
 		}
 		e.Advances = append(e.Advances, adv)
+	}
+	// The client keeps an item's shape, in the middle of its box.
+	if w.A == 0 && h.A == 0 && w.B != h.B && w.B > 0 && h.B > 0 {
+		side := math.Min(w.B, h.B)
+		x, y = x.add(lin{0, (w.B - side) / 2}), y.add(lin{0, (h.B - side) / 2})
+		w, h = lin{0, side}, lin{0, side}
 	}
 	size := glslFloat(iconCell)
 	ui.add(e, hudLayout{x: x, y: y, sx: "(" + w.glsl("ui.x") + "/" + size + ")", sy: "(" + h.glsl("ui.y") + "/" + size + ")", alpha: alpha}, layer)

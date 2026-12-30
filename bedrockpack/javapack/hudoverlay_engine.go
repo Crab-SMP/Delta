@@ -124,6 +124,7 @@ func (b *builder) hudOverlayEngine() bool {
 		rect2[c] = c.Rect
 	}
 	ui := &hudUI{b: b, defs: map[string]map[string]any{}, bases: map[string]string{}, ov: &HudOverlay{Engine: true, eng: b.res.hud}, panels: map[string]bool{}, vars: map[string][]string{}}
+	ui.reportRenderers(cs, keys, vanilla, side)
 	ui.engineElems(cs, own, rect1, rect2)
 	if len(ui.ov.Elems) == 0 {
 		return false

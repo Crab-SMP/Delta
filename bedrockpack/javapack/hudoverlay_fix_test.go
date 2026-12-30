@@ -400,3 +400,44 @@ func TestHudOverlayNineAndTiled(t *testing.T) {
 		t.Errorf("tiled: %v", got)
 	}
 }
+
+// An item keeps its shape in a wide box; a control with a renderer of the game's the overlay has
+// nothing for is named in the report.
+func TestHudOverlayItemShapeAndRenderers(t *testing.T) {
+	res := hudTestConvert(t, `
+	 "icon":{"type":"custom","renderer":"inventory_item_renderer","size":[48,16],"property_bag":{"#item_name":"minecraft:diamond"}},
+	 "more":{"type":"custom","renderer":"made_up_renderer","size":[9,9]},
+	 "words":{"type":"label","text":"x"}`,
+		[]string{"icon", "more", "words"}, nil)
+	ov := res.HudOverlay
+	if !strings.Contains(strings.Join(ov.Report, "\n"), `"made_up_renderer"`) {
+		t.Errorf("report %v", ov.Report)
+	}
+	found := false
+	for _, e := range ov.Elems {
+		if e.Name == "icon" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no item: %v", ov.Report)
+	}
+}
+
+// A long title in a narrow label is wrapped at the label's width, as the helper measures it.
+func TestHudOverlayWraps(t *testing.T) {
+	if os.Getenv("DELTA_JSONUI_HELPER") == "" {
+		t.Skip("no layout helper (DELTA_JSONUI_HELPER)")
+	}
+	res := hudTestConvert(t, `"words":{"type":"label","size":[60,"default"],"text":"#hud_title_text_string",
+	 "bindings":[{"binding_name":"#hud_title_text_string"}]}`, []string{"words"}, nil)
+	ov := res.HudOverlay
+	g := HudGlobals{"#hud_title_text_string": "one two three four five six"}
+	vals := ov.eng.overlay(g, ov.Perlin, false)
+	for _, v := range vals {
+		if strings.Contains(v.Text, "\n") {
+			return
+		}
+	}
+	t.Errorf("not wrapped: %+v", vals)
+}

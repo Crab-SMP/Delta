@@ -173,7 +173,12 @@ func (v *HudView) perlinVals(out map[string]HudVal, g HudGlobals, at float64, ti
 		}
 		hv := HudVal{Shown: jsonui.EffAlpha(c) > 0, Color: hudBoundColour(c)}
 		if c.Type == "label" {
-			hv.Text = info.labels[c].text
+			// The helper's lines: wrapped at the label's width, as the client draws them.
+			if l := info.labels[c]; len(l.lines) > 1 {
+				hv.Text = strings.Join(l.lines, "\n")
+			} else {
+				hv.Text = l.text
+			}
 		}
 		hv.Clip, hv.Clipped = hudClipValue(c)
 		out[keys[i]] = hv
@@ -221,6 +226,7 @@ func (b *builder) hudOverlayPerlin() bool {
 		lib.hudItemPlaces(g, own, rect1, rect2)
 	}
 	ui := &hudUI{b: b, defs: map[string]map[string]any{}, bases: map[string]string{}, ov: &HudOverlay{Engine: true, eng: b.res.hud, wants: &hudWants{}}, panels: map[string]bool{}, vars: map[string][]string{}}
+	ui.reportRenderers(cs, keys, vanilla, side)
 	ui.engineElems(cs, own, rect1, rect2)
 	b.hudFactoryElems(ui, lib)
 	if len(ui.ov.Elems) == 0 {

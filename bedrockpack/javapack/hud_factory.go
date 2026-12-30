@@ -71,6 +71,10 @@ func factoryGlobals(g HudGlobals) (map[string]any, map[string]any) {
 		if f.variable != "" {
 			vars[f.variable] = t
 		}
+		if f.kind == HudTitle && g["#hud_subtitle_text_string"] != "" {
+			// As the client's title control gets it, for the subtitle's own animation.
+			vars["$subtitle_initially_visible"] = true
+		}
 		made[f.factory] = []any{map[string]any{"id": f.id, "vars": vars}}
 	}
 	return vals, made
