@@ -58,6 +58,9 @@ type Compiled struct {
 	Hits  []DrawHit
 	// Missing are textures with no glyph (the game's own pictures).
 	Missing []string
+	// GPU: the text shader places the glyphs (uidraw_gpu.go). They are all on the first line, after
+	// its click areas; the other lines are click areas only.
+	GPU bool
 }
 
 type uiEmit struct {
@@ -148,6 +151,9 @@ func spaces(n int) string {
 
 // Compile turns a laid-out screen into dialog lines.
 func (a *DrawAtlas) Compile(dl *DrawList) *Compiled {
+	if dl.gpu != nil && a.gpu != nil {
+		return a.compileGPU(dl)
+	}
 	c := &Compiled{Width: dl.W, Hits: dl.Hits}
 	lines := (dl.H + uiRow - 1) / uiRow
 	if lines < 1 {

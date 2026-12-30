@@ -316,6 +316,9 @@ func Convert(in *Input) (*Result, error) {
 		b.drawSidebar()
 	}
 	b.hudOverlay()
+	if b.res.Draw.GPU() && gpuShaderHook != nil {
+		gpuShaderHook(b)
+	}
 	for _, m := range b.unplaced {
 		b.res.Stats.miss("%s", m)
 	}

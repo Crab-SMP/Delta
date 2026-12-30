@@ -75,6 +75,7 @@ type DrawAtlas struct {
 	icons bool
 	// paint is what the pack carries for paint list text (nil: none was seen).
 	paint *paintPlan
+	gpu   *gpuAtlas // the glyphs of menus the text shader places (uidraw_gpu.go), nil: none
 	// Stats
 	Sheets, Glyphs, Bytes int
 }
@@ -164,7 +165,20 @@ func (a *DrawAtlas) LayoutForm(d *DrawData) (*DrawList, bool) {
 		return e.dl, e.ok
 	}
 	c.Unlock()
-	dl, ok := a.uiLib().LayoutForm(d)
+	var dl *DrawList
+	ok := false
+	if d.GPU && a.gpu != nil {
+		dl = a.uiLib().layoutGPU(d)
+		ok = dl != nil
+	}
+	if !ok {
+		if d.GPU { // no paint list: drawn as ever
+			own := *d
+			own.GPU = false
+			d = &own
+		}
+		dl, ok = a.uiLib().LayoutForm(d)
+	}
 	c.Lock()
 	if c.m == nil || len(c.m) >= 512 {
 		c.m = map[string]formCached{}
@@ -702,6 +716,7 @@ func (b *builder) drawScreens() {
 		lib.ten = lib.paintTen() // the title letters as large as the game's
 	}
 	b.writeUIFonts(ab, at)
+	b.gpuMenus(at, sizes, boundDirs)
 	b.res.Draw = at
 	if atlasDebug {
 		sort.Slice(debugCounts, func(i, j int) bool { return debugCounts[i].n > debugCounts[j].n })
@@ -761,6 +776,9 @@ func barAlphas(set map[uint8]bool) []uint8 {
 func (b *builder) lib() *uiLib {
 	if b.uiLib == nil {
 		b.uiLib = loadUILibOn(b.in.GameUI, b.in.Packs)
+		if GPUMenus() && b.uiLib != nil {
+			b.uiLib.gpuNeed = &gpuNeed{}
+		}
 	}
 	return b.uiLib
 }

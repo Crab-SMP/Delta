@@ -190,16 +190,23 @@ func (b *uiBuild) paintMerge(out *DrawList, extras []uiDraw) {
 			last = append(last, e.op)
 		}
 	}
+	if b.data != nil && b.data.GPU {
+		out.gpu = &gpuList{paint: w.list, scale: 1}
+	}
 	for i := 0; i <= len(order); i++ {
 		out.Ops = append(out.Ops, before[i]...)
+		out.gpu.addOwn(before[i])
 		if i == len(order) {
 			break
 		}
 		if n := w.reached[order[i]]; n != nil {
 			b.paintControl(out, n, w.ops[order[i]])
+			out.gpu.add(w.ops[order[i]])
+			b.lib.gpuSeen(w.list, w.ops[order[i]])
 		}
 	}
 	out.Ops = append(out.Ops, last...)
+	out.gpu.addOwn(last)
 }
 
 // sliderPlace is where in the draw order slider c's step marks go: before its box, else after

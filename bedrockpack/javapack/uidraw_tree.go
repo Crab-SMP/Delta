@@ -37,6 +37,7 @@ type uiLib struct {
 	letters, ten int                        // the packs' own letters and the MinecraftTen letters (uidraw_face.go), 0: none
 	uni          int                        // the letters of wide labels (uidraw_uni.go)
 	painted      paintNeed                  // what paint list text needs of the pack
+	gpuNeed      *gpuNeed                   // what shader-placed menus do (uidraw_gpu_pack.go), nil: not asked
 	places       map[string]map[[3]int]bool // where the laid-out screens have each picture (place)
 	defs         map[string]map[string]any
 	keys         map[string]string // "namespace.name" -> its key in the file ("name@base"), for the base
@@ -452,6 +453,9 @@ type DrawData struct {
 	Custom []FormElementIn
 	Submit string
 	Open   int
+	// GPU lays the screen out for the text shader to place (uidraw_gpu.go), when the pack has the
+	// glyphs for it and the screen a paint list; else as ever.
+	GPU bool `json:",omitempty"`
 	// seenAll draws what scrolling panels hide too (finding the pictures a screen draws).
 	seenAll bool
 	// Side lays out the packs' sidebar (uidraw_side.go) with the scoreboard's title and lines;
@@ -476,6 +480,8 @@ type DrawList struct {
 	Ops []int
 	// gs is the scale of the helper's paint list the screen is drawn from, 0 without one.
 	gs float64
+	// gpu is the paint list itself, for the text shader's way (nil: Compile's own).
+	gpu *gpuList
 	// Missing names what could not be drawn (a game texture, a game control), for the log.
 	Missing []string
 }
