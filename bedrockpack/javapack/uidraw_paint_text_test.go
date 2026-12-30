@@ -342,3 +342,24 @@ func TestPaintTextTinyFont(t *testing.T) {
 		t.Fatalf("%+v", es[0])
 	}
 }
+
+// The pages' letters have a font of the normal size only: at a larger one the line is the
+// client's letters, each after the other by its own width, the spaces kept.
+func TestPaintTextPagesLarge(t *testing.T) {
+	src := &Source{files: map[string][]byte{"font/glyph_00.png": sheetPNG(map[rune][2]int{'a': {0, 5}, 'b': {0, 5}, 'c': {0, 5}})}}
+	lib := &uiLib{packSrc: []*Source{src}}
+	_, _, lib.uni = facesOf(nil, []*Source{src})
+	// "ab c" at 1.5 times: 4 units a letter and 4 for the space, as the pages measure.
+	_, c := paintOps(t, &DrawAtlas{}, lib, `{"o":"t","h":12,"g":[[97,10,18,12,4294967295,4],[98,16,18,12,4294967295,4],[99,28,18,12,4294967295,4]]}`)
+	got := drawnGlyphs(c, lib.uni, 0)
+	if len(got) != 3 {
+		t.Fatalf("drawn %+v", got)
+	}
+	adv := func(r rune) int { return runeAdvance(r, false, textLarge) }
+	if got[0].x != 10 || got[1].x != 10+adv('a') {
+		t.Errorf("letters overlap: %+v", got)
+	}
+	if got[2].x <= got[1].x+adv('b') {
+		t.Errorf("the space is gone: %+v", got)
+	}
+}

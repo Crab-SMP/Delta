@@ -517,6 +517,26 @@ func (a *DrawAtlas) paintEmits(t DrawText, order int) []*uiEmit {
 		return paintFont{kind: fontUni, size: size}, r, float64(runeAdvance(r, false, size)), x
 	}
 
+	// The Unicode pages' letters are drawn at the normal size only (delta:un). At another the
+	// line is in the client's letters, which are wider, so each follows by its own advance; a
+	// gap wider than a letter's (a space) is kept.
+	if (ts != textNormal || sized != "") && uni != 0 && slices.ContainsFunc(l.glyphs, func(g paintGlyph) bool {
+		return g.flags&glyphFromPage != 0 && !g.ten
+	}) {
+		moved := *l
+		moved.glyphs = slices.Clone(l.glyphs)
+		for i := 1; i < len(moved.glyphs); i++ {
+			prev, g := l.glyphs[i-1], &moved.glyphs[i]
+			_, _, adv, _ := font(prev)
+			x := moved.glyphs[i-1].ink + adv/k
+			if gap := g.ink - prev.ink - float64(runeAdvance(prev.r, false, withFace(textNormal, uni)))*l.s; gap > 2*l.s {
+				x += gap
+			}
+			g.ink, g.x = x, x
+		}
+		l = &moved
+	}
+
 	type style struct {
 		font   paintFont
 		rgb    uint32
