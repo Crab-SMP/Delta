@@ -1917,6 +1917,12 @@ func (b *uiBuild) offset(n *uiInst, pw, ph float64) (float64, float64) {
 }
 
 func (b *uiBuild) labelText(n *uiInst) string {
+	if n.ctl != nil {
+		// The layout engine's label has its text resolved already: one that starts with # or $
+		// (a button "#1 Alex") is those characters, not a binding or a variable.
+		t, _ := n.d["text"].(string)
+		return t
+	}
 	t, _ := b.val(n, "text").(string)
 	if strings.HasPrefix(t, "#") {
 		if v, ok := n.props[t]; ok {
