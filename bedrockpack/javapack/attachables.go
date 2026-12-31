@@ -296,6 +296,11 @@ func (b *builder) armor() {
 			if !ok {
 				t, ok = b.namedLayer(texDefault(b.attMain[id].textures), slot == "legs")
 			}
+			if !ok && slot == "head" && b.headItem(id) {
+				b.res.ItemEquip[id] = Equip{Slot: slot}
+				b.res.Stats.Equipment++
+				continue
+			}
 			if !ok {
 				synth, ok = b.synthLayer(b.attMain[id], slot)
 			}

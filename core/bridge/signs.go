@@ -76,7 +76,7 @@ func writeSignSide(w *wire.Writer, name string, side map[string]any) {
 		if i < len(lines) {
 			line = lines[i]
 		}
-		c := text.Legacy(line, text.Bedrock)
+		c := legacy(line)
 		b := c.Bytes()
 		if len(b) > 0 && b[0] == text.TagCompound {
 			w.Raw(b[1:])

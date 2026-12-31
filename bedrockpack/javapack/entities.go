@@ -109,6 +109,11 @@ func (b *builder) entities() {
 	for _, d := range b.wornRigs() {
 		defs[d.id] = d
 	}
+	if len(defs) > 0 {
+		for _, d := range b.skinRigs() {
+			defs[d.id] = d
+		}
+	}
 	if len(defs) == 0 {
 		return
 	}
@@ -210,7 +215,8 @@ func (b *builder) entities() {
 		if o.look > 0 {
 			safe = b.safeName("entity", id+"_look"+strconv.Itoa(o.look))
 		}
-		look := entityLook{tex: o.tex.id, tint: b.in.Hurtable == nil}
+		skin := strings.HasPrefix(id, skinPrefix)
+		look := entityLook{tex: o.tex.id, tint: b.in.Hurtable == nil && !skin}
 		if b.in.Hurtable != nil && !strings.HasPrefix(id, wornPrefix) && b.in.Hurtable(id) {
 			look.hurt = b.hurtTexture(o.tex.id)
 		}
@@ -222,7 +228,13 @@ func (b *builder) entities() {
 		}
 		e := o.ent
 		if !b.in.PartsOnly || o.one || len(o.plan) == 0 {
-			item := map[string]any{"model": b.entityModel("entity/"+safe, o.whole, look)}
+			var whole map[string]any
+			if skin {
+				whole = b.skinModel("entity/"+safe, o.whole, Namespace+":entity/"+safe)
+			} else {
+				whole = b.entityModel("entity/"+safe, o.whole, look)
+			}
+			item := map[string]any{"model": whole}
 			if b.in.EntityIcons {
 				item["oversized_in_gui"] = true
 			}
@@ -241,7 +253,13 @@ func (b *builder) entities() {
 				item := "entity/" + safe + "/parts"
 				entries := make([]any, 0, len(o.plan))
 				for i := range o.plan {
-					m := b.entityModel(fmt.Sprintf("entity/%s/p%d", safe, i), o.parts[i], look)
+					name := fmt.Sprintf("entity/%s/p%d", safe, i)
+					var m map[string]any
+					if skin {
+						m = b.skinModel(name, o.parts[i], fmt.Sprintf("%s:%s#%d", Namespace, item, i))
+					} else {
+						m = b.entityModel(name, o.parts[i], look)
+					}
 					entries = append(entries, map[string]any{"threshold": i, "model": m})
 					o.plan[i].Model, o.plan[i].Index = Namespace+":"+item, i
 				}
@@ -266,7 +284,7 @@ func (b *builder) entities() {
 		}
 		b.variantModels(o, safe, look, &e)
 		if strings.HasPrefix(id, wornPrefix) {
-			b.res.Worn = append(b.res.Worn, Look{Cond: o.cond, Ent: e, Bright: o.bright})
+			b.res.Worn = append(b.res.Worn, Look{Cond: o.cond, Ent: e, Bright: o.bright, Inside: insideOut(o.geo)})
 		} else if o.look > 0 || o.cond != "" || o.bright {
 			base := b.res.Entities[id]
 			if o.look == 0 || base.Model == "" && base.Anim == nil {

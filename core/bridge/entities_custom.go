@@ -30,11 +30,14 @@ type modelEntity struct {
 	lift   float32 // how far under its place the model stands: it rides something (worn.go)
 	bright bool    // not lit by the world
 	onHead bool
-	hitbox int32      // the interaction entity's Java id
-	scale  float32    // Bedrock scale metadata
-	w, h   float32    // Bedrock bounding box
-	script float32    // the entity file's scripts.scale (1: none)
-	anim   *modelAnim // nil: the model has no scripts (entities_anim.go)
+	inside bool        // only the insides of its boxes show (javapack.Look.Inside)
+	pix    *skinPixels // a player's skin on it (crab_figures.go)
+	always bool        // animated whether in sight or not
+	hitbox int32       // the interaction entity's Java id
+	scale  float32     // Bedrock scale metadata
+	w, h   float32     // Bedrock bounding box
+	script float32     // the entity file's scripts.scale (1: none)
+	anim   *modelAnim  // nil: the model has no scripts (entities_anim.go)
 	// tintUntil is the tick (packState.fxTicks) the hurt flash ends at (0: not hurt); nameTag the
 	// Java id of the text display that shows its name while the player looks at it (0: none)
 	// (entities_modelfx.go).
@@ -215,6 +218,10 @@ func (p *Player) sendModelData(e *entity, me *modelEntity, full bool) {
 		js.Add(jitem.CompItemModel)
 		if me.tintUntil != 0 {
 			tintStack(&js, me)
+			js.Add(jitem.CompCustomModelData)
+		}
+		if me.pix != nil && js.Count > 0 {
+			me.dress(&js, p.skinTexels(me.m.Model))
 			js.Add(jitem.CompCustomModelData)
 		}
 		js.EncodeFor(w, p.win.proto())

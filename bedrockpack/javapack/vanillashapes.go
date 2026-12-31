@@ -99,6 +99,9 @@ func (b *builder) vanillaShape(d *entityDef, geoID string, texPath *string) (g *
 			}
 			st.Skins = append(st.Skins, id)
 		}
+		if strings.Join(st.Skins, "") == "" {
+			st = StandIn{Java: "minecraft:interaction"} // nothing of its own to wear: a helper nobody is to see
+		}
 		b.res.StandIns[d.id] = st
 		b.res.Stats.StandIns++
 		return nil, true

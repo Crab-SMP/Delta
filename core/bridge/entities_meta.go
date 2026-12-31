@@ -9,7 +9,6 @@ import (
 
 	jitem "github.com/ezchr/go-mcjava/item"
 	"github.com/ezchr/go-mcjava/latest"
-	"github.com/ezchr/go-mcjava/text"
 	"github.com/ezchr/go-mcjava/version"
 	"github.com/ezchr/go-mcjava/wire"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -282,6 +281,12 @@ func (p *Player) writeEntityData(d dataWriter, e *entity) {
 	if s, ok := m[protocol.EntityDataKeyScale].(float32); ok && s == 0 && e.bedrock == "minecraft:armor_stand" {
 		hidden = 0x20 // drawn at size 0: a marker that only carries a text
 	}
+	if e.emoting != 0 {
+		hidden = 0x20
+	}
+	if e.glow > 0 {
+		hidden |= 0x40
+	}
 	d.byteVal(edSharedFlags, bit(protocol.EntityDataFlagOnFire, 0x01)|bit(protocol.EntityDataFlagSneaking, 0x02)|
 		bit(protocol.EntityDataFlagSprinting, 0x08)|bit(protocol.EntityDataFlagSwimming, 0x10)|
 		hidden|bit(protocol.EntityDataFlagGliding, 0x80))
@@ -293,7 +298,7 @@ func (p *Player) writeEntityData(d dataWriter, e *entity) {
 		d.head(edCustomName)
 		d.w.Bool(name != "")
 		if name != "" {
-			c := text.Legacy(name, text.Bedrock)
+			c := legacy(name)
 			c.Write(d.w)
 		}
 		always := e.flag(protocol.EntityDataFlagAlwaysShowName) || metaInt(m, protocol.EntityDataKeyAlwaysShowNameTag) != 0
@@ -665,6 +670,11 @@ func (p *Player) writeItem(w *wire.Writer, st protocol.ItemStack) {
 
 // sendEquipment sends what a living entity holds and wears.
 func (p *Player) sendEquipment(e *entity) {
+	if e.emoting != 0 {
+		worn := e.equip
+		defer func() { e.equip = worn }()
+		clear(e.equip[:])
+	}
 	w := p.pk()
 	w.VarInt(e.id)
 	for slot := range e.equip {

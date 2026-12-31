@@ -25,6 +25,9 @@ type crabBoard struct {
 }
 
 func (p *Player) crabTitle(pk *packet.SetTitle, t string) bool {
+	if p.crabTabList(t) {
+		return true
+	}
 	rest, ok := strings.CutPrefix(t, boardMark)
 	if !ok {
 		return false

@@ -27,9 +27,9 @@ func init() {
 	OnBedrock(packet.IDSetTitle, (*Player).bedrockTitle)
 	OnBedrock(packet.IDToastRequest, func(p *Player, pk *packet.ToastRequest) {
 		c := text.Component{Extra: []text.Component{
-			{Bold: text.On, Extra: []text.Component{text.Legacy(rawText(pk.Title), text.Bedrock)}},
+			{Bold: text.On, Extra: []text.Component{legacy(rawText(pk.Title))}},
 			text.Plain(" "),
-			text.Legacy(rawText(pk.Message), text.Bedrock),
+			legacy(rawText(pk.Message)),
 		}}
 		p.sendSystem(&c, false)
 	})

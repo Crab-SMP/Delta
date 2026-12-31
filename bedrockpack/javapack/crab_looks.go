@@ -14,6 +14,8 @@ import (
 type Look struct {
 	// Bright: drawn without the world's light.
 	Bright bool
+	// Inside: only the insides of its boxes are drawn (crab_skin.go).
+	Inside bool
 	Cond   string // Molang; "" always
 	Ent    Entity
 }

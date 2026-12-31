@@ -52,6 +52,11 @@ func (b *builder) synthLayer(a *attachable, slot string) ([]byte, bool) {
 	if g == nil {
 		return nil, false
 	}
+	if up := boundShift[slot]; up != 0 {
+		if _, got := partCubes(g, slotParts(slot)[0]); len(got) == 0 {
+			g = g.shifted(up)
+		}
+	}
 	data, tga, found := b.findTextureIn(a.root, texDefault(a.textures))
 	if !found {
 		return nil, false

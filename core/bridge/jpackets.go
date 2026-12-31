@@ -66,7 +66,7 @@ func (p *Player) ver() *version.Version { return p.java.ver }
 
 // writeText writes Bedrock-formatted text (§ codes) as a component.
 func writeText(w *wire.Writer, s string) {
-	c := text.Legacy(s, text.Bedrock)
+	c := legacy(s)
 	c.Write(w)
 }
 
@@ -335,7 +335,7 @@ func (p *Player) sendSystem(c *text.Component, overlay bool) {
 
 // Message sends a chat line in Bedrock formatting.
 func (p *Player) Message(s string) {
-	c := text.Legacy(s, text.Bedrock)
+	c := legacy(s)
 	p.sendSystem(&c, false)
 }
 
@@ -344,10 +344,10 @@ func (p *Player) BridgeMessage(s string) { p.Message("§7[§b" + ProductName + "
 
 // sendClickable sends a chat line that runs command when clicked.
 func (p *Player) sendClickable(message, command, hover string) {
-	c := text.Legacy(message, text.Bedrock)
+	c := legacy(message)
 	c.Click = &text.ClickEvent{Action: text.ClickRunCommand, Value: command}
 	if hover != "" {
-		h := text.Legacy(hover, text.Bedrock)
+		h := legacy(hover)
 		c.Hover = &h
 	}
 	p.sendSystem(&c, false)
@@ -355,10 +355,10 @@ func (p *Player) sendClickable(message, command, hover string) {
 
 // sendSuggest sends a chat line that types command into the chat box when clicked.
 func (p *Player) sendSuggest(message, command, hover string) {
-	c := text.Legacy(message, text.Bedrock)
+	c := legacy(message)
 	c.Click = &text.ClickEvent{Action: text.ClickSuggestCommand, Value: command}
 	if hover != "" {
-		h := text.Legacy(hover, text.Bedrock)
+		h := legacy(hover)
 		c.Hover = &h
 	}
 	p.sendSystem(&c, false)
@@ -529,6 +529,7 @@ func (p *Player) stopJavaSprint() {
 	if f&(1<<protocol.EntityDataFlagInvisible) != 0 {
 		v |= 0x20
 	}
+	v |= p.ownLook()
 	// Not the gliding bit (0x80): the Java client keeps its own elytra state, and a set bit from
 	// the server holds it in the glide on the ground (BDS clears its flag later than the client).
 	w := p.pk()
@@ -563,6 +564,7 @@ func (p *Player) sendSelfSharedFlags() {
 	if f&(1<<protocol.EntityDataFlagInvisible) != 0 {
 		v |= 0x20
 	}
+	v |= p.ownLook()
 	w := p.pk()
 	w.VarInt(SelfEntityID)
 	if p.dataHead(w, edSharedFlags) {

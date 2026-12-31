@@ -3,6 +3,7 @@ package bridge
 import (
 	"math"
 	"sort"
+	"strconv"
 
 	"github.com/ezchr/delta/bedrockpack/anim"
 	"github.com/ezchr/delta/bedrockpack/molang"
@@ -425,7 +426,7 @@ func (p *Player) animStart(e *entity, me *modelEntity, period int, full bool) {
 		w.VarInt(0)
 		p.send(latest.ClientboundPlayAddEntity, w)
 
-		pose := scaledPose(a.st.Pose(mp.Bone, mp.K), scale, me.lift)
+		pose := me.placed(scaledPose(a.st.Pose(mp.Bone, mp.K), scale, me.lift))
 		pt.sent, pt.hasSent = pose, true
 		w = p.pk()
 		w.VarInt(pt.id)
@@ -443,6 +444,9 @@ func (p *Player) animStart(e *entity, me *modelEntity, period int, full bool) {
 		js.Add(jitem.CompItemModel)
 		js.CustomModelData.Floats = append(js.CustomModelData.Floats[:0], float32(mp.Index))
 		tintStack(&js, me)
+		if me.pix != nil {
+			me.dress(&js, p.skinTexels(mp.Model+"#"+strconv.Itoa(mp.Index)))
+		}
 		js.Add(jitem.CompCustomModelData)
 		js.EncodeFor(w, p.win.proto())
 		w.Byte(0xff)
@@ -505,7 +509,7 @@ func (p *Player) animStep(e *entity, me *modelEntity, dt float64) {
 	bundled := false
 	for i, mp := range a.set {
 		pt := &a.parts[i]
-		pose := scaledPose(a.st.Pose(mp.Bone, mp.K), scale, me.lift)
+		pose := me.placed(scaledPose(a.st.Pose(mp.Bone, mp.K), scale, me.lift))
 		moved := !pt.hasSent || !pose.Near(pt.sent)
 		if !moved && !turned {
 			continue
@@ -637,6 +641,9 @@ func (p *Player) animSees(e *entity, me *modelEntity) bool {
 // hill or a wall's corner counts as seen. Blocks of chunks the bridge does not have count as
 // see-through.
 func (p *Player) sightLine(e *entity, me *modelEntity) bool {
+	if me.always {
+		return true
+	}
 	if p.world == nil {
 		return true
 	}

@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/ezchr/delta/bedrockpack/anim"
 	"github.com/ezchr/go-mcjava/latest"
 	"github.com/ezchr/go-mcjava/play"
 	"github.com/go-gl/mathgl/mgl64"
@@ -30,6 +31,7 @@ type wearer struct {
 	body  float64        // the body's yaw as the client has it
 	last  mgl64.Vec3
 	scale float32
+	sneak bool
 }
 
 type wornState struct {
@@ -48,12 +50,7 @@ func (p *Player) wornChanged(rid uint64) {
 		return
 	}
 	if rid == p.rem.gd.EntityRuntimeID {
-		if w := st.by[rid]; w != nil {
-			w.dirty = true
-		} else {
-			p.addWearer(rid, &wearer{e: st.self, self: true, dirty: true, body: float64(p.self.yaw)})
-		}
-		return
+		return // a client cannot say whether it is in first person, so nobody sees their own
 	}
 	e := p.ents.shown[rid]
 	if e == nil || !wears(e) {
@@ -101,7 +98,8 @@ func (p *Player) dressWearer(w *wearer) {
 	if jp == nil {
 		return
 	}
-	hidden := w.e.flag(protocol.EntityDataFlagInvisible)
+	// In the water and on an elytra the whole body turns over: what rides it would hang in the air.
+	hidden := w.e.flag(protocol.EntityDataFlagInvisible) || w.e.flag(protocol.EntityDataFlagSwimming) || w.e.flag(protocol.EntityDataFlagGliding)
 	scale := float32(w.e.javaScale())
 	if w.self {
 		scale = 1
@@ -128,7 +126,7 @@ func (p *Player) dressWearer(w *wearer) {
 		if !p.trackEntity(e) {
 			continue
 		}
-		me := &modelEntity{m: l.Ent, base: l.Ent, look: -1, scale: scale * playerModel, script: 1, lift: riderHeight * scale, bright: l.Bright, onHead: strings.Contains(l.Cond, "cosmetic_head")}
+		me := &modelEntity{m: l.Ent, base: l.Ent, look: -1, scale: scale * playerModel, script: 1, lift: p.riderLift(w.e, w.self), bright: l.Bright, inside: l.Inside, onHead: strings.Contains(l.Cond, "cosmetic_head")}
 		me.anim = p.newModelAnim(e, l.Ent.Anim)
 		p.packs.animRankNow = p.packs.animRankNow || me.anim != nil
 		if p.packs.ents == nil {
@@ -207,17 +205,32 @@ func (p *Player) wornTick() {
 			w.dirty = false
 			p.dressWearer(w)
 		}
+		sneak := w.e.flag(protocol.EntityDataFlagSneaking)
+		lifts := sneak != w.sneak
+		w.sneak = sneak
 		for _, id := range w.on {
 			e, me := p.ents.shown[id], p.packs.ents[id]
 			if e == nil || me == nil {
 				continue
+			}
+			if lifts {
+				me.lift = p.riderLift(w.e, w.self)
+				if me.anim != nil && me.anim.parts != nil {
+					for i := range me.anim.parts {
+						me.anim.parts[i].hasSent = false // the next step says all of them again
+					}
+				} else {
+					p.sendModelData(e, me, false)
+				}
 			}
 			e.pos = pos
 			yaw := float32(w.body)
 			if me.onHead {
 				yaw = float32(head)
 			}
-			if angleByte(yaw) != angleByte(e.yaw) && (me.anim == nil || me.anim.parts == nil) {
+			if me.anim != nil && me.anim.parts != nil {
+				p.turnParts(me, angleByte(yaw))
+			} else if angleByte(yaw) != angleByte(e.yaw) {
 				r := p.pk()
 				play.MoveEntityRot(r, p.ver(), &play.Move{ID: e.id, Yaw: angleByte(yaw)})
 				p.send(latest.ClientboundPlayMoveEntityRot, r)
@@ -257,8 +270,45 @@ func init() {
 		if newConn {
 			p.worn = wornState{}
 		} else if p.worn.self != nil {
-			p.worn.self.worn = nil
-			p.addWearer(p.worn.self.rid, &wearer{e: p.worn.self, self: true, dirty: true, body: float64(p.self.yaw)})
+			p.worn.self.worn, p.worn.self.glow = nil, 0
 		}
 	})
+}
+
+// riderLift is how high a player's riders sit: by its height, which is less when it sneaks. The body leans over
+// by 0.2 then, and what it wears goes down with it.
+func (p *Player) riderLift(e *entity, self bool) float32 {
+	h := float32(riderHeight)
+	if e.flag(protocol.EntityDataFlagSneaking) {
+		h = 1.5 + 0.2
+	}
+	if !self {
+		h *= float32(e.javaScale())
+	}
+	return h
+}
+
+// turnParts turns an animated model at once: its own steps come every few ticks, a body turns in each.
+func (p *Player) turnParts(me *modelEntity, yaw byte) {
+	a := me.anim
+	if a.sentYaw == yaw {
+		return
+	}
+	a.sentYaw = yaw
+	for i := range a.parts {
+		w := p.pk()
+		play.MoveEntityRot(w, p.ver(), &play.Move{ID: a.parts[i].id, Yaw: yaw})
+		p.send(latest.ClientboundPlayMoveEntityRot, w)
+	}
+}
+
+// placed turns a part inside out when only the insides of its boxes are to show: a negative size turns every face
+// round, and a box about its own middle stays where it is.
+func (me *modelEntity) placed(ps anim.PartPose) anim.PartPose {
+	if me.inside {
+		for i := range ps.S {
+			ps.S[i] = -ps.S[i]
+		}
+	}
+	return ps
 }

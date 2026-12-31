@@ -59,11 +59,22 @@ func TestWorn(t *testing.T) {
 		p.wornTick()
 	}
 	set(7, 2)
+	if n := count(take(), latest.ClientboundPlayAddEntity); n != 0 {
+		t.Fatalf("own wings are shown: %d models", n)
+	}
+	other := &entity{id: 40, rid: 9, bedrock: "minecraft:player", t: entityTypes["minecraft:player"], java: "minecraft:player", meta: protocol.EntityMetadata{}, spawned: true}
+	p.ents.shown[9] = other
+	set(9, 2)
 	out := take()
 	if count(out, latest.ClientboundPlayAddEntity) != 1 || count(out, latest.ClientboundPlaySetPassengers) == 0 {
-		t.Fatalf("own wings: %d models, %d rides", count(out, latest.ClientboundPlayAddEntity), count(out, latest.ClientboundPlaySetPassengers))
+		t.Fatalf("wings: %d models, %d rides", count(out, latest.ClientboundPlayAddEntity), count(out, latest.ClientboundPlaySetPassengers))
 	}
-	set(7, 0)
+	other.flags = 1 << protocol.EntityDataFlagSneaking
+	p.wornTick()
+	if out := take(); count(out, latest.ClientboundPlayAddEntity) != 0 || count(out, latest.ClientboundPlaySetEntityData) != 1 {
+		t.Error("sneaking does not just move the wings")
+	}
+	set(9, 0)
 	if count(take(), latest.ClientboundPlayRemoveEntities) != 1 {
 		t.Error("wings stay after they are taken off")
 	}

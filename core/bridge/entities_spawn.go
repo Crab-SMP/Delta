@@ -79,8 +79,12 @@ type entity struct {
 	attrSpeed, attrJump float32
 	// stand: a custom actor shown as the Java entity of its vanilla shape (entities_standin.go).
 	stand *standIn
-	worn  []int32                  // the Java ids of the worn models riding it (worn.go)
-	shape *protocol.PrimitiveShape // a text shape's look (entities_shapes.go)
+	// emoting is the Java id of the figure that plays an emote in the player's place (crab_figures.go); glow the
+	// colour of its outline and 1 (0: none, crab_glow.go); bedrockID a player's own UUID.
+	emoting, glow int32
+	bedrockID     uuid.UUID
+	worn          []int32                  // the Java ids of the worn models riding it (worn.go)
+	shape         *protocol.PrimitiveShape // a text shape's look (entities_shapes.go)
 	// parts are the Java ids of the displays that draw an animated custom mob part by part; they
 	// ride it (entities_anim.go).
 	parts []int32

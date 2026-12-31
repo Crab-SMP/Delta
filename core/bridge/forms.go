@@ -172,7 +172,7 @@ func init() {
 }
 
 // bedrockText converts Bedrock-formatted text (§ codes).
-func bedrockText(s string) text.Component { return text.Legacy(s, text.Bedrock) }
+func bedrockText(s string) text.Component { return legacy(s) }
 
 // showForm shows a server form as a dialog.
 func (p *Player) showForm(pk *packet.ModalFormRequest) {

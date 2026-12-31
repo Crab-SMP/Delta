@@ -132,7 +132,11 @@ type Player struct {
 	shapesDue bool                                // they are shown when the client has loaded the dimension
 	chest     chestMenu                           // the open chest menu (crab_chest.go)
 	worn      wornState                           // models worn by players (worn.go)
-	board9    crabBoard                           // the sidebar of titles made for Java (crab_board.go)
+	figs      figureState                         // crab_figures.go
+	glow      struct{ ticks uint64 }
+	tabs      crabTab // the player list (crab_tab.go)
+	selfDress tabRow
+	board9    crabBoard // the sidebar of titles made for Java (crab_board.go)
 
 	// dimLoaded tells the server the client loaded the dimension it changed to (self.go).
 	dimLoaded func()

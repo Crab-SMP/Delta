@@ -435,6 +435,9 @@ func (p *Player) sendPassengers(v *entity) {
 		n++ // a player's name tag display rides it too (entities_nametags.go)
 	}
 	n += len(v.parts) + len(v.worn)
+	if v.emoting != 0 {
+		n++
+	}
 	w.VarInt(int32(n))
 	for _, u := range v.riders {
 		if id, ok := p.uniqueJavaID(u); ok {
@@ -449,6 +452,9 @@ func (p *Player) sendPassengers(v *entity) {
 	}
 	for _, id := range v.worn {
 		w.VarInt(id)
+	}
+	if v.emoting != 0 {
+		w.VarInt(v.emoting)
 	}
 	p.send(latest.ClientboundPlaySetPassengers, w)
 }

@@ -23,7 +23,7 @@ import (
 )
 
 // Version changes when the converter's output changes (part of the conversion cache key).
-const Version = 1036
+const Version = 1037
 
 // The resource pack formats of Java 26.2 (88) to 26.4 (104), and of 1.21.4 (46), the oldest client
 // whose item definitions can do what the converted ones do (Input.OldClients).
@@ -159,6 +159,8 @@ type Result struct {
 	// StandIns are the custom entities shown as a Java entity of their (vanilla) shape.
 	StandIns map[string]StandIn
 	Lang     map[string]string
+	// Skins are the texels of the skin models by item model, "#" and the part (crab_skin.go).
+	Skins map[string][]uint16
 	// Particles are the packs' particle effects as Java can show them (particles.Emitters plays
 	// them); they need nothing in the pack.
 	Particles particles.Set

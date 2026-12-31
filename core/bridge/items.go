@@ -340,7 +340,7 @@ func itemText(s string, name bool) jitem.Text {
 	if !name && !textcolour.Has(s) && !strings.Contains(s, "§") {
 		return jitem.Text{Text: s}
 	}
-	c := text.Legacy(s, text.Bedrock)
+	c := legacy(s)
 	if name {
 		c.Italic = text.Off
 	}

@@ -1,0 +1,160 @@
+package bridge
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"strings"
+
+	"github.com/ezchr/go-mcjava/latest"
+	"github.com/ezchr/go-mcjava/text"
+)
+
+// The player list as the server words it for Java players: tabMark and {"h": header lines, "f": footer lines, "n": rows}
+// in a title. A line that starts with {shine} has a light running over it, which the bridge moves by itself.
+
+const (
+	tabMark      = "§j§t§b"
+	tabShine     = "{shine}"
+	tabOrder     = 0x40 // player_info_update action: list order
+	shineTicks   = 4
+	shineMaxRows = 200
+)
+
+type tabRow struct {
+	Name  string `json:"name"`
+	Text  string `json:"text"`
+	Order int32  `json:"order"`
+}
+
+type crabTab struct {
+	head, foot []string
+	rows       map[string]tabRow // by Bedrock name
+	step       int
+}
+
+func (p *Player) crabTabList(t string) bool {
+	rest, ok := strings.CutPrefix(t, tabMark)
+	if !ok {
+		return false
+	}
+	var in struct {
+		H, F []string
+		N    []tabRow
+	}
+	if err := json.Unmarshal([]byte(rest), &in); err != nil {
+		p.log.Warn("bad player list from the server", "err", err)
+		return true
+	}
+	ct := &p.tabs
+	ct.head, ct.foot = in.H, in.F
+	rows := make(map[string]tabRow, len(in.N))
+	for _, r := range in.N[:min(len(in.N), shineMaxRows)] {
+		rows[r.Name] = r
+	}
+	ct.rows = rows
+	for _, te := range p.ents.tab {
+		p.dressTab(te)
+	}
+	if id := p.rem.conn; id != nil {
+		p.dressSelf(id.IdentityData().DisplayName)
+	}
+	p.sendTabHead()
+	return true
+}
+
+// dressTab gives an entry the server's words for it, when they changed.
+func (p *Player) dressTab(te *tabEntry) {
+	name := te.bedrock
+	if name == "" {
+		name = te.name
+	}
+	r, ok := p.tabs.rows[name]
+	if !ok || !te.sent || te.dress == r {
+		return
+	}
+	te.dress = r
+	p.sendTabRow(te.id, r)
+}
+
+func (p *Player) dressSelf(name string) {
+	if r, ok := p.tabs.rows[name]; ok && p.selfDress != r {
+		p.selfDress = r
+		p.sendTabRow(p.profile.UUID, r)
+	}
+}
+
+func (p *Player) sendTabRow(id [16]byte, r tabRow) {
+	w := p.pk()
+	w.Byte(tabDisplay | tabOrder)
+	w.VarInt(1)
+	w.UUID(id)
+	w.Bool(true)
+	writeText(w, r.Text)
+	w.VarInt(r.Order)
+	p.send(latest.ClientboundPlayPlayerInfoUpdate, w)
+}
+
+func (p *Player) sendTabHead() {
+	ct := &p.tabs
+	if len(ct.head)+len(ct.foot) == 0 {
+		return
+	}
+	w := p.pk()
+	for _, lines := range [2][]string{ct.head, ct.foot} {
+		c := text.Component{}
+		for i, l := range lines {
+			if i > 0 {
+				c.Extra = append(c.Extra, text.Plain("\n"))
+			}
+			if s, ok := strings.CutPrefix(l, tabShine); ok {
+				c.Extra = append(c.Extra, shine(s, ct.step)...)
+			} else if l != "" {
+				c.Extra = append(c.Extra, legacy(l))
+			}
+		}
+		c.Write(w)
+	}
+	p.send(latest.ClientboundPlayTabList, w)
+}
+
+// shine is a text in the server's reds with a light at a place that moves with the step.
+func shine(s string, step int) []text.Component {
+	rs := []rune(s)
+	period := float64(len(rs) + 10)
+	at := math.Mod(float64(step)*0.6, period) - 5
+	out := make([]text.Component, 0, len(rs))
+	for i, r := range rs {
+		k := math.Exp(-math.Pow((float64(i)-at)/1.8, 2))
+		base := [3]float64{226, 59, 44}
+		if (i/2)%2 == 1 {
+			base = [3]float64{240, 92, 52}
+		}
+		light := [3]float64{255, 236, 190}
+		c := [3]int{}
+		for j := range c {
+			c[j] = int(base[j] + (light[j]-base[j])*k)
+		}
+		out = append(out, text.Component{Text: string(r), Bold: text.On, Color: fmt.Sprintf("#%02X%02X%02X", c[0], c[1], c[2])})
+	}
+	return out
+}
+
+func (p *Player) tabTick() {
+	ct := &p.tabs
+	if p.rem == nil || !p.javaLoaded || len(ct.head) == 0 {
+		return
+	}
+	if ct.step++; ct.step%shineTicks == 0 {
+		p.sendTabHead()
+	}
+}
+
+func init() {
+	OnTick((*Player).tabTick)
+	OnReset(func(p *Player, newConn bool) {
+		if newConn {
+			p.tabs, p.selfDress = crabTab{}, tabRow{}
+		}
+	})
+}

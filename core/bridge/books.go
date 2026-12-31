@@ -6,7 +6,6 @@ import (
 
 	jitem "github.com/ezchr/go-mcjava/item"
 	"github.com/ezchr/go-mcjava/latest"
-	"github.com/ezchr/go-mcjava/text"
 	"github.com/ezchr/go-mcjava/wire"
 )
 
@@ -67,7 +66,7 @@ func bookContent(js *jitem.Stack, nbt map[string]any) {
 	b := &jitem.WrittenBook{Title: jitem.BookPage{Text: clipRunes(bookText(title), bookMaxTitle)}, Author: bookText(author),
 		Generation: max(0, min(3, gen)), Resolved: true} // resolved: the pages are final text
 	for _, t := range texts {
-		c := text.Legacy(t, text.Bedrock)
+		c := legacy(t)
 		var w wire.Writer
 		c.Write(&w)
 		b.Pages = append(b.Pages, jitem.WrittenPage{Text: jitem.Text{NBT: w.B}})

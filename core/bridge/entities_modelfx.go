@@ -8,7 +8,6 @@ import (
 
 	jitem "github.com/ezchr/go-mcjava/item"
 	"github.com/ezchr/go-mcjava/latest"
-	"github.com/ezchr/go-mcjava/text"
 	"github.com/ezchr/go-mcjava/wire"
 	"github.com/go-gl/mathgl/mgl64"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -202,7 +201,7 @@ func (p *Player) showAimName(e *entity, me *modelEntity) {
 		w.Byte(3)
 	}
 	if p.dataHead(w, edTextDisplayText) {
-		c := text.Legacy(name, text.Bedrock)
+		c := legacy(name)
 		c.Write(w)
 	}
 	w.Byte(0xff)

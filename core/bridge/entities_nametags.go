@@ -49,7 +49,8 @@ type nameTag struct {
 	team    string // the team's name, "" if none was made
 	display int32  // the text_display's Java id, 0 if none
 	text    string // the display's text
-	sneak   bool   // the display was sent for a sneaking player (not see-through)
+	sent    sentTeam
+	sneak   bool // the display was sent for a sneaking player (not see-through)
 }
 
 // teamName is the team of a player entity.
@@ -164,7 +165,7 @@ func (p *Player) updateMobTag(e *entity) {
 // keepTabName gives a tab entry its name as a display name, so the team's prefix does not show
 // in the tab list (a Bedrock player list shows user names).
 func (p *Player) keepTabName(te *tabEntry) {
-	if te.display != "" || !te.sent {
+	if te.display != "" || !te.sent || te.dress != (tabRow{}) {
 		return
 	}
 	te.display = te.name
@@ -179,6 +180,10 @@ func (p *Player) keepTabName(te *tabEntry) {
 
 // sendTeam creates or updates a player's team.
 func (p *Player) sendTeam(e *entity, te *tabEntry, visibility int32, prefix, suffix string, colour int32) {
+	e.tag.sent = sentTeam{visibility, colour, prefix, suffix}
+	if e.glow > 0 {
+		colour = e.glow - 1 // the outline has the team's colour (crab_glow.go)
+	}
 	name := teamName(e)
 	method := byte(teamUpdate)
 	if e.tag.team != name {

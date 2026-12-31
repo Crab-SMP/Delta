@@ -31,6 +31,8 @@ type tabEntry struct {
 	id       uuid.UUID
 	name     string // Java profile name (16 characters, no formatting)
 	display  string // the Bedrock name, when the profile name is not it
+	bedrock  string // the Bedrock name
+	dress    tabRow // the server's own words for it, as sent (crab_tab.go)
 	xuid     string
 	uniq     int64 // the server's unique id of the player (scoreboard lines name it)
 	props    []jserver.Property
@@ -111,6 +113,9 @@ func (p *Player) playerList(pk *packet.PlayerList) {
 				continue
 			}
 			te.listed = false
+			if !p.playerShown(id) {
+				delete(p.figs.skins, en.UUID)
+			}
 			if p.playerShown(id) {
 				if te.sent {
 					p.sendTabListed(te)
@@ -122,6 +127,9 @@ func (p *Player) playerList(pk *packet.PlayerList) {
 				p.removeTab(id)
 			}
 			continue
+		}
+		if p.figureEntry(en) {
+			continue // a statue (crab_figures.go)
 		}
 		if p.isSelf(en) {
 			continue
@@ -137,7 +145,7 @@ func (p *Player) playerList(pk *packet.PlayerList) {
 			}
 			continue
 		}
-		te = &tabEntry{id: id, name: javaName(en.Username), xuid: cmp.Or(en.XUID, skinXUID(en.Skin.SkinID)), listed: true, uniq: en.EntityUniqueID}
+		te = &tabEntry{id: id, name: javaName(en.Username), xuid: cmp.Or(en.XUID, skinXUID(en.Skin.SkinID)), listed: true, uniq: en.EntityUniqueID, bedrock: en.Username}
 		if te.name != en.Username {
 			te.display = en.Username
 		}
@@ -210,6 +218,8 @@ func (p *Player) sendTabAdd(te *tabEntry) {
 	w := p.pk()
 	writeTabAdd(w, te)
 	p.send(latest.ClientboundPlayPlayerInfoUpdate, w)
+	te.dress = tabRow{}
+	p.dressTab(te)
 }
 
 // writeTabAdd writes the player_info_update that adds a tab entry: profile (name, skin),
@@ -283,6 +293,9 @@ func (p *Player) playerGone(e *entity) {
 
 // addPlayer shows another player.
 func (p *Player) addPlayer(pk *packet.AddPlayer) {
+	if p.addFigure(pk) {
+		return
+	}
 	t := entityTypes["minecraft:player"]
 	id := pk.UUID
 	if id == uuid.Nil || id == p.profile.UUID {
@@ -295,7 +308,7 @@ func (p *Player) addPlayer(pk *packet.AddPlayer) {
 		meta = protocol.EntityMetadata{}
 	}
 	e := &entity{rid: pk.EntityRuntimeID, uniq: pk.AbilityData.EntityUniqueID, bedrock: "minecraft:player", t: t,
-		java: t.java, uuid: id, meta: meta}
+		java: t.java, uuid: id, meta: meta, bedrockID: pk.UUID}
 	e.flags, _ = meta[protocol.EntityDataKeyFlags].(int64)
 	e.flags2, _ = meta[protocol.EntityDataKeyFlagsTwo].(int64)
 	// AddPlayer has the feet position (MovePlayer the eyes; a sleeper's are 0.2 above its feet).
