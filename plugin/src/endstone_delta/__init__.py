@@ -203,6 +203,7 @@ class DeltaPlugin(Plugin):
             return
         self.logger.info(f"core {self._native.version()} started (Java on {cfg['listen']}, Bedrock {cfg['bedrock']})")
         self._task = self.server.scheduler.run_task(self, self._drain, delay=1, period=1)
+        self.server.scheduler.run_task(self, self._count_online, delay=20, period=100)
         self._setup_identity()
 
     def _server_properties(self) -> dict:
@@ -409,6 +410,12 @@ class DeltaPlugin(Plugin):
             path.write_text("".join(n + chr(10) for n in names), encoding="utf-8")
         sender.send_message(f"Java beta: {', '.join(names) or 'nobody'}")
         return True
+
+    def _count_online(self) -> None:
+        try:
+            (Path(self.data_folder) / "online.txt").write_text(str(len(self.server.online_players)), encoding="utf-8")
+        except OSError:
+            pass
 
     def _report_last_stop(self) -> None:
         try:

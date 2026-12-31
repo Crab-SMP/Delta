@@ -144,6 +144,7 @@ func StartBridge(cfg Config, logs *host.Logs, o Overrides) (host.Service, error)
 	if o.Identity != nil {
 		identity, secret, useHook, endgate = o.Identity, "", false, true
 	}
+	list := &statusFiles{dir: cfg.DataDir}
 	jcfg := jserver.Config{
 		AcceptTransfers:      strings.EqualFold(opt("accept_transfers"), "true"),
 		CompressionThreshold: 256,
@@ -152,7 +153,7 @@ func StartBridge(cfg Config, logs *host.Logs, o Overrides) (host.Service, error)
 		SessionServer:        opt("session_server"),
 		Log:                  log.With("part", "java login"),
 		Status: func() jserver.Status {
-			return jserver.Status{MOTD: motd, MaxPlayers: maxPlayers, Online: bridge.Online()}
+			return list.apply(jserver.Status{MOTD: motd, MaxPlayers: maxPlayers, Online: bridge.Online()})
 		},
 	}
 	var names *premiumNames
