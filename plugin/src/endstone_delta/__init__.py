@@ -24,6 +24,7 @@ try:  # the version the wheel was built with (build.sh VERSION)
 except Exception:  # noqa: BLE001 - not installed as a wheel (tests)
     __version__ = "0.0.0"
 
+from .editions import Editions
 from .plain_names import PlainNames
 from . import _native
 from .auth.beacon_claim import ClaimVerifier, read_secret
@@ -206,9 +207,13 @@ class DeltaPlugin(Plugin):
         self._task = self.server.scheduler.run_task(self, self._drain, delay=1, period=1)
         self.server.scheduler.run_task(self, self._count_online, delay=20, period=100)
         self._setup_identity()
+        java_names = self._hook.java_names if self._hook is not None else set()
+        editions = Editions(self, self._native, java_names)
+        self.register_events(editions)
+        editions.on_now(self.server.online_players)
         prefix = cfg["options"].get("name_prefix", "")
         if prefix:
-            names = PlainNames(self, prefix)
+            names = PlainNames(self, prefix, java_names)
             self.register_events(names)
             for player in self.server.online_players:
                 names.add(player.name)

@@ -230,6 +230,15 @@ func (s *bridgeService) Call(method string, params json.RawMessage) (any, error)
 		return bridge.Players(), nil
 	case "status":
 		return map[string]any{"online": bridge.Online(), "listen": s.l.Addr().String()}, nil
+	case "bedrock_seen":
+		var p struct {
+			XUID, Name, ID string
+			Online         bool
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return nil, bridge.BedrockSeen(p.XUID, p.Name, p.ID, p.Online)
 	case "identity_secret":
 		// The per-start trust secret, for the loopback plugin hook. Empty in offline mode (no
 		// hook needed). Returned only through this in-process call; never logged.

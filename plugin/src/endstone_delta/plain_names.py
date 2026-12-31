@@ -26,7 +26,7 @@ class _Packets:
         if event.packet_id != PLAYER_LIST and event.packet_id != ADD_PLAYER:
             return
         player = event.player
-        if player is not None and player.name in self._names.seen:
+        if player is not None and (player.name in self._names.seen or player.name in self._names.java):
             return
         payload = event.payload
         plain = self._names.plain(payload)
@@ -35,11 +35,12 @@ class _Packets:
 
 
 class PlainNames:
-    def __init__(self, plugin, prefix: str):
+    def __init__(self, plugin, prefix: str, java: set):
         self._plugin = plugin
         self._prefix = prefix
         self._listening = False
         self.seen = {}
+        self.java = java  # linked Java players have no prefix, and still need the real names
 
     def add(self, name: str) -> None:
         if not name.startswith(self._prefix) or name in self.seen:

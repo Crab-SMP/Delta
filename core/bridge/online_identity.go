@@ -83,6 +83,9 @@ func (o OnlineIdentity) namespaceOf() uuid.UUID {
 
 // BedrockLogin builds the self-signed login with the derived identity.
 func (o OnlineIdentity) BedrockLogin(_ context.Context, j JavaPlayer) (*BedrockLogin, error) {
+	if l, err := javaLinks.login(j.UUID, o.Secret); l != nil || err != nil {
+		return l, err // crab_links.go
+	}
 	ns := o.namespaceOf()
 	// A stable BDS UUID and an XUID, both derived from the VERIFIED Java account UUID so the same
 	// Java player is the same BDS player every session.

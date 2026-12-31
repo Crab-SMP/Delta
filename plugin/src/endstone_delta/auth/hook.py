@@ -85,6 +85,8 @@ class IdentityHook:
         # Borrowed: the xuidforward plugin hooked BDS first. This hook then stages only Java
         # players' identities, through xuidforward's own shim, and leaves relayed players to it.
         self._borrowed = False
+        # The names Java players logged in with (editions.py): a login of the same name from elsewhere takes it off.
+        self.java_names: set = set()
 
     def set_proxies(self, sources) -> None:
         """Addresses a Bedrock proxy (Beacon or another relay) logs players in from
@@ -223,7 +225,10 @@ class IdentityHook:
         # Two kinds of login get an identity: delta's own Java players (loopback and this
         # start's secret), and players a trusted Bedrock proxy relays (its address, no secret:
         # the proxy has verified them with Xbox Live and passes their real XUID on).
-        if loopback and secret_ok:
+        java = loopback and secret_ok
+        if parsed:
+            (self.java_names.add if java else self.java_names.discard)(parsed.get("xname"))
+        if java:
             source = "java"
         elif self._borrowed:
             return  # xuidforward decides for every other login

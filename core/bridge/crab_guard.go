@@ -343,13 +343,18 @@ func (g *guard) status() map[string]any {
 		Joined  time.Time `json:"joined"`
 		Alts    []string  `json:"alts"`
 		VPN     bool      `json:"vpn"`
+		Linked  string    `json:"linked"`
 	}
 	rows := []row{}
 	ForEachPlayer(func(p *Player) {
 		if p.guard.joined.IsZero() {
 			return
 		}
-		rows = append(rows, row{p.name, bedrockName(JavaPlayer{Name: p.name}), uuid.UUID(p.profile.UUID).String(), p.ver().Name, p.pingMS(), p.guard.joined, append([]string{}, p.guard.alts...), p.guard.vpn})
+		shown, linked := bedrockName(p.who), ""
+		if l := p.login; l != nil && l.IdentityData.DisplayName != shown {
+			shown, linked = l.IdentityData.DisplayName, l.IdentityData.DisplayName
+		}
+		rows = append(rows, row{p.name, shown, uuid.UUID(p.profile.UUID).String(), p.ver().Name, p.pingMS(), p.guard.joined, append([]string{}, p.guard.alts...), p.guard.vpn, linked})
 	})
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
 	g.mu.Lock()
@@ -371,6 +376,9 @@ func StartGuard(dir string) (stop func(), err error) {
 	g := &javaGuard
 	if err := g.load(dir); err != nil {
 		return func() {}, fmt.Errorf("%s: %w", guardFile, err)
+	}
+	if err := javaLinks.load(dir); err != nil {
+		guardLog.Error("the linked accounts cannot be read", "file", linksFile, "err", err)
 	}
 	g.mu.Lock()
 	g.readNets()
@@ -402,6 +410,19 @@ func StartGuard(dir string) (stop func(), err error) {
 		}
 		guardLog.Info("java moderation", "did", said, "by", o.By, "reason", o.Reason)
 		answer(w, 200, map[string]string{"ok": said})
+	})
+	mux.HandleFunc("POST /link", func(w http.ResponseWriter, r *http.Request) {
+		var o linkOrder
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&o); err != nil {
+			answer(w, 400, map[string]string{"error": "bad request"})
+			return
+		}
+		did, err := javaLinks.do(o)
+		if err != nil {
+			answer(w, 409, map[string]string{"error": err.Error()})
+			return
+		}
+		answer(w, 200, did)
 	})
 	srv := &http.Server{Handler: mux, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second}
 	go func() { _ = srv.Serve(ln) }()
