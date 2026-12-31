@@ -425,12 +425,15 @@ func (p *Player) animStart(e *entity, me *modelEntity, period int, full bool) {
 		w.VarInt(0)
 		p.send(latest.ClientboundPlayAddEntity, w)
 
-		pose := scaledPose(a.st.Pose(mp.Bone, mp.K), scale)
+		pose := scaledPose(a.st.Pose(mp.Bone, mp.K), scale, me.lift)
 		pt.sent, pt.hasSent = pose, true
 		w = p.pk()
 		w.VarInt(pt.id)
 		p.writeIntData(w, edDisplayInterpDuration, int32(period))
 		p.writeIntData(w, edDisplayPosInterp, int32(period))
+		if me.bright {
+			p.writeIntData(w, edDisplayBrightness, 15<<4|15<<20)
+		}
 		p.writePose(w, pose, true)
 		p.dataHead(w, edItemDisplayItem) // in every version
 		var js jitem.Stack
@@ -502,7 +505,7 @@ func (p *Player) animStep(e *entity, me *modelEntity, dt float64) {
 	bundled := false
 	for i, mp := range a.set {
 		pt := &a.parts[i]
-		pose := scaledPose(a.st.Pose(mp.Bone, mp.K), scale)
+		pose := scaledPose(a.st.Pose(mp.Bone, mp.K), scale, me.lift)
 		moved := !pt.hasSent || !pose.Near(pt.sent)
 		if !moved && !turned {
 			continue
@@ -549,11 +552,12 @@ func (p *Player) dropAnimParts(e *entity, me *modelEntity) {
 	}
 }
 
-func scaledPose(ps anim.PartPose, scale float32) anim.PartPose {
+func scaledPose(ps anim.PartPose, scale, lift float32) anim.PartPose {
 	for i := 0; i < 3; i++ {
 		ps.T[i] *= scale
 		ps.S[i] *= scale
 	}
+	ps.T[1] -= lift
 	return ps
 }
 

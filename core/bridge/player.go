@@ -131,6 +131,7 @@ type Player struct {
 	shapes    map[uint64]*protocol.PrimitiveShape // the server's texts, of every dimension (entities_shapes.go)
 	shapesDue bool                                // they are shown when the client has loaded the dimension
 	chest     chestMenu                           // the open chest menu (crab_chest.go)
+	worn      wornState                           // models worn by players (worn.go)
 	board9    crabBoard                           // the sidebar of titles made for Java (crab_board.go)
 
 	// dimLoaded tells the server the client loaded the dimension it changed to (self.go).

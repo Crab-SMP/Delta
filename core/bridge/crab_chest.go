@@ -32,6 +32,8 @@ type chestSpec struct {
 	Items []chestItem `json:"i"`
 	// Submit: a form of inputs (switches and choices), answered by an item that submits.
 	Submit bool `json:"f"`
+	// Filled: the empty slots get a plain pane, so the menu reads as one.
+	Filled bool `json:"b"`
 }
 
 type chestItem struct {
@@ -158,12 +160,18 @@ func (p *Player) drawChest() {
 }
 
 func (p *Player) writeChestItem(w *wire.Writer, c *chestMenu, it *chestItem) {
-	if it == nil {
-		jitem.WriteEmpty(w)
-		return
-	}
 	js := &p.win.scratch
 	js.Reset()
+	if it == nil {
+		if !c.spec.Filled || !p.chestIcon("java:gray_stained_glass_pane", js) {
+			jitem.WriteEmpty(w)
+			return
+		}
+		js.Count, js.TooltipDisplay.HideTooltip = 1, true
+		js.Add(jitem.CompTooltipDisplay)
+		js.EncodeFor(w, p.win.proto())
+		return
+	}
 	js.ID, js.Count = javaPaper, int32(min(max(it.Count, 1), 99))
 	switch {
 	case p.chestIcon(it.Icon, js):

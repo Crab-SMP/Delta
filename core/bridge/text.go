@@ -154,7 +154,7 @@ func (p *Player) bedrockTitle(pk *packet.SetTitle) {
 			return // the pack's own box for it is in the overlay
 		}
 	}
-	if v := p.hudView; v != nil && v.Ready() && kind != "" && t != "" {
+	if v := p.hudView; packHud() && v != nil && v.Ready() && kind != "" && t != "" {
 		if shown, _ := v.Shown(kind, t); !shown {
 			if ov := p.hudOverlay(); ov != nil && ov.Engine {
 				return // the overlay draws whatever the pack shows of it

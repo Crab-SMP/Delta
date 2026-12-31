@@ -50,7 +50,7 @@ func init() {
 			return
 		}
 		p.dropAnimParts(e, me)
-		me.look, me.m = n, m
+		me.look, me.m, me.bright = n, m, n >= 0 && me.base.Looks[n].Bright
 		me.anim = p.newModelAnim(e, m.Anim)
 		p.packs.animRankNow = p.packs.animRankNow || me.anim != nil
 		p.sendModelData(e, me, true)

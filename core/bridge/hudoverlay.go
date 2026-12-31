@@ -43,6 +43,9 @@ type hudOverlayState struct {
 
 // hudOverlay is the current pack's overlay, nil when there is none or the client did not load it.
 func (p *Player) hudOverlay() *javapack.HudOverlay {
+	if !packHud() {
+		return nil
+	}
 	jp := p.packFor()
 	if jp == nil || jp.res.HudOverlay == nil || len(jp.res.HudOverlay.Elems) == 0 {
 		return nil
@@ -56,6 +59,9 @@ func (p *Player) hudOverlay() *javapack.HudOverlay {
 // hudOverlayOrComing is hudOverlay, or the overlay of the pack the client is still loading: its
 // texts are not shown as plain ones for the time until then.
 func (p *Player) hudOverlayOrComing() *javapack.HudOverlay {
+	if !packHud() {
+		return nil
+	}
 	if ov := p.hudOverlay(); ov != nil {
 		return ov
 	}

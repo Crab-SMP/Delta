@@ -12,8 +12,10 @@ import (
 
 // Look is one of an entity's looks.
 type Look struct {
-	Cond string // Molang; "" always
-	Ent  Entity
+	// Bright: drawn without the world's light.
+	Bright bool
+	Cond   string // Molang; "" always
+	Ent    Entity
 }
 
 type entityPick struct {
@@ -21,6 +23,9 @@ type entityPick struct {
 	geo  string
 	tex  string
 	uv   *uvAnim
+	// frames are the textures shown in turn (crab_worn.go); bright: not lit by the world.
+	frames []string
+	bright bool
 }
 
 const maxLooks = 64
@@ -40,8 +45,13 @@ func fold(m map[string]string, ref, prefix string) string {
 
 // entityPicks are the looks the entity's controllers give it, up to the first that is always shown.
 func (b *builder) entityPicks(d *entityDef) (out []entityPick) {
+	worn := strings.HasPrefix(d.id, wornPrefix)
+	most := maxLooks
+	if worn {
+		most = maxWornLooks
+	}
 	for _, raw := range d.renderControllers {
-		if len(out) >= maxLooks {
+		if len(out) >= most {
 			break
 		}
 		name, cond, ok := namedEntry(raw)
@@ -53,6 +63,11 @@ func (b *builder) entityPicks(d *entityDef) (out []entityPick) {
 			Textures []json.RawMessage `json:"textures"`
 			Parts    []json.RawMessage `json:"part_visibility"`
 			UV       *uvAnim           `json:"uv_anim"`
+			Unlit    bool              `json:"ignore_lighting"`
+			Mats     json.RawMessage   `json:"materials"`
+			Arrays   struct {
+				Textures map[string][]string `json:"textures"`
+			} `json:"arrays"`
 		}
 		if json.Unmarshal(b.renderControllers()[name], &rc) != nil || len(rc.Textures) == 0 {
 			continue
@@ -61,6 +76,12 @@ func (b *builder) entityPicks(d *entityDef) (out []entityPick) {
 		_ = json.Unmarshal(rc.Geometry, &geoRef)
 		_ = json.Unmarshal(rc.Textures[0], &texRef)
 		pick := entityPick{geo: fold(d.geometry, geoRef, "geometry."), tex: fold(d.textures, texRef, "texture."), uv: rc.UV}
+		pick.bright = rc.Unlit || strings.Contains(string(rc.Mats), "missive")
+		if pick.tex == "" {
+			if pick.frames = arrayFrames(strings.TrimSpace(texRef), rc.Arrays.Textures, d.textures); len(pick.frames) > 0 {
+				pick.tex = pick.frames[0]
+			}
+		}
 		if pick.geo == "" || pick.tex == "" {
 			if cond == "" && len(rc.Parts) == 0 {
 				break // the entity's own look, picked in a way not read here

@@ -130,6 +130,9 @@ func (p *Player) setDisplayObjective(pk *packet.SetDisplayObjective) {
 }
 
 func (p *Player) sendDisplayObjective(slot int32, name string) {
+	if slot == 1 && p.board9.on {
+		name = boardObjective // the server's own sidebar for Java players keeps the slot (crab_board.go)
+	}
 	w := p.pk()
 	w.VarInt(slot)
 	w.String(name)

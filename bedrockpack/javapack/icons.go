@@ -407,6 +407,7 @@ func (b *builder) formIcons() {
 			f, _ := s.File(n)
 			src[key] = source{f, tga, i}
 		}
+		b.chestPhotos(s)
 	}
 	// The game's own menu pictures (textures/ui) a Java client has nothing like: servers name them
 	// for buttons too. The small ones: the others are frames and backgrounds.

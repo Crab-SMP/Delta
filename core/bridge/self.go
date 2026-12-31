@@ -221,7 +221,7 @@ func (p *Player) sendMovementAttributes() {
 			"minecraft:water_movement_efficiency", "minecraft:movement_efficiency"},
 		[]float64{bedrockStepHeight, bedrockJumpStrength, bedrockGravity, float64(s.speed) * p.mv.pace.sent(),
 			p.mv.gear.sneakSpeed(), bedrockSafeFall, blockRange,
-			entityRange, noAttackCooldown, maxHealth,
+			entityRange, attackSpeed(), maxHealth,
 			p.mv.gear.waterEfficiency(), p.mv.gear.moveEfficiency()},
 	)
 }

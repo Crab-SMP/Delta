@@ -23,7 +23,7 @@ import (
 )
 
 // Version changes when the converter's output changes (part of the conversion cache key).
-const Version = 1034
+const Version = 1035
 
 // The resource pack formats of Java 26.2 (88) to 26.4 (104), and of 1.21.4 (46), the oldest client
 // whose item definitions can do what the converted ones do (Input.OldClients).
@@ -183,6 +183,8 @@ type Result struct {
 	EntitySounds map[string]map[string]EntitySound
 	FormIcons    map[string]rune
 	HasIcons     bool
+	// Worn are the looks of the packs' worn rigs (crab_worn.go).
+	Worn []Look
 	// ChestIcons are the item models of the packs' menu pictures by texture path (crab_chesticons.go).
 	ChestIcons map[string]string
 	// Draw draws the packs' own screens for forms (uidraw_*.go), nil when Input.DrawScreens is

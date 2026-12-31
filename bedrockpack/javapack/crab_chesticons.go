@@ -5,7 +5,9 @@ import (
 	"crypto/sha1"
 	"image"
 	"image/draw"
+	"image/jpeg"
 	"image/png"
+	"path"
 	"strings"
 )
 
@@ -30,7 +32,32 @@ func (b *builder) chestIcon(key string, data []byte, tga bool) {
 	if err != nil {
 		return
 	}
+	b.chestPicture(key, src)
+}
+
+// chestPhotos makes the icons of a pack's JPEG pictures, which the icon font has none of.
+func (b *builder) chestPhotos(s *Source) {
+	for _, n := range s.Files("textures/ui/") {
+		if ext := path.Ext(n); ext != ".jpg" && ext != ".jpeg" {
+			continue
+		}
+		f, _ := s.File(n)
+		if img, err := jpeg.Decode(bytes.NewReader(f)); err == nil && img.Bounds().Dx() <= maxIconSource && img.Bounds().Dy() <= maxIconSource {
+			b.chestPicture(iconKey(n), img)
+		}
+	}
+}
+
+// chestPicture makes a picture's icon: the first frame of a strip, the middle of a photo, all of any other.
+func (b *builder) chestPicture(key string, src image.Image) {
 	r := src.Bounds()
+	size := r.Size()
+	if w, h := r.Dx(), r.Dy(); w >= 3*h && w%h == 0 {
+		r.Max.X = r.Min.X + h
+	} else if _, photo := src.(*image.YCbCr); photo && w > h {
+		r.Min.X += (w - h) / 2
+		r.Max.X = r.Min.X + h
+	}
 	if (strings.HasPrefix(key, "textures/blocks/") || strings.HasPrefix(key, "textures/items/")) && isStrip(size) {
 		r.Max.Y = r.Min.Y + size.X
 	}

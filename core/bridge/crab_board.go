@@ -19,6 +19,7 @@ const (
 
 type crabBoard struct {
 	on    bool
+	age   int // ticks since it was sent whole
 	title string
 	lines []string
 }
@@ -88,16 +89,40 @@ func (p *Player) showBoard(title string, lines []string) {
 		w.String(boardObjective)
 		p.send(latest.ClientboundPlayResetScore, w)
 	}
-	if !b.on {
+	first := !b.on
+	b.on, b.title, b.lines = true, title, append([]string(nil), lines...)
+	if first {
 		p.sendDisplayObjective(1, boardObjective)
 	}
-	b.on, b.title, b.lines = true, title, append([]string(nil), lines...)
+}
+
+// boardEvery is how often the sidebar is sent again whole, so nothing that took it off a client's screen
+// keeps it off.
+const boardEvery = 20 * 20
+
+func (p *Player) renewBoard() {
+	b := p.board9
+	p.send(latest.ClientboundPlayBundleDelimiter, p.pk())
+	p.showBoard("", nil)
+	p.showBoard(b.title, b.lines)
+	p.send(latest.ClientboundPlayBundleDelimiter, p.pk())
 }
 
 func init() {
+	OnTick(func(p *Player) {
+		b := &p.board9
+		if !b.on || !p.javaLoaded {
+			return
+		}
+		if b.age++; b.age == 1 || b.age >= boardEvery {
+			p.renewBoard()
+			p.board9.age = 2
+		}
+	})
 	OnReset(func(p *Player, newConn bool) {
 		if newConn {
 			p.showBoard("", nil)
 		}
+		p.board9.age = 0
 	})
 }

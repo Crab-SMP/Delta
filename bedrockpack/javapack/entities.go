@@ -64,8 +64,9 @@ type entityOut struct {
 	varBy string
 	vars  map[int]texInfo
 	// look is the number of the look (crab_looks.go) these models are, cond when it is shown.
-	look int
-	cond string
+	look   int
+	cond   string
+	bright bool
 }
 
 func (b *builder) entities() {
@@ -105,6 +106,9 @@ func (b *builder) entities() {
 			defs[d.Identifier] = def
 		}
 	}
+	for _, d := range b.wornRigs() {
+		defs[d.id] = d
+	}
 	if len(defs) == 0 {
 		return
 	}
@@ -120,7 +124,8 @@ func (b *builder) entities() {
 	for _, id := range ids {
 		d := defs[id]
 		picks := b.entityPicks(d)
-		if len(picks) > 0 && b.geos[picks[0].geo] != nil && (len(picks) > 1 || picks[0].uv != nil) {
+		worn := strings.HasPrefix(id, wornPrefix)
+		if len(picks) > 0 && (worn || b.geos[picks[0].geo] != nil) && (len(picks) > 1 || picks[0].uv != nil || len(picks[0].frames) > 0 || picks[0].bright) {
 			made := 0
 			for _, pk := range picks {
 				g := b.geos[pk.geo]
@@ -128,16 +133,19 @@ func (b *builder) entities() {
 					continue
 				}
 				tex, ok := b.uvTexture(pk.tex, pk.uv)
+				if len(pk.frames) > 0 {
+					tex, ok = b.framesTexture(pk.frames)
+				}
 				if !ok {
 					tex, ok = b.texture("item", pk.tex)
 				}
 				if !ok {
 					continue
 				}
-				work = append(work, &entityOut{def: d, geo: g, tex: tex, look: made, cond: pk.cond})
+				work = append(work, &entityOut{def: d, geo: g, tex: tex, look: made, cond: pk.cond, bright: pk.bright})
 				made++
 			}
-			if made > 0 {
+			if made > 0 || worn {
 				animated = animated || len(d.scripts.Animate) > 0 || len(d.scripts.Scale) > 0
 				continue
 			}
@@ -203,7 +211,7 @@ func (b *builder) entities() {
 			safe = b.safeName("entity", id+"_look"+strconv.Itoa(o.look))
 		}
 		look := entityLook{tex: o.tex.id, tint: b.in.Hurtable == nil}
-		if b.in.Hurtable != nil && b.in.Hurtable(id) {
+		if b.in.Hurtable != nil && !strings.HasPrefix(id, wornPrefix) && b.in.Hurtable(id) {
 			look.hurt = b.hurtTexture(o.tex.id)
 		}
 		if b.in.EntityIcons {
@@ -257,12 +265,14 @@ func (b *builder) entities() {
 			}
 		}
 		b.variantModels(o, safe, look, &e)
-		if o.look > 0 || o.cond != "" {
+		if strings.HasPrefix(id, wornPrefix) {
+			b.res.Worn = append(b.res.Worn, Look{Cond: o.cond, Ent: e, Bright: o.bright})
+		} else if o.look > 0 || o.cond != "" || o.bright {
 			base := b.res.Entities[id]
 			if o.look == 0 || base.Model == "" && base.Anim == nil {
 				base = e
 			}
-			base.Looks = append(base.Looks, Look{Cond: o.cond, Ent: e})
+			base.Looks = append(base.Looks, Look{Cond: o.cond, Ent: e, Bright: o.bright})
 			b.res.Entities[id] = base
 		} else {
 			b.res.Entities[id] = e

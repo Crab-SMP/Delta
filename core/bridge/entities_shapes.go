@@ -57,18 +57,55 @@ func (p *Player) keepShape(s *protocol.PrimitiveShape) {
 		p.primitiveShape(s)
 		return
 	}
-	if _, isText := s.ExtraShapeData.(*protocol.TextShape); !isText {
-		return
-	}
 	if p.shapes == nil {
 		p.shapes = map[uint64]*protocol.PrimitiveShape{}
 	}
 	kept := *s
+	if old := p.shapes[s.NetworkID]; old != nil {
+		kept = mergeShape(old, s)
+	}
+	if _, isText := kept.ExtraShapeData.(*protocol.TextShape); !isText {
+		return
+	}
 	p.shapes[s.NetworkID] = &kept
 	if p.shapesDue || !p.shapeHere(&kept) {
 		return
 	}
 	p.primitiveShape(&kept)
+}
+
+// mergeShape is a shape after an update: the server sends only what changed (a new text comes without the
+// place), and the client keeps the rest.
+func mergeShape(old, s *protocol.PrimitiveShape) protocol.PrimitiveShape {
+	m := *old
+	if _, ok := s.DimensionID.Value(); ok {
+		m.DimensionID = s.DimensionID
+	}
+	if _, ok := s.AttachedToEntityID.Value(); ok {
+		m.AttachedToEntityID = s.AttachedToEntityID
+	}
+	if _, ok := s.Location.Value(); ok {
+		m.Location = s.Location
+	}
+	if _, ok := s.Scale.Value(); ok {
+		m.Scale = s.Scale
+	}
+	if _, ok := s.Rotation.Value(); ok {
+		m.Rotation = s.Rotation
+	}
+	if _, ok := s.TotalTimeLeft.Value(); ok {
+		m.TotalTimeLeft = s.TotalTimeLeft
+	}
+	if _, ok := s.MaxRenderDistance.Value(); ok {
+		m.MaxRenderDistance = s.MaxRenderDistance
+	}
+	if _, ok := s.Colour.Value(); ok {
+		m.Colour = s.Colour
+	}
+	if _, isText := s.ExtraShapeData.(*protocol.TextShape); isText {
+		m.ExtraShapeData = s.ExtraShapeData
+	}
+	return m
 }
 
 func (p *Player) shapeHere(s *protocol.PrimitiveShape) bool {
@@ -108,6 +145,12 @@ func (p *Player) primitiveShape(s *protocol.PrimitiveShape) {
 	}
 	if e := p.ents.shown[rid]; e != nil && e.pos == vec64(pos) && e.meta[protocol.EntityDataKeyName] == name && sameLook(e.shape, s) {
 		return // sent again as it is
+	} else if e != nil && e.spawned && holder == nil && e.pos == vec64(pos) {
+		// Another text in the same place: the display stays, or a text that changes all the time (a colour
+		// wave) would be a new one every tick and never be seen.
+		e.meta[protocol.EntityDataKeyName], e.shape = name, s
+		p.sendEntityData(e, true)
+		return
 	}
 	p.addTextShape(&packet.AddActor{EntityUniqueID: int64(rid), EntityRuntimeID: rid, EntityType: "delta:text_shape", Position: pos,
 		EntityMetadata: protocol.EntityMetadata{

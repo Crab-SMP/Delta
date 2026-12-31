@@ -27,6 +27,9 @@ type modelEntity struct {
 	m      javapack.Entity
 	base   javapack.Entity // the entity's models as converted, look the number of the one shown (crab_looks.go)
 	look   int
+	lift   float32 // how far under its place the model stands: it rides something (worn.go)
+	bright bool    // not lit by the world
+	onHead bool
 	hitbox int32      // the interaction entity's Java id
 	scale  float32    // Bedrock scale metadata
 	w, h   float32    // Bedrock bounding box
@@ -153,7 +156,7 @@ func (p *Player) addModelActor(pk *packet.AddActor) {
 	p.applyProps(e, pk.EntityProperties)
 	base := m
 	look, m := lookOf(base, e)
-	me := &modelEntity{m: m, base: base, look: look, scale: 1, script: 1, w: 0.6, h: 1.8}
+	me := &modelEntity{m: m, base: base, look: look, bright: look >= 0 && base.Looks[look].Bright, scale: 1, script: 1, w: 0.6, h: 1.8}
 	me.anim = p.newModelAnim(e, m.Anim)
 	p.animEffects(e, me)
 	p.packs.animRankNow = p.packs.animRankNow || me.anim != nil
@@ -197,6 +200,9 @@ func (p *Player) sendModelData(e *entity, me *modelEntity, full bool) {
 	w.VarInt(e.id)
 	if full {
 		p.writeIntData(w, edDisplayPosInterp, 3)
+		if me.bright {
+			p.writeIntData(w, edDisplayBrightness, 15<<4|15<<20)
+		}
 		p.dataHead(w, edItemDisplayItem) // in every version
 		var js jitem.Stack
 		js.Reset()
@@ -215,8 +221,12 @@ func (p *Player) sendModelData(e *entity, me *modelEntity, full bool) {
 	}
 	s := float32(me.m.Scale) * me.scale * me.script
 	if p.dataHead(w, edDisplayTranslation) {
-		for _, v := range me.m.Translation {
-			w.Float32(float32(v) * me.scale * me.script)
+		for i, v := range me.m.Translation {
+			t := float32(v) * me.scale * me.script
+			if i == 1 {
+				t -= me.lift
+			}
+			w.Float32(t)
 		}
 	}
 	if p.dataHead(w, edDisplayScale) {

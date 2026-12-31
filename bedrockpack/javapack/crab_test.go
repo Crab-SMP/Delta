@@ -27,6 +27,15 @@ func TestCrabPack(t *testing.T) {
 	if len(glow.Looks) != 27 {
 		t.Errorf("glow looks: %d", len(glow.Looks))
 	}
+	t.Logf("worn %d", len(res.Worn))
+	if len(res.Worn) < 100 {
+		t.Error("cosmetics missing")
+	}
+	for _, k := range []string{"textures/ui/play_ui/pit", "textures/ui/cosmetics_icons/wings/wings_demon_anim"} {
+		if _, ok := res.ChestIcon(k); !ok {
+			t.Error("no icon", k)
+		}
+	}
 	seen := map[string]bool{}
 	for _, l := range glow.Looks {
 		seen[l.Ent.Model] = true
