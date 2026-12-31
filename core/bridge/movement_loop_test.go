@@ -59,6 +59,7 @@ type loop struct {
 	all *moveWorld // the server's blocks, when the bridge does not have all of them
 
 	corrections, teleports int
+	steps                  int     // moves of the client that show
 	worst, worstMove       float64 // told against the server; the client's largest step by a teleport
 	tail                   float64 // the client from the server's player at the end
 }
@@ -138,6 +139,9 @@ func (l *loop) step(sprint bool) {
 		}
 		if o.flags&relX != 0 {
 			l.worstMove = max(l.worstMove, o.pos.Len())
+			if o.pos.Len() > 0.02 {
+				l.steps++
+			}
 		}
 		l.teleports++
 		javaIn(t, p, latest.ServerboundPlayAcceptTeleportation, func(w *wire.Writer) { w.VarInt(o.id) })

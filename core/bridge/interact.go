@@ -44,6 +44,8 @@ type actState struct {
 	// Survival breaking (breaking.go): the progress counted as a Bedrock client counts it; javaDone:
 	// the Java client finished first and waits for it.
 	progress float64
+	ticks    int
+	broken   brokenBlock
 	javaDone bool
 	mine     *protocol.ItemStackRequest // the MineBlock request to send with the destroy
 	next     *breakJob                  // the block the Java client went on to (breaking.go)
@@ -223,7 +225,10 @@ func init() {
 			a.ackAt = time.Time{}
 		}
 	}
-	OnBedrock(packet.IDUpdateBlock, func(p *Player, pk *packet.UpdateBlock) { blockAck(p, pk.Position) })
+	OnBedrock(packet.IDUpdateBlock, func(p *Player, pk *packet.UpdateBlock) {
+		p.noteUpdate(pk.Position, pk.NewBlockRuntimeID)
+		blockAck(p, pk.Position)
+	})
 	OnBedrock(packet.IDUpdateBlockSynced, func(p *Player, pk *packet.UpdateBlockSynced) { blockAck(p, pk.Position) })
 	OnBedrock(packet.IDUpdateSubChunkBlocks, func(p *Player, pk *packet.UpdateSubChunkBlocks) {
 		for _, e := range pk.Blocks {

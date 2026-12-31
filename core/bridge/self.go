@@ -28,6 +28,7 @@ type selfState struct {
 	health        float32
 	maxHealth     float32
 	sentMaxHealth float32
+	sentAttack    float64
 	absorption    float32
 	food          int32
 	saturation    float32
@@ -214,6 +215,7 @@ func (p *Player) sendMovementAttributes() {
 		speedMods = sprintModifierAttr
 	}
 	s.sentMaxHealth, p.mv.speedSent = s.maxHealth, p.mv.tick
+	s.sentAttack = p.attackSpeed()
 	p.sendAttributesMod("minecraft:movement_speed", speedMods,
 		[]string{"minecraft:step_height", "minecraft:jump_strength", "minecraft:gravity", "minecraft:movement_speed",
 			"minecraft:sneaking_speed", "minecraft:safe_fall_distance", "minecraft:block_interaction_range",
@@ -221,7 +223,7 @@ func (p *Player) sendMovementAttributes() {
 			"minecraft:water_movement_efficiency", "minecraft:movement_efficiency"},
 		[]float64{bedrockStepHeight, bedrockJumpStrength, bedrockGravity, float64(s.speed) * p.mv.pace.sent(),
 			p.mv.gear.sneakSpeed(), bedrockSafeFall, blockRange,
-			entityRange, attackSpeed(), maxHealth,
+			entityRange, s.sentAttack, maxHealth,
 			p.mv.gear.waterEfficiency(), p.mv.gear.moveEfficiency()},
 	)
 }

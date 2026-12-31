@@ -35,6 +35,8 @@ type customItem struct {
 	useAnim    int32   // Java ItemUseAnimation: 1 eat, 2 drink; 0 not consumable
 	useSeconds float32 // how long a use takes
 	equipSlot  int32   // jitem.EquipSlot*; -1 not wearable
+	// The server's own rules, not told to the client as components.
+	digSpeed, attackSpeed float64
 }
 
 // Java ItemUseAnimation ids.
@@ -116,7 +118,8 @@ func parseCustomItem(data map[string]any) (customItem, bool) {
 			found = true
 		}
 	}
-	return c, found
+	c.digSpeed, c.attackSpeed = digSpeed(data), taggedAttackSpeed(data, 0)
+	return c, found || c.digSpeed > 0 || c.attackSpeed > 0
 }
 
 // apply sets the components on the paper standing in for the item.

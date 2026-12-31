@@ -116,7 +116,7 @@ func (p *Player) breakRate(pos protocol.BlockPos) (float64, bool) {
 		return 1, true
 	}
 	held := p.HeldItem().Stack
-	kind, level, speed := toolOf(p.stackName(held))
+	kind, level, speed := p.toolIn(held)
 	harvest := info.Hand || (kind >= 0 && info.MinTier[kind] > 0 && level >= int(info.MinTier[kind]))
 	s := 1.0
 	if kind >= 0 && info.Effective&(1<<kind) != 0 {
@@ -148,7 +148,7 @@ func (p *Player) breakRate(pos protocol.BlockPos) (float64, bool) {
 	if p.underwater() && enchantLevel(p.win.auth[slotKey{protocol.ContainerArmor, 0}].Stack, 8) == 0 { // aqua affinity
 		s /= 5
 	}
-	if !p.mv.onGround && !p.self.flying {
+	if (!p.mv.onGround || !p.mv.sim.follow && !p.mv.sim.srv.OnGround) && !p.self.flying {
 		s /= 5
 	}
 	d := s / info.Hardness
@@ -217,7 +217,12 @@ func (p *Player) breakTick() {
 	rate, known := p.breakRate(a.breakPos)
 	if known {
 		a.progress += rate
-		if rate > 0 && a.progress >= 1 {
+		a.ticks++
+		full := 1.0
+		if ownTool(p.stackName(p.HeldItem().Stack)) && rate < 1 {
+			full += rate // the speed of an add-on's tool is only read off: a tick late is safe, a tick early is refused
+		}
+		if rate > 0 && a.progress >= full {
 			p.destroyBlock()
 			return
 		}
@@ -231,6 +236,7 @@ func (p *Player) breakTick() {
 // tool's MineBlock request in the same input.
 func (p *Player) destroyBlock() {
 	a := &p.win.act
+	p.noteBroken(a.breakPos, a.ticks)
 	a.blockActions = append(a.blockActions,
 		protocol.PlayerBlockAction{Action: protocol.PlayerActionPredictDestroyBlock, BlockPos: a.breakPos, Face: a.breakFace},
 		protocol.PlayerBlockAction{Action: protocol.PlayerActionStopBreak, BlockPos: a.breakPos, Face: a.breakFace})
@@ -253,7 +259,7 @@ type breakJob struct {
 func (p *Player) startBreak(pos protocol.BlockPos, face int32) {
 	a := &p.win.act
 	a.blockActions = append(a.blockActions, protocol.PlayerBlockAction{Action: protocol.PlayerActionStartBreak, BlockPos: pos, Face: face})
-	a.breaking, a.breakPos, a.breakFace, a.progress, a.javaDone = true, pos, face, 0, false
+	a.breaking, a.breakPos, a.breakFace, a.progress, a.ticks, a.javaDone = true, pos, face, 0, 0, false
 	if p.self.mode == GameCreative {
 		a.blockActions = append(a.blockActions, protocol.PlayerBlockAction{Action: protocol.PlayerActionPredictDestroyBlock, BlockPos: pos, Face: face})
 		a.breaking = false

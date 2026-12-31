@@ -433,6 +433,10 @@ func (p *Player) settle() {
 			return // it is on its way to the server's place
 		}
 	}
+	if relaxed() && !p.self.flying && !m.gliding && !s.srv.Gliding {
+		p.easeClient(w)
+		return
+	}
 	bat, jat, ji := p.bdsAttributes(), p.javaAttributes(), p.javaInput()
 	w.unknown = false
 	p.keepPace(w, ji)

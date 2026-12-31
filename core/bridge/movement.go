@@ -100,6 +100,8 @@ type movement struct {
 
 	lastInput   time.Time
 	corrections int
+	ease        moveEase
+	stats       moveStats
 	// tpLag is how many ticks the client takes to apply a teleport (measured on the timed ones).
 	tpLag   float64
 	tpTimed bool // one was timed; until then tpLag is a guess from the ping (guessLag)
@@ -433,6 +435,8 @@ func (p *Player) serverPushed(vel mgl64.Vec3, t uint64) {
 	m := &p.mv
 	v := vec3f(vel)
 	p.serverDid(t, &v, nil)
+	m.stats.pushed++
+	m.ease.bent = false
 	p.nudge(mgl64.Vec3{}, vel, true)
 	m.sim.arc = arcTicks + m.lagTicks()
 	p.settle()
@@ -468,6 +472,7 @@ func (p *Player) releaseTeleport() {
 // accepts are ignored.
 func (p *Player) placeAt(pos, vel mgl64.Vec3, yaw, pitch float32) {
 	m := &p.mv
+	m.stats.placed++
 	id := p.sendPositionVel(pos, vel, yaw, pitch, 0)
 	// Corrections of the ticks sent before this one name the old position: they are stale.
 	m.barrierTick, m.barrierPos = m.tick, pos
@@ -506,6 +511,7 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 	}
 	off := srv.Sub(sent)
 	m.corrections++
+	m.stats.corrected++
 	if m.corrections <= 30 || m.corrections%50 == 0 || debugMove {
 		p.log.Debug("server corrected our movement", "n", m.corrections, "to", srv, "sent", sent, "off", off.Len(),
 			"tick", pk.Tick, "ourTick", m.tick, "known", ok, "onGround", pk.OnGround, "delta", pk.Delta)
@@ -559,7 +565,16 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 				off[i] = 0 // the packet's float32 rounding: a client a hair inside the floor sinks through it
 			}
 		}
-		p.nudge(off, vec64(pk.Delta), true)
+		if e := &m.history[pk.Tick%historyLen]; relaxed() && e.tick == pk.Tick {
+			// The speed goes along as a difference: as it was then, it would undo a jump made since.
+			dv := vec64(pk.Delta).Sub(vec3d(e.srv.Vel))
+			if m.sim.cli.Vel[1] > 0.1 || dv[1] > -0.1 && dv[1] < 0.1 {
+				dv[1] = 0
+			}
+			p.nudge(off, dv, false)
+		} else {
+			p.nudge(off, vec64(pk.Delta), true)
+		}
 		for i := pk.Tick; i <= m.tick; i++ {
 			if e := &m.history[i%historyLen]; e.tick == i {
 				e.pos = e.pos.Add(off)
@@ -635,6 +650,7 @@ func (p *Player) sendInput() {
 	p.lookSolids()
 	delta := p.clientTick() // the client's own way
 	w := p.moves()
+	easy := relaxed()
 	if m.teleported {
 		flags.Set(packet.InputFlagHandledTeleport)
 		m.teleported = false
@@ -696,6 +712,9 @@ func (p *Player) sendInput() {
 	// a jump (BDS jumped off the edge of a slab, a block above the client). Where the key lifts the server's
 	// player without a jump (water, ladders, flight) it is told as it is.
 	jumped := jumpKey && m.wasOnGround && !m.onGround && delta[1] > 0
+	if easy && p.jumpsLate(w) {
+		jumpKey, jumped = true, true
+	}
 	swims := !p.self.flying && w != nil && w.at(vec3d(m.sim.srv.Pos)).Liquid != bdsphys.LiquidNone
 	// A rider never leaves the ground itself: the key is the horse's then, which charges its jump while it is held.
 	riding := p.ents.ride.uniq != 0
@@ -733,7 +752,7 @@ func (p *Player) sendInput() {
 	if jumped && !riding && !swims && (!p.self.flying || m.flyChange == 1) {
 		flags.Set(packet.InputFlagStartJumping)
 	}
-	m.wasJumpKey = jumpKey
+	m.wasJumpKey = m.keys&keyJump != 0
 	m.wasOnGround = m.onGround
 	if sneaking {
 		flags.Set(packet.InputFlagSneaking)
@@ -827,6 +846,14 @@ func (p *Player) sendInput() {
 		}
 		inMv = mgl32.Vec2{0.0101 * m.glideSign, 0}
 	}
+	if easy && !cutSprint {
+		full := float32(1) // the input before the server slows a sneaking player
+		if sneaking {
+			full = sneakInput
+		}
+		m.ease.keys = inMv.Mul(1 / full)
+		inMv = p.steer(m.ease.keys, bdsInput(&packet.PlayerAuthInput{Yaw: m.yaw, Pitch: m.pitch}, flags), w).Mul(full)
+	}
 	analogue := inMv
 	if sneaking {
 		// BDS moves the player by the analogue vector and slows it for sneaking itself
@@ -851,6 +878,14 @@ func (p *Player) sendInput() {
 		CameraOrientation:  vec32(look),
 	}
 	pos := p.serverTick(bdsInput(pk, flags))
+	if easy {
+		if !cutSprint {
+			m.sim.last.Move = [2]float32(m.ease.keys) // what comes next is guessed from the keys, not from the steering
+		}
+		p.missedJump(jumped)
+	}
+	p.countMove()
+	p.keepAttackSpeed()
 	p.glides(&flags, glided, opened)
 	if p.self.sleeping {
 		pos = m.sleepAt.Sub(mgl64.Vec3{0, eyeHeight, 0})
