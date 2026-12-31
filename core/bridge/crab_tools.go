@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"delta/core/internal/blocks"
+
 	"github.com/df-mc/dragonfly/server/block/cube"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 )
@@ -165,4 +167,29 @@ func (p *Player) noteUpdate(pos protocol.BlockPos, rid uint32) {
 		p.log.Info("block came back", "block", b.name, "tool", b.tool, "ticks", b.ticks, "in_air", b.air)
 	}
 	b.name = ""
+}
+
+// softBlock reports whether a block breaks at once for everyone (grass, flowers). It wears no tool: the server refuses
+// a request that says so, and puts the block back.
+func (p *Player) softBlock(pos protocol.BlockPos) bool {
+	if p.world == nil {
+		return false
+	}
+	i, ok := p.world.Block(cube.Pos{int(pos[0]), int(pos[1]), int(pos[2])})
+	if !ok {
+		return false
+	}
+	info, ok := blocks.Break(p.rem.pal.Name(i))
+	return ok && info.Hardness == 0
+}
+
+// forgotten shows the client its inventory and selected slot again. A Java client makes a new player for every respawn
+// packet (another dimension, a death), with nothing in its slots; the server, which knows of no such thing, sends its
+// items only when they change.
+func (w *Windows) forgotten() {
+	if w == nil || w.p.rem == nil || w.p.inWaiting {
+		return
+	}
+	w.dirty = true
+	w.p.sendHeldSlot(w.held)
 }

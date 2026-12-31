@@ -240,7 +240,7 @@ func (p *Player) destroyBlock() {
 	a.blockActions = append(a.blockActions,
 		protocol.PlayerBlockAction{Action: protocol.PlayerActionPredictDestroyBlock, BlockPos: a.breakPos, Face: a.breakFace},
 		protocol.PlayerBlockAction{Action: protocol.PlayerActionStopBreak, BlockPos: a.breakPos, Face: a.breakFace})
-	if p.self.mode != GameCreative {
+	if p.self.mode != GameCreative && !p.softBlock(a.breakPos) {
 		a.mine = p.win.mineRequest()
 	}
 	p.log.Debug("predict destroy", "pos", a.breakPos, "progress", a.progress, "javaDone", a.javaDone, "mine", a.mine != nil)

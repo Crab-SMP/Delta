@@ -300,6 +300,7 @@ func init() {
 	OnJava(latest.ServerboundPlayPlayerLoaded, func(p *Player, r *wireReader) error {
 		p.javaLoaded = true
 		if p.rem != nil {
+			p.win.forgotten() // once more, now that the client surely has its new player
 			p.rem.finishLoading()
 		}
 		if p.dimLoaded != nil {

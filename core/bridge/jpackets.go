@@ -99,6 +99,7 @@ func (p *Player) sendRespawn(dim string, mode int32, keep byte) {
 	p.writeSpawnInfo(w, dim, mode)
 	w.Byte(keep)
 	p.send(latest.ClientboundPlayRespawn, w)
+	p.win.forgotten()
 	p.javaDim = dim
 	p.javaMode = mode
 }

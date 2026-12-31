@@ -5,6 +5,7 @@ import (
 
 	"delta/core/internal/blocks"
 
+	"github.com/ezchr/go-mcjava/latest"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 )
 
@@ -40,5 +41,22 @@ func TestCustomTools(t *testing.T) {
 		if got := p.weaponSpeed(st(c.id)); got != c.attack {
 			t.Errorf("%d: attack speed %v, want %v", c.id, got, c.attack)
 		}
+	}
+}
+
+func TestInventoryAfterRespawn(t *testing.T) {
+	p, take := fixPlayer(t)
+	p.win.held = 4
+	take()
+	p.sendRespawn("minecraft:the_nether", GameSurvival, 3)
+	if !p.win.dirty || count(take(), latest.ClientboundPlaySetHeldSlot) != 1 {
+		t.Error("the inventory is not sent again after a respawn")
+	}
+}
+
+func TestSoftBlocks(t *testing.T) {
+	p, _ := blockPlayer(t, map[[3]int]string{{1, 64, 1}: "short_grass", {2, 64, 1}: "stone"})
+	if !p.softBlock(protocol.BlockPos{1, 64, 1}) || p.softBlock(protocol.BlockPos{2, 64, 1}) {
+		t.Error("grass wears a tool, or stone does not")
 	}
 }
