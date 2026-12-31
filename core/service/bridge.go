@@ -28,7 +28,8 @@ type bridgeService struct {
 	done      chan struct{}
 	secret    string // per-start trust secret the plugin reads with jb_call("identity_secret")
 	namespace string
-	endgate   bool // logins are signed for Endstone's [proxies.endgate]: no hook needed
+	unguard   func() // closes the control socket
+	endgate   bool   // logins are signed for Endstone's [proxies.endgate]: no hook needed
 }
 
 func startBridge(cfg Config, logs *host.Logs) (host.Service, error) {
@@ -190,6 +191,10 @@ func StartBridge(cfg Config, logs *host.Logs, o Overrides) (host.Service, error)
 		Identity:     identity,
 		Route:        o.Route,
 	}
+	bridge.SetLog(log)
+	if s.unguard, err = bridge.StartGuard(cfg.DataDir); err != nil {
+		log.Error("the Java bans and lists cannot be used", "err", err)
+	}
 	host.Go("bridge", func() {
 		defer close(s.done)
 		bridge.Run(bc, l)
@@ -202,6 +207,9 @@ func StartBridge(cfg Config, logs *host.Logs, o Overrides) (host.Service, error)
 func (s *bridgeService) Stop(deadline time.Time) error {
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
+	if s.unguard != nil {
+		s.unguard()
+	}
 	err := bridge.Stop(ctx, "The server is restarting.")
 	select {
 	case <-s.done:

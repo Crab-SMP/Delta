@@ -134,7 +134,8 @@ type Player struct {
 	worn      wornState                           // models worn by players (worn.go)
 	figs      figureState                         // crab_figures.go
 	glow      struct{ ticks uint64 }
-	tabs      crabTab // the player list (crab_tab.go)
+	guard     guardSession // crab_guard.go
+	tabs      crabTab      // the player list (crab_tab.go)
 	selfDress tabRow
 	board9    crabBoard // the sidebar of titles made for Java (crab_board.go)
 
@@ -191,10 +192,16 @@ func serve(jp *jserver.Player) {
 		old.(*Player).java.Disconnect("You logged in from somewhere else.")
 	}
 	defer players.CompareAndDelete(strings.ToLower(p.name), p)
-	if why := betaRefusal(p.name); why != "" {
-		refuse(jp, why)
+	text, why, session := javaGuard.admit(p.name, uuid.UUID(p.profile.UUID).String(), jp.Conn.NetConn().RemoteAddr(), time.Now())
+	if text != "" {
+		javaGuard.refused(p.name, why)
+		refuse(jp, text)
 		return
 	}
+	if len(session.alts) > 0 {
+		p.log.Warn("possible alt account", "same_connection_as", strings.Join(session.alts, ", "))
+	}
+	p.guard = session
 	defer p.log.Info("java player left")
 	p.log.Info("java player joined", "protocol", jp.Protocol, "addr", jp.Conn.NetConn().RemoteAddr())
 
