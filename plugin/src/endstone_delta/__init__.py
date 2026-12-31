@@ -24,6 +24,7 @@ try:  # the version the wheel was built with (build.sh VERSION)
 except Exception:  # noqa: BLE001 - not installed as a wheel (tests)
     __version__ = "0.0.0"
 
+from .plain_names import PlainNames
 from . import _native
 from .auth.beacon_claim import ClaimVerifier, read_secret
 from .auth.hook import IdentityHook
@@ -205,6 +206,12 @@ class DeltaPlugin(Plugin):
         self._task = self.server.scheduler.run_task(self, self._drain, delay=1, period=1)
         self.server.scheduler.run_task(self, self._count_online, delay=20, period=100)
         self._setup_identity()
+        prefix = cfg["options"].get("name_prefix", "")
+        if prefix:
+            names = PlainNames(self, prefix)
+            self.register_events(names)
+            for player in self.server.online_players:
+                names.add(player.name)
 
     def _server_properties(self) -> dict:
         """BDS's server.properties as a dict (empty when unreadable). Best-effort."""

@@ -22,3 +22,12 @@ func TestBedrockName(t *testing.T) {
 		t.Errorf("long name: %q, %q", long, other)
 	}
 }
+
+func TestShownBedrock(t *testing.T) {
+	setOption(t, "name_prefix", "_")
+	for in, want := range map[string]string{"_mantishere": "mantishere", "Aleggs": "Aleggs", "_": "_", "_Some_Guy": "Some_Guy"} {
+		if got := shownBedrock(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package bridge
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"strings"
 )
 
 // The name a Java player has on the server: option name_prefix and their Java name. BDS refuses a name
@@ -19,4 +20,12 @@ func bedrockName(j JavaPlayer) string {
 	}
 	sum := sha256.Sum256([]byte("crab:name:" + j.UUID.String()))
 	return name[:longestBedrockName-6] + " " + hex.EncodeToString(sum[:])[:5]
+}
+
+// shownBedrock is a name on the server as players are to see it: another Java player's without the prefix.
+func shownBedrock(name string) string {
+	if prefix := option("name_prefix", ""); prefix != "" && len(name) > len(prefix) {
+		return strings.TrimPrefix(name, prefix)
+	}
+	return name
 }

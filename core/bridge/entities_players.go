@@ -145,9 +145,9 @@ func (p *Player) playerList(pk *packet.PlayerList) {
 			}
 			continue
 		}
-		te = &tabEntry{id: id, name: javaName(en.Username), xuid: cmp.Or(en.XUID, skinXUID(en.Skin.SkinID)), listed: true, uniq: en.EntityUniqueID, bedrock: en.Username}
-		if te.name != en.Username {
-			te.display = en.Username
+		te = &tabEntry{id: id, name: javaName(shownBedrock(en.Username)), xuid: cmp.Or(en.XUID, skinXUID(en.Skin.SkinID)), listed: true, uniq: en.EntityUniqueID, bedrock: en.Username}
+		if shown := shownBedrock(en.Username); te.name != shown {
+			te.display = shown
 		}
 		tab[id] = te
 		if props := bridgedSkin(en.UUID); props != nil {
@@ -328,7 +328,7 @@ func (p *Player) addPlayer(pk *packet.AddPlayer) {
 	te := p.ents.tab[id]
 	if te == nil {
 		// Not in the player list (an NPC): an unlisted entry of its own.
-		te = &tabEntry{id: id, name: javaName(pk.Username)}
+		te = &tabEntry{id: id, name: javaName(shownBedrock(pk.Username)), bedrock: pk.Username}
 		p.ents.tab[id] = te
 		e.ownTab = true
 		p.sendTabAdd(te)
