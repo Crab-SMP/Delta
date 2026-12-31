@@ -75,6 +75,9 @@ func (b *builder) skinRigs() (out []*entityDef) {
 			}
 		}
 	}
+	if len(anims) == 0 {
+		return nil // a pack that never moves a player needs no figures of one
+	}
 	white := texInfo{id: Namespace + ":item/" + skinTexture, size: image.Point{X: 64, Y: 64}}
 	b.texDone["item||"+skinTexture] = white
 	img := image.NewNRGBA(image.Rect(0, 0, 16, 16))
