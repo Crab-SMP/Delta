@@ -23,7 +23,7 @@ import (
 )
 
 // Version changes when the converter's output changes (part of the conversion cache key).
-const Version = 34
+const Version = 1034
 
 // The resource pack formats of Java 26.2 (88) to 26.4 (104), and of 1.21.4 (46), the oldest client
 // whose item definitions can do what the converted ones do (Input.OldClients).
@@ -138,6 +138,8 @@ type Entity struct {
 	// "mark_variant") -> value -> the suffix its item models have ("" or missing: the default).
 	VariantBy string
 	Variants  map[int]string
+	// Looks are the entity's looks by its properties (crab_looks.go), empty when it has one.
+	Looks []Look
 }
 
 // Result is a converted pack.
@@ -181,6 +183,8 @@ type Result struct {
 	EntitySounds map[string]map[string]EntitySound
 	FormIcons    map[string]rune
 	HasIcons     bool
+	// ChestIcons are the item models of the packs' menu pictures by texture path (crab_chesticons.go).
+	ChestIcons map[string]string
 	// Draw draws the packs' own screens for forms (uidraw_*.go), nil when Input.DrawScreens is
 	// off or the packs have none.
 	Draw *DrawAtlas
@@ -226,21 +230,22 @@ func (r *Result) Empty() bool {
 }
 
 type builder struct {
-	flips map[string]flipbook // animated textures by path (flipbook.go)
+	flips     map[string]flipbook        // animated textures by path (flipbook.go)
 	picPlaces map[string]map[[3]int]bool // where forms drew the PicWants: w, h, pixels below a line's top
 	// gameVariants are the icon variants' numbers in the game textures' fonts (gameFontAt).
 	gameVariants map[iconVariant]int
 	// variants and seen are the icon variants and picture sizes of the drawn screens (icons.go).
-	variants []iconVariant
-	seen     map[string]map[[2]int]bool
-	rcs      map[string]json.RawMessage   // render controllers by name (vanillashapes.go)
-	have     map[int]map[iconVariant]bool // iconHave
-	texSame  map[string]texInfo           // textureAt's pictures by their bytes
-	iconAdv  map[string]uint8             // advances of the icon font's glyphs, by texture
-	in       *Input
-	files    map[string][]byte
-	res      *Result
-	uiLib    *uiLib // the packs' ui files, read by lib()
+	variants  []iconVariant
+	seen      map[string]map[[2]int]bool
+	rcs       map[string]json.RawMessage   // render controllers by name (vanillashapes.go)
+	have      map[int]map[iconVariant]bool // iconHave
+	texSame   map[string]texInfo           // textureAt's pictures by their bytes
+	chestSame map[string]string            // chestIcon's models by their picture's bytes
+	iconAdv   map[string]uint8             // advances of the icon font's glyphs, by texture
+	in        *Input
+	files     map[string][]byte
+	res       *Result
+	uiLib     *uiLib // the packs' ui files, read by lib()
 	// hudOverlayDirs are the pack overlays of the HUD overlay's shaders (hudshader.go).
 	hudOverlayDirs []any
 	// unplaced are the particle effects without a match, reported after everything else.

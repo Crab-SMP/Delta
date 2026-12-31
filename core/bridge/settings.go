@@ -1,8 +1,8 @@
 package bridge
 
 import (
-	"github.com/ezchr/delta/bedrockpack/javapack"
 	"encoding/json"
+	"github.com/ezchr/delta/bedrockpack/javapack"
 	"os"
 	"path/filepath"
 	"strings"

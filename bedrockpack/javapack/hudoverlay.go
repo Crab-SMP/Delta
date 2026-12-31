@@ -70,12 +70,12 @@ type HudOverlay struct {
 	// those of them the client takes away after a time (hud_factory.go).
 	Draws, Fades []string
 	// Keeps are the texts the HUD keeps on screen after others have come (hud.go).
-	Keeps        []HudKeep
-	ID           string            // of the packs' HUD
-	Samples      map[string]string // the texts its boxes were laid out with
-	Letters      map[rune]int      // the packs' own letters' advances
-	Glyphs       map[rune]int      // the packs' own characters' advances (0: no picture)
-	wants        *hudWants
+	Keeps   []HudKeep
+	ID      string            // of the packs' HUD
+	Samples map[string]string // the texts its boxes were laid out with
+	Letters map[rune]int      // the packs' own letters' advances
+	Glyphs  map[rune]int      // the packs' own characters' advances (0: no picture)
+	wants   *hudWants
 }
 
 // HudElem is one control of the HUD: a picture or a label.

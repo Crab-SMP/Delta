@@ -111,10 +111,10 @@ func glyphPlaces(t *testing.T, files map[string][]byte, font, text string) (map[
 	ns, name, _ := strings.Cut(font, ":")
 	var f struct {
 		Providers []struct {
-			Type, File     string
-			Height         int
-			Advances       map[string]int
-			Chars          []string
+			Type, File string
+			Height     int
+			Advances   map[string]int
+			Chars      []string
 		}
 	}
 	if err := json.Unmarshal(files["assets/"+ns+"/font/"+name+".json"], &f); err != nil {

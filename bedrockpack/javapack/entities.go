@@ -63,6 +63,9 @@ type entityOut struct {
 	// texture; skins of another size than the default's are left out.
 	varBy string
 	vars  map[int]texInfo
+	// look is the number of the look (crab_looks.go) these models are, cond when it is shown.
+	look int
+	cond string
 }
 
 func (b *builder) entities() {
@@ -116,6 +119,29 @@ func (b *builder) entities() {
 	animated := false
 	for _, id := range ids {
 		d := defs[id]
+		picks := b.entityPicks(d)
+		if len(picks) > 0 && b.geos[picks[0].geo] != nil && (len(picks) > 1 || picks[0].uv != nil) {
+			made := 0
+			for _, pk := range picks {
+				g := b.geos[pk.geo]
+				if g == nil {
+					continue
+				}
+				tex, ok := b.uvTexture(pk.tex, pk.uv)
+				if !ok {
+					tex, ok = b.texture("item", pk.tex)
+				}
+				if !ok {
+					continue
+				}
+				work = append(work, &entityOut{def: d, geo: g, tex: tex, look: made, cond: pk.cond})
+				made++
+			}
+			if made > 0 {
+				animated = animated || len(d.scripts.Animate) > 0 || len(d.scripts.Scale) > 0
+				continue
+			}
+		}
 		geoID, texPath := pick(d.geometry), pick(d.textures)
 		g := b.geos[geoID]
 		if g == nil {
@@ -173,6 +199,9 @@ func (b *builder) entities() {
 			continue
 		}
 		safe := b.safeName("entity", id)
+		if o.look > 0 {
+			safe = b.safeName("entity", id+"_look"+strconv.Itoa(o.look))
+		}
 		look := entityLook{tex: o.tex.id, tint: b.in.Hurtable == nil}
 		if b.in.Hurtable != nil && b.in.Hurtable(id) {
 			look.hurt = b.hurtTexture(o.tex.id)
@@ -228,8 +257,17 @@ func (b *builder) entities() {
 			}
 		}
 		b.variantModels(o, safe, look, &e)
-		b.res.Entities[id] = e
-		b.res.Stats.Entities++
+		if o.look > 0 || o.cond != "" {
+			base := b.res.Entities[id]
+			if o.look == 0 || base.Model == "" && base.Anim == nil {
+				base = e
+			}
+			base.Looks = append(base.Looks, Look{Cond: o.cond, Ent: e})
+			b.res.Entities[id] = base
+		} else {
+			b.res.Entities[id] = e
+			b.res.Stats.Entities++
+		}
 		o.whole, o.parts = nil, nil
 	}
 	if lib != nil {
@@ -580,6 +618,9 @@ func (b *builder) hurtTexture(tex string) string {
 		return tex + "_hurt"
 	}
 	data := b.files[file+".png"]
+	if _, moving := b.files[file+".png.mcmeta"]; moving {
+		return ""
+	}
 	img, err := png.Decode(bytes.NewReader(data))
 	if err != nil || img.Bounds().Dx()*img.Bounds().Dy() > maxHurtPixels {
 		return ""

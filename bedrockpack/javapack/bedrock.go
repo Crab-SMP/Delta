@@ -29,7 +29,7 @@ type Source struct {
 	// of a pack and are only needed while it is converted, but a Source is kept as long as its
 	// screens are drawn.
 	later map[string]func() ([]byte, error)
-	names               map[string]string // lower-case path -> the path as the pack has it, when different
+	names map[string]string // lower-case path -> the path as the pack has it, when different
 }
 
 // readLater reports whether a file is read when asked for (later).

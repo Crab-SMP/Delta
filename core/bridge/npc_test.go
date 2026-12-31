@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ezchr/go-mcjava/text"
 	"github.com/ezchr/go-mcjava/latest"
+	"github.com/ezchr/go-mcjava/text"
 	"github.com/ezchr/go-mcjava/version"
 	"github.com/ezchr/go-mcjava/wire"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"

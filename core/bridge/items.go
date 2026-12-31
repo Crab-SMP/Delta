@@ -206,10 +206,11 @@ func (p *Player) javaStack(st protocol.ItemStack, js *jitem.Stack) {
 		setSkull(js, hash)
 	} else if !ok {
 		// A custom item (or one javamap does not know): paper named after it.
-		js.ID = javaPaper
+		js.ID = customBase(name)
 		js.ItemName = jitem.Text{Text: prettyName(name)}
 		js.Add(jitem.CompItemName)
 		p.packItem(name, js) // packs.go: the server pack's name and model
+		dressAsJava(name, js)
 		if c, ok := p.items().custom[st.NetworkID]; ok {
 			c.apply(js) // customitems.go: durability, stack size, food, wearing
 		}
@@ -392,7 +393,7 @@ func (p *Player) javaID(st protocol.ItemStack) int32 {
 	}
 	id, ok := javamap.ItemID(name, int16(st.MetadataValue))
 	if !ok {
-		return javaPaper
+		return customBase(name)
 	}
 	return id
 }

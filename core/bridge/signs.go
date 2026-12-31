@@ -4,8 +4,8 @@ import (
 	"strings"
 
 	"github.com/df-mc/dragonfly/server/block/cube"
-	"github.com/ezchr/go-mcjava/text"
 	"github.com/ezchr/go-mcjava/latest"
+	"github.com/ezchr/go-mcjava/text"
 	"github.com/ezchr/go-mcjava/wire"
 )
 

@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	jitem "github.com/ezchr/go-mcjava/item"
-	jrecipe "github.com/ezchr/go-mcjava/recipe"
 	"github.com/ezchr/go-mcjava/latest"
+	jrecipe "github.com/ezchr/go-mcjava/recipe"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
@@ -59,7 +59,7 @@ type bookState struct {
 	// such an ingredient when the player has the items, an item nobody has when not. own are the
 	// display ids of those recipes with what was last sent; inv is the inventory they were
 	// counted for.
-	own map[int32]bool
+	own  map[int32]bool
 	inv  uint64
 	tick int
 }

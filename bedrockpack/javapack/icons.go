@@ -451,6 +451,9 @@ func (b *builder) formIcons() {
 	}
 	close(next)
 	wg.Wait()
+	for _, k := range keys {
+		b.chestIcon(k, src[k].data, src[k].tga)
+	}
 
 	type provider struct {
 		Type   string   `json:"type"`

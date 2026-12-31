@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	jitem "github.com/ezchr/go-mcjava/item"
-	jrecipe "github.com/ezchr/go-mcjava/recipe"
 	"github.com/ezchr/go-mcjava/latest"
+	jrecipe "github.com/ezchr/go-mcjava/recipe"
 	"github.com/ezchr/go-mcjava/version"
 	"github.com/ezchr/go-mcjava/wire"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"

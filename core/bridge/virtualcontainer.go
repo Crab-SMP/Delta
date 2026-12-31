@@ -25,6 +25,7 @@ func init() {
 	})
 	OnBedrock(packet.IDVirtualContainerOpen, func(p *Player, pk *packet.VirtualContainerOpen) {
 		w := p.win
+		p.closeChest()
 		p.log.Debug("virtual container open", "window", pk.WindowID, "session", pk.SessionID, "slots", len(pk.Content))
 		w.returnItems()
 		w.lingerJava()
@@ -85,6 +86,7 @@ func (p *Player) closedWindow(c *window) {
 func (p *Player) showDialog(w *wire.Writer) {
 	if p.win != nil {
 		p.win.endLinger()
+		p.closeChest()
 	}
 	p.send(latest.ClientboundPlayShowDialog, w)
 }

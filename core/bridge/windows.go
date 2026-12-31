@@ -21,7 +21,7 @@ import (
 
 // Windows is the windows state of a player.
 type Windows struct {
-	p *Player
+	p            *Player
 	creativeSets []creativeSet // set_creative_mode_slot packets of one click (flushCreative)
 	creativeWait int           // ticks until they are applied
 	// open is the Java window id open (0: the player inventory).
@@ -376,6 +376,9 @@ func init() {
 	OnBedrock(packet.IDContainerOpen, func(p *Player, pk *packet.ContainerOpen) {
 		w := p.win
 		p.log.Debug("container open", "window", pk.WindowID, "type", pk.ContainerType, "pos", pk.ContainerPosition, "entity", pk.ContainerEntityUniqueID)
+		if pk.ContainerType != 0xff {
+			p.closeChest()
+		}
 		if pk.WindowID == protocol.WindowIDInventory || pk.ContainerType == 0xff {
 			// The player's own inventory (our Interact's answer): the Java client opens it itself.
 			// Its window id is how the server names it when it closes it.
@@ -485,6 +488,12 @@ func init() {
 			return r.Err
 		}
 		w := p.win
+		if p.chest.shown() && id == p.chest.jid {
+			p.answerChest(nil)
+			p.chest.linger = 0
+			w.resync()
+			return nil
+		}
 		if id == 0 {
 			w.returnItems()
 			w.invReopen = false

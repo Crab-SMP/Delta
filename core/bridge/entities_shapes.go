@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"image/color"
+	"math"
 	"slices"
 	"strings"
 
@@ -22,9 +23,57 @@ const (
 func init() {
 	OnBedrock(packet.IDPrimitiveShapes, func(p *Player, pk *packet.PrimitiveShapes) {
 		for i := range pk.Shapes {
-			p.primitiveShape(&pk.Shapes[i])
+			p.keepShape(&pk.Shapes[i])
 		}
 	})
+	OnReset(func(p *Player, newConn bool) {
+		if newConn {
+			clear(p.shapes)
+		}
+		p.shapesDue = len(p.shapes) > 0
+	})
+	OnTick(func(p *Player) {
+		if !p.shapesDue || !p.javaLoaded || p.world == nil || p.rem == nil {
+			return
+		}
+		p.shapesDue = false
+		n := 0
+		for _, s := range p.shapes {
+			if p.shapeHere(s) {
+				p.primitiveShape(s)
+				n++
+			}
+		}
+		p.log.Info("floating texts shown", "here", n, "known", len(p.shapes), "dim", p.world.bdim)
+	})
+}
+
+// keepShape remembers a shape and shows it when it is in the player's dimension. The server sends a
+// shape once, whatever dimension the player is in, and a Bedrock client keeps it over a dimension
+// change; the Java client's entities go with the dimension.
+func (p *Player) keepShape(s *protocol.PrimitiveShape) {
+	if _, ok := s.Type.Value(); !ok {
+		delete(p.shapes, s.NetworkID)
+		p.primitiveShape(s)
+		return
+	}
+	if _, isText := s.ExtraShapeData.(*protocol.TextShape); !isText {
+		return
+	}
+	if p.shapes == nil {
+		p.shapes = map[uint64]*protocol.PrimitiveShape{}
+	}
+	kept := *s
+	p.shapes[s.NetworkID] = &kept
+	if p.shapesDue || !p.shapeHere(&kept) {
+		return
+	}
+	p.primitiveShape(&kept)
+}
+
+func (p *Player) shapeHere(s *protocol.PrimitiveShape) bool {
+	dim, ok := s.DimensionID.Value()
+	return !ok || p.world != nil && dim == p.world.bdim
 }
 
 func (p *Player) primitiveShape(s *protocol.PrimitiveShape) {
@@ -57,15 +106,15 @@ func (p *Player) primitiveShape(s *protocol.PrimitiveShape) {
 	if c, ok := s.Colour.Value(); ok {
 		name = nearestCode(c) + strings.ReplaceAll(name, "\n", "\n"+nearestCode(c))
 	}
-	if e := p.ents.shown[rid]; e != nil && e.pos == vec64(pos) && e.meta[protocol.EntityDataKeyName] == name {
+	if e := p.ents.shown[rid]; e != nil && e.pos == vec64(pos) && e.meta[protocol.EntityDataKeyName] == name && sameLook(e.shape, s) {
 		return // sent again as it is
 	}
-	p.addTextActor(&packet.AddActor{EntityUniqueID: int64(rid), EntityRuntimeID: rid, EntityType: "delta:text_shape", Position: pos,
+	p.addTextShape(&packet.AddActor{EntityUniqueID: int64(rid), EntityRuntimeID: rid, EntityType: "delta:text_shape", Position: pos,
 		EntityMetadata: protocol.EntityMetadata{
 			protocol.EntityDataKeyFlags:             int64(1)<<protocol.EntityDataFlagShowName | int64(1)<<protocol.EntityDataFlagAlwaysShowName,
 			protocol.EntityDataKeyName:              name,
 			protocol.EntityDataKeyAlwaysShowNameTag: byte(1),
-		}})
+		}}, s)
 	if t := p.ents.shown[rid]; t != nil && holder != nil {
 		t.shapeOff = off
 		holder.shapes = append(removeShape(holder.shapes, rid), rid)
@@ -108,4 +157,65 @@ func nearestCode(c color.RGBA) string {
 		}
 	}
 	return "\u00a7" + "0123456789abcdef"[at:at+1]
+}
+
+// sameLook reports whether two shapes are drawn alike but for their text and place.
+func sameLook(a, b *protocol.PrimitiveShape) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	x, _ := a.ExtraShapeData.(*protocol.TextShape)
+	y, _ := b.ExtraShapeData.(*protocol.TextShape)
+	return a.Scale == b.Scale && a.Rotation == b.Rotation && x != nil && y != nil && x.UseRotation == y.UseRotation &&
+		x.BackgroundColour == y.BackgroundColour && x.DepthTest == y.DepthTest
+}
+
+// writeShapeLook writes how a text shape is drawn: turned with the viewer or standing at an angle, its
+// size, its plate and whether walls hide it.
+func writeShapeLook(d dataWriter, s *protocol.PrimitiveShape, name string) {
+	text, _ := s.ExtraShapeData.(*protocol.TextShape)
+	scale := float32(1)
+	if v, ok := s.Scale.Value(); ok && v > 0 {
+		scale = v
+	}
+	if d.head(edDisplayTranslation) {
+		d.w.Float32(0)
+		d.w.Float32(shapeTagTop + textShift(name)*scale)
+		d.w.Float32(0)
+	}
+	if d.head(edDisplayScale) {
+		d.w.Float32(scale)
+		d.w.Float32(scale)
+		d.w.Float32(scale)
+	}
+	billboard := byte(textBillboardAll)
+	if text.UseRotation {
+		billboard = 0
+		if r, ok := s.Rotation.Value(); ok {
+			yaw := float64(180-r[1]) * math.Pi / 180 / 2
+			if d.head(edDisplayLeftRotation) {
+				d.w.Float32(0)
+				d.w.Float32(float32(math.Sin(yaw)))
+				d.w.Float32(0)
+				d.w.Float32(float32(math.Cos(yaw)))
+			}
+		}
+	}
+	d.byteVal(edDisplayBillboard, billboard)
+	d.intVal(edDisplayBrightness, 15<<4|15<<20)
+	d.floatVal(edDisplayViewRange, 2)
+	d.intVal(edTextDisplayWidth, 4096) // Bedrock never wraps these
+	if d.head(edTextDisplayText) {
+		writeText(d.w, name)
+	}
+	style := byte(0)
+	if back, ok := text.BackgroundColour.Value(); ok {
+		d.intVal(edTextDisplayBack, int32(uint32(back.A)<<24|uint32(back.R)<<16|uint32(back.G)<<8|uint32(back.B)))
+	} else {
+		style |= textDefaultBack
+	}
+	if !text.DepthTest {
+		style |= textSeeThrough
+	}
+	d.byteVal(edTextDisplayStyle, style)
 }

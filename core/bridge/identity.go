@@ -72,7 +72,7 @@ type OfflineIdentity struct{}
 // Java player a new XUID and UUID, and cut them off from their saves.
 func (OfflineIdentity) BedrockLogin(_ context.Context, j JavaPlayer) (*BedrockLogin, error) {
 	return &BedrockLogin{IdentityData: login.IdentityData{
-		DisplayName: j.Name,
+		DisplayName: option("name_prefix", "") + j.Name,
 		Identity:    uuid.NewSHA1(uuid.NameSpaceOID, []byte("javabridge:"+j.UUID.String())).String(),
 	}}, nil
 }

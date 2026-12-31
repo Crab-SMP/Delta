@@ -41,7 +41,7 @@ type Config struct {
 	Target string
 	// DataDir holds what the bridge keeps on disk (skins, device ids, pack cache). "" = none:
 	// nothing is cached.
-	DataDir      string
+	DataDir string
 	// ViewDistance is the most chunks a Java client is told to see (0: fullChunkRadius); its own setting
 	// and the server's view distance may be less.
 	ViewDistance int

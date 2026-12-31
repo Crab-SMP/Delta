@@ -79,6 +79,7 @@ type entity struct {
 	attrSpeed, attrJump float32
 	// stand: a custom actor shown as the Java entity of its vanilla shape (entities_standin.go).
 	stand *standIn
+	shape *protocol.PrimitiveShape // a text shape's look (entities_shapes.go)
 	// parts are the Java ids of the displays that draw an animated custom mob part by part; they
 	// ride it (entities_anim.go).
 	parts []int32

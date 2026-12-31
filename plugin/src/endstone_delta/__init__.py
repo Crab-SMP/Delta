@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 import tomllib
 import traceback
 from pathlib import Path
@@ -99,7 +100,12 @@ class DeltaPlugin(Plugin):
             "description": "Send a request to the delta core (debugging).",
             "usages": ["/deltacore <method: message>"],
             "permissions": ["delta.command.core"],
-        }
+        },
+        "javabeta": {
+            "description": "Who can join on Java during the beta.",
+            "usages": ["/javabeta (list)<action: JavaBetaList>", "/javabeta (add|remove)<action: JavaBetaEdit> <name: str>"],
+            "permissions": ["delta.command.core"],
+        },
     }
     permissions = {
         "delta.command.core": {"description": "Use /deltacore", "default": "op"},
@@ -387,7 +393,33 @@ class DeltaPlugin(Plugin):
                 self.logger.error(f"core did not stop cleanly: {e}")
             self._drain()
 
+    def _beta(self, sender, args) -> bool:
+        path = Path(self.data_folder) / "beta.txt"
+        names = [n.strip() for n in path.read_text(encoding="utf-8").splitlines() if n.strip()] if path.exists() else []
+        action = args[0] if args else "list"
+        if action in ("add", "remove") and len(args) > 1:
+            name = args[1].lstrip(".")
+            names = [n for n in names if n.lower() != name.lower()]
+            if action == "add":
+                names.append(name)
+            path.write_text("".join(n + chr(10) for n in names), encoding="utf-8")
+        sender.send_message(f"Java beta: {', '.join(names) or 'nobody'}")
+        return True
+
+    def _keep(self, level: str, msg: str) -> None:
+        """Keep a line of the core for the Java log channel (Crab Engine reads this file)."""
+        try:
+            path = Path(self.data_folder) / "java.log"
+            if path.exists() and path.stat().st_size > 5_000_000:
+                path.replace(path.with_suffix(".old"))
+            with path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps({"t": time.time(), "level": level, "msg": msg}) + chr(10))
+        except OSError:
+            pass
+
     def on_command(self, sender, command, args) -> bool:
+        if command.name == "javabeta":
+            return self._beta(sender, args)
         if command.name != "deltacore" or self._native is None:
             return False
         method, _, params = " ".join(args).partition(" ")
@@ -406,6 +438,8 @@ class DeltaPlugin(Plugin):
         if self._native is None:
             return
         for level, msg in self._native.poll_log():
+            if level != "DEBUG":
+                self._keep(level, msg)
             if level == "DEBUG":
                 self.logger.info("[debug] " + msg)
                 continue

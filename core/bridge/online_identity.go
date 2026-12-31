@@ -90,7 +90,7 @@ func (o OnlineIdentity) BedrockLogin(_ context.Context, j JavaPlayer) (*BedrockL
 	xuid := derivedXUID(j.UUID)
 	return &BedrockLogin{
 		IdentityData: login.IdentityData{
-			DisplayName: j.Name,
+			DisplayName: option("name_prefix", "") + j.Name,
 			Identity:    bedrockUUID.String(),
 			XUID:        xuid,
 		},

@@ -18,6 +18,7 @@ import (
 	"github.com/ezchr/go-mcjava/latest"
 	jserver "github.com/ezchr/go-mcjava/server"
 	"github.com/ezchr/go-mcjava/wire"
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
 
@@ -127,6 +128,11 @@ type Player struct {
 	npc     npcState      // the open NPC dialogue (npc.go)
 	cmdb    cmdBlockState // command blocks (cmdblock.go)
 
+	shapes    map[uint64]*protocol.PrimitiveShape // the server's texts, of every dimension (entities_shapes.go)
+	shapesDue bool                                // they are shown when the client has loaded the dimension
+	chest     chestMenu                           // the open chest menu (crab_chest.go)
+	board9    crabBoard                           // the sidebar of titles made for Java (crab_board.go)
+
 	// dimLoaded tells the server the client loaded the dimension it changed to (self.go).
 	dimLoaded func()
 
@@ -180,6 +186,11 @@ func serve(jp *jserver.Player) {
 		old.(*Player).java.Disconnect("You logged in from somewhere else.")
 	}
 	defer players.CompareAndDelete(strings.ToLower(p.name), p)
+	if why := betaRefusal(p.name); why != "" {
+		refuse(jp, why)
+		return
+	}
+	defer p.log.Info("java player left")
 	p.log.Info("java player joined", "protocol", jp.Protocol, "addr", jp.Conn.NetConn().RemoteAddr())
 
 	target, backend := cfg.Target, ""

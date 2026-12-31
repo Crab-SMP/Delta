@@ -20,19 +20,20 @@ const sniffTimeout = 5 * time.Second
 const maxSniffing = 512
 
 type portMux struct {
-	ln   net.Listener
-	mc   chan net.Conn
-	web  chan net.Conn
-	done chan struct{}
-	once sync.Once
-	sem  chan struct{}
+	ln      net.Listener
+	mc      chan net.Conn
+	web     chan net.Conn
+	done    chan struct{}
+	once    sync.Once
+	sem     chan struct{}
+	proxied bool // connections may start with a PROXY protocol v2 header (proxyproto.go)
 }
 
 // newPortMux splits ln: the returned listener gets the Minecraft connections, handler the HTTP
 // requests.
-func newPortMux(ln net.Listener, handler http.Handler) net.Listener {
+func newPortMux(ln net.Listener, handler http.Handler, proxied bool) net.Listener {
 	m := &portMux{ln: ln, mc: make(chan net.Conn), web: make(chan net.Conn), done: make(chan struct{}),
-		sem: make(chan struct{}, maxSniffing)}
+		sem: make(chan struct{}, maxSniffing), proxied: proxied}
 	go m.accept()
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 10 * time.Minute,
 		IdleTimeout: 30 * time.Second}
@@ -61,6 +62,15 @@ func (m *portMux) sniff(c net.Conn) {
 	_ = c.SetReadDeadline(time.Now().Add(sniffTimeout))
 	br := bufio.NewReaderSize(c, 512)
 	out := m.mc
+	var from net.Addr
+	if m.proxied {
+		var err error
+		if from, err = readProxyHeader(br); err != nil {
+			<-m.sem
+			_ = c.Close()
+			return
+		}
+	}
 	b, err := br.Peek(1)
 	if err != nil {
 		<-m.sem
@@ -75,7 +85,7 @@ func (m *portMux) sniff(c net.Conn) {
 	<-m.sem
 	_ = c.SetReadDeadline(time.Time{})
 	select {
-	case out <- &sniffedConn{Conn: c, r: br}:
+	case out <- &sniffedConn{Conn: c, r: br, from: from}:
 	case <-m.done:
 		_ = c.Close()
 	}
@@ -117,7 +127,15 @@ func (w webListener) Addr() net.Addr { return w.m.ln.Addr() }
 // sniffedConn reads the bytes looked at first, then the connection.
 type sniffedConn struct {
 	net.Conn
-	r *bufio.Reader
+	r    *bufio.Reader
+	from net.Addr // the player's address a proxy named, nil without one
+}
+
+func (c *sniffedConn) RemoteAddr() net.Addr {
+	if c.from != nil {
+		return c.from
+	}
+	return c.Conn.RemoteAddr()
 }
 
 func (c *sniffedConn) Read(p []byte) (int, error) { return c.r.Read(p) }

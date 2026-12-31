@@ -1,8 +1,8 @@
 package javapack
 
 import (
-	"math"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 

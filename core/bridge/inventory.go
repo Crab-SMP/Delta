@@ -322,6 +322,10 @@ func init() {
 		if r.Err != nil {
 			return r.Err
 		}
+		if p.chest.shown() && window == p.chest.jid {
+			p.clickChest(slot, button, mode)
+			return nil
+		}
 		if p.rem != nil && !p.inWaiting {
 			p.win.click(window, slot, button, mode, changed, carried)
 		}

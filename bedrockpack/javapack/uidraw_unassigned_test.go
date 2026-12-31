@@ -9,10 +9,10 @@ import (
 
 func TestDropUnassigned(t *testing.T) {
 	for in, want := range map[string]string{
-		"serp.sprite﬐":  "serp.sprite",
+		"serp.sprite﬐":   "serp.sprite",
 		"Pokédrock﬐ §ab": "Pokédrock §ab",
 		" icon":         " icon", // private use: a pack's glyph sheet
-		"plain":               "plain",
+		"plain":          "plain",
 	} {
 		if got := DropUnassigned(in); got != want {
 			t.Errorf("DropUnassigned(%q) = %q, want %q", in, got, want)

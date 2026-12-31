@@ -133,6 +133,9 @@ var (
 	edItemDisplayItem       = edField{"ItemDisplay", "DATA_ITEM_STACK_ID"}
 	edTextDisplayText       = edField{"TextDisplay", "DATA_TEXT_ID"}
 	edTextDisplayStyle      = edField{"TextDisplay", "DATA_STYLE_FLAGS_ID"}
+	edTextDisplayBack       = edField{"TextDisplay", "DATA_BACKGROUND_COLOR_ID"}
+	edTextDisplayWidth      = edField{"TextDisplay", "DATA_LINE_WIDTH_ID"}
+	edDisplayViewRange      = edField{"Display", "DATA_VIEW_RANGE_ID"}
 	edBlockDisplayState     = edField{"BlockDisplay", "DATA_BLOCK_STATE_ID"}
 	edInteractionWidth      = edField{"Interaction", "DATA_WIDTH_ID"}
 	edInteractionHeight     = edField{"Interaction", "DATA_HEIGHT_ID"}

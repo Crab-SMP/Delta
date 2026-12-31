@@ -157,6 +157,7 @@ func menuColumns(buttons []formButton) int32 {
 func init() {
 	OnBedrock(packet.IDModalFormRequest, (*Player).showForm)
 	OnBedrock(packet.IDClientBoundCloseForm, func(p *Player, pk *packet.ClientBoundCloseForm) {
+		p.closeChest()
 		clear(p.win.forms.open)
 		p.send(latest.ClientboundPlayClearDialog, p.pk())
 	})
@@ -203,6 +204,9 @@ func (p *Player) showForm(pk *packet.ModalFormRequest) {
 	}
 	fs.open[pk.FormID] = &bf
 	id := int32(pk.FormID)
+	if p.showChest(pk.FormID, &bf) {
+		return // a menu the server laid out for a chest (crab_chest.go)
+	}
 	if p.showDrawnForm(pk.FormID, &bf) {
 		return // the pack's own screen, drawn (forms_drawn.go)
 	}
@@ -336,6 +340,7 @@ func (p *Player) showForm(pk *packet.ModalFormRequest) {
 	writeButton(w, text.Translatable("gui.cancel"), id, -2)
 	w.Byte(text.TagEnd)
 	p.showDialog(w)
+	p.log.Info("input window opened", "title", stripCodes(string(bf.Title)), "type", bf.Type, "inputs", len(inputs), "buttons", len(buttons))
 	p.log.Debug("form shown", "id", pk.FormID, "type", bf.Type, "buttons", len(buttons), "columns", columns, "inputs", len(inputs))
 }
 

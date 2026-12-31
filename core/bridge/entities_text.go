@@ -17,7 +17,9 @@ var textType = entityType{java: "minecraft:text_display", kind: entText}
 
 // addTextActor shows a custom actor that has no Java entity and no model as its name tag. It
 // reports whether it handled the actor.
-func (p *Player) addTextActor(pk *packet.AddActor) bool {
+func (p *Player) addTextActor(pk *packet.AddActor) bool { return p.addTextShape(pk, nil) }
+
+func (p *Player) addTextShape(pk *packet.AddActor, shape *protocol.PrimitiveShape) bool {
 	if !strings.Contains(pk.EntityType, ":") || strings.HasPrefix(pk.EntityType, "minecraft:") {
 		return false
 	}
@@ -31,7 +33,7 @@ func (p *Player) addTextActor(pk *packet.AddActor) bool {
 		meta = protocol.EntityMetadata{}
 	}
 	e := &entity{rid: pk.EntityRuntimeID, uniq: pk.EntityUniqueID, bedrock: pk.EntityType, t: textType,
-		java: textType.java, uuid: entityUUID(pk.EntityRuntimeID), meta: meta}
+		java: textType.java, uuid: entityUUID(pk.EntityRuntimeID), meta: meta, shape: shape}
 	e.flags, _ = meta[protocol.EntityDataKeyFlags].(int64)
 	e.flags2, _ = meta[protocol.EntityDataKeyFlagsTwo].(int64)
 	e.pos = vec64(pk.Position)
@@ -54,6 +56,10 @@ func (p *Player) writeTextData(d dataWriter, e *entity) {
 	if e.flag(protocol.EntityDataFlagInvisible) && !e.flag(protocol.EntityDataFlagAlwaysShowName) &&
 		metaInt(m, protocol.EntityDataKeyAlwaysShowNameTag) == 0 {
 		name = ""
+	}
+	if e.shape != nil {
+		writeShapeLook(d, e.shape, name)
+		return
 	}
 	if d.head(edDisplayTranslation) {
 		d.w.Float32(0)

@@ -25,6 +25,8 @@ import (
 type modelEntity struct {
 	skin   string // the item model last sent (its skin: skinModel)
 	m      javapack.Entity
+	base   javapack.Entity // the entity's models as converted, look the number of the one shown (crab_looks.go)
+	look   int
 	hitbox int32      // the interaction entity's Java id
 	scale  float32    // Bedrock scale metadata
 	w, h   float32    // Bedrock bounding box
@@ -148,7 +150,10 @@ func (p *Player) addModelActor(pk *packet.AddActor) {
 	if !p.trackEntity(e) {
 		return
 	}
-	me := &modelEntity{m: m, scale: 1, script: 1, w: 0.6, h: 1.8}
+	p.applyProps(e, pk.EntityProperties)
+	base := m
+	look, m := lookOf(base, e)
+	me := &modelEntity{m: m, base: base, look: look, scale: 1, script: 1, w: 0.6, h: 1.8}
 	me.anim = p.newModelAnim(e, m.Anim)
 	p.animEffects(e, me)
 	p.packs.animRankNow = p.packs.animRankNow || me.anim != nil

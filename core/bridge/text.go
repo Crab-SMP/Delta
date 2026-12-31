@@ -133,6 +133,9 @@ func (p *Player) bedrockTitle(pk *packet.SetTitle) {
 	case packet.TitleActionTitleTextObject, packet.TitleActionSubtitleTextObject, packet.TitleActionActionbarTextObject:
 		t = rawText(t)
 	}
+	if p.crabTitle(pk, t) {
+		return
+	}
 	p.overlayTitle(pk, t)
 	// A Bedrock pack with its own HUD gets its data in titles it never shows: on Java they would
 	// flash on screen as text. Whether Bedrock shows one is the pack's HUD's answer on the

@@ -168,7 +168,7 @@ func StartBridge(cfg Config, logs *host.Logs, o Overrides) (host.Service, error)
 	if err != nil {
 		return nil, fmt.Errorf("java listener on %s: %w", cfg.Listen, err)
 	}
-	l, err := jserver.ListenOn(newPortMux(ln, bridge.PackHandler()), jcfg)
+	l, err := jserver.ListenOn(newPortMux(ln, bridge.PackHandler(), strings.EqualFold(opt("proxy_protocol"), "true")), jcfg)
 	if err != nil {
 		_ = ln.Close()
 		return nil, fmt.Errorf("java listener on %s: %w", cfg.Listen, err)
