@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"net"
 	"net/http"
+	"net/netip"
 	"sync"
 	"time"
 )
@@ -26,14 +27,15 @@ type portMux struct {
 	done    chan struct{}
 	once    sync.Once
 	sem     chan struct{}
-	proxied bool // connections may start with a PROXY protocol v2 header (proxyproto.go)
+	proxied bool           // connections may start with a PROXY protocol v2 header (proxyproto.go)
+	proxies []netip.Prefix // the proxies' own addresses: a header from anywhere else is refused (none: any)
 }
 
 // newPortMux splits ln: the returned listener gets the Minecraft connections, handler the HTTP
 // requests.
-func newPortMux(ln net.Listener, handler http.Handler, proxied bool) net.Listener {
+func newPortMux(ln net.Listener, handler http.Handler, proxied bool, proxies ...netip.Prefix) net.Listener {
 	m := &portMux{ln: ln, mc: make(chan net.Conn), web: make(chan net.Conn), done: make(chan struct{}),
-		sem: make(chan struct{}, maxSniffing), proxied: proxied}
+		sem: make(chan struct{}, maxSniffing), proxied: proxied, proxies: proxies}
 	go m.accept()
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 10 * time.Minute,
 		IdleTimeout: 30 * time.Second}
@@ -63,7 +65,7 @@ func (m *portMux) sniff(c net.Conn) {
 	br := bufio.NewReaderSize(c, 512)
 	out := m.mc
 	var from net.Addr
-	if m.proxied {
+	if m.proxied && fromProxy(c.RemoteAddr(), m.proxies) {
 		var err error
 		if from, err = readProxyHeader(br); err != nil {
 			<-m.sem

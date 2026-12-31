@@ -138,8 +138,12 @@ type javaPacket struct {
 
 // readLoop reads the client's packets into ch until the connection fails.
 func (c *JavaConn) readLoop(ch chan<- javaPacket, done <-chan struct{}) {
+	var flood floodGuard
 	for {
 		id, body, err := c.conn.ReadPacket()
+		if err == nil && !flood.more(time.Now()) {
+			err = errFlood
+		}
 		pk := javaPacket{id: -1, legacyID: id, err: err}
 		if err == nil {
 			pk.id = c.ver.ServerboundPlay(id)

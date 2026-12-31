@@ -6,10 +6,13 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/netip"
+	"strings"
 )
 
 // PROXY protocol v2, as TCPShield and other TCP proxies send it in front of a connection: the player's
-// own address. Option proxy_protocol = "true"; only for a port that nothing but the proxy can reach.
+// own address. Option proxy_protocol = "true". Option proxy_from (networks, comma separated) names the proxies: every
+// other connection is a player of its own then. Without it the port may be reached by nothing but the proxy.
 
 const proxySignature = "\r\n\r\n\x00\r\nQUIT\n"
 
@@ -45,4 +48,34 @@ func readProxyHeader(br *bufio.Reader) (net.Addr, error) {
 		return &net.TCPAddr{IP: net.IP(body[:16]), Port: int(binary.BigEndian.Uint16(body[32:]))}, nil
 	}
 	return nil, nil
+}
+
+// proxyNetworks reads option proxy_from.
+func proxyNetworks(list string) (out []netip.Prefix, err error) {
+	for _, s := range strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ' ' }) {
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p.Masked())
+	}
+	return out, nil
+}
+
+// fromProxy reports whether a connection may name another address as the player's.
+func fromProxy(a net.Addr, proxies []netip.Prefix) bool {
+	if len(proxies) == 0 {
+		return true
+	}
+	t, ok := a.(*net.TCPAddr)
+	if !ok {
+		return false
+	}
+	ip, _ := netip.AddrFromSlice(t.IP)
+	for _, p := range proxies {
+		if p.Contains(ip.Unmap()) {
+			return true
+		}
+	}
+	return false
 }
