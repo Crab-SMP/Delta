@@ -54,7 +54,9 @@ func (b *builder) chestPicture(key string, src image.Image) {
 	size := r.Size()
 	if w, h := r.Dx(), r.Dy(); w >= 3*h && w%h == 0 {
 		r.Max.X = r.Min.X + h
-	} else if _, photo := src.(*image.YCbCr); photo && w > h {
+	} else if _, photo := src.(*image.YCbCr); !photo && (5*w >= 8*h || 5*h >= 8*w) {
+		return // a banner or a full figure: a sliver in a slot, so the menu's item is used instead
+	} else if photo && w > h {
 		r.Min.X += (w - h) / 2
 		r.Max.X = r.Min.X + h
 	}

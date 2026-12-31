@@ -264,6 +264,16 @@ func DecodeResult(b []byte, sources func() (packs []*Source, gameUI *Source)) (*
 		if e.Anim != nil {
 			e.Anim.SetLibrary(animFn)
 		}
+		for i := range e.Looks {
+			if a := e.Looks[i].Ent.Anim; a != nil {
+				a.SetLibrary(animFn)
+			}
+		}
+	}
+	for i := range r.Worn {
+		if a := r.Worn[i].Ent.Anim; a != nil {
+			a.SetLibrary(animFn)
+		}
 	}
 	if s.Side != nil {
 		sa := &SideAtlas{at: loadAtlas(s.Side.At, libFn), maxDY: s.Side.MaxDY, textDY: s.Side.TextDY, first: s.Side.First, span: s.Side.Span}
