@@ -437,6 +437,7 @@ func (p *Player) serverPushed(vel mgl64.Vec3, t uint64) {
 	v := vec3f(vel)
 	p.serverDid(t, &v, nil)
 	m.stats.pushed++
+	m.ease.pushed, m.ease.pushTold, m.ease.push = m.tick, t, vel
 	m.ease.bent = false
 	p.nudge(mgl64.Vec3{}, vel, true)
 	m.sim.arc = arcTicks + m.lagTicks()
@@ -513,6 +514,7 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 	off := srv.Sub(sent)
 	m.corrections++
 	m.stats.corrected++
+	p.noteCorrection(pk.Tick, srv, vec64(pk.Delta), sent)
 	if m.corrections <= 30 || m.corrections%50 == 0 || debugMove {
 		p.log.Debug("server corrected our movement", "n", m.corrections, "to", srv, "sent", sent, "off", off.Len(),
 			"tick", pk.Tick, "ourTick", m.tick, "known", ok, "onGround", pk.OnGround, "delta", pk.Delta)
@@ -564,6 +566,12 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 		for i := range off {
 			if math.Abs(off[i]) < 1e-4 {
 				off[i] = 0 // the packet's float32 rounding: a client a hair inside the floor sinks through it
+			}
+		}
+		if relaxed() && off[1] < -0.05 {
+			p.sinks(srv, vec64(pk.Delta), &off)
+			if m.away() {
+				return
 			}
 		}
 		if e := &m.history[pk.Tick%historyLen]; relaxed() && e.tick == pk.Tick {

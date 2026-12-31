@@ -7,7 +7,6 @@ import (
 	"github.com/go-gl/mathgl/mgl64"
 
 	"delta/core/internal/bdsphys"
-	"delta/core/internal/javaphys"
 )
 
 // Option movement = "relaxed": the server's player follows the client, not the other way round. The inputs
@@ -38,7 +37,12 @@ type moveEase struct {
 	owed  int        // ticks left to make a missed jump
 	apart int        // ticks in a row the two are apart by more than relaxedStay
 	bent  bool       // the last hit's arc got another speed already
-	wrong int        // ticks in a row they would end up apart
+	sinks int        // corrections in a row that would move a client down, where the ground is not known
+	// The last push of the server's: our tick then, the one it named, the speed; and how many were written down.
+	pushed, pushTold uint64
+	push             mgl64.Vec3
+	noted            int
+	wrong            int // ticks in a row they would end up apart
 }
 
 // jumpsLate reports whether this input is to make the jump the server's player missed.
@@ -203,15 +207,18 @@ func (p *Player) easeClient(w *moveWorld) {
 	}
 	e.apart, e.wrong = 0, 0
 	m.stats.moved++
+	s.arc = 0
 	d = apart(&b, ji.Shift)
-	if d.Len() > bigCorrection {
-		p.placeAt(vec3d(b.srv.Pos), vec3d(b.srv.Vel), m.yaw, m.pitch)
+	// A step counted from where the client is lands wherever it is by then. Down it may land in the floor, and a Java
+	// player inside of a block falls through it: so a step is only ever sideways, and into free space.
+	step := mgl64.Vec3{d[0], 0, d[2]}
+	if height := down && high > taller || !down && high > relaxedAir; height || step.Len() > bigCorrection || !p.roomAt(mgl64.Vec3(b.cli.Pos).Add(step), w) {
+		p.placeSafe(w)
 		return
 	}
-	d = d.Add(mgl64.Vec3(javaphys.Clear(javaphys.Vec3(mgl64.Vec3(b.cli.Pos).Add(d)), &b.cli, &ji, &jat, w)))
-	dv := p.aim(b, d, vec3d(b.srv.Vel).Sub(mgl64.Vec3(b.cli.Vel)), w, &bat, &jat, ji)
-	s.arc = 0
-	p.nudge(d, dv, false)
+	dv := p.aim(b, step, vec3d(b.srv.Vel).Sub(mgl64.Vec3(b.cli.Vel)), w, &bat, &jat, ji)
+	dv[1] = 0
+	p.nudge(step, dv, false)
 }
 
 // moveStats counts what happened to a player's movement, for the log: numbers tell a tester's "it sets me back"
@@ -241,4 +248,75 @@ func (p *Player) countMove() {
 			"unknown_ground", c.follow, "apart", math.Round(c.worst*100)/100, "lag_ticks", m.lagTicks()+1, "broken", c.broken, "refused", c.refused)
 	}
 	*c = moveStats{}
+}
+
+// roomAt reports whether a standing client at a place is in no block, a hair of leeway aside.
+func (p *Player) roomAt(pos mgl64.Vec3, w *moveWorld) bool {
+	const hair = 1e-3
+	for x := mfloor(pos[0] - 0.3 + hair); x <= mfloor(pos[0]+0.3-hair); x++ {
+		for z := mfloor(pos[2] - 0.3 + hair); z <= mfloor(pos[2]+0.3-hair); z++ {
+			for y := mfloor(pos[1]) - 1; y <= mfloor(pos[1]+1.8-hair); y++ {
+				for _, b := range w.JavaBlock(int(x), int(y), int(z)).Shape {
+					if pos[0]+0.3-hair > x+b[0] && pos[0]-0.3+hair < x+b[3] && pos[1]+1.8-hair > y+b[1] && pos[1]+hair < y+b[4] &&
+						pos[2]+0.3-hair > z+b[2] && pos[2]-0.3+hair < z+b[5] {
+						return false
+					}
+				}
+			}
+		}
+	}
+	return true
+}
+
+// placeSafe puts the client where the server's player is, out of any block that is a little higher on Java.
+func (p *Player) placeSafe(w *moveWorld) {
+	m := &p.mv
+	at, vel := p.placed()
+	for range 8 {
+		if p.roomAt(at, w) {
+			break
+		}
+		at[1] += 0.125
+	}
+	p.placeAt(at, vel, m.yaw, m.pitch)
+}
+
+const (
+	sinksMost  = 3  // corrections downwards in a row that are believed
+	pushedLast = 25 // ticks a correction is put down to the push before it
+	notedMost  = 12 // lines a session
+)
+
+// sinks takes the way down out of a correction near blocks whose shape is not known: counted from where the client is
+// by then it would end in the floor. When the server keeps saying it the client is put there.
+func (p *Player) sinks(srv, vel mgl64.Vec3, off *mgl64.Vec3) {
+	m := &p.mv
+	off[1] = 0
+	if m.ease.sinks++; m.ease.sinks < sinksMost {
+		return
+	}
+	m.ease.sinks = 0
+	m.sim.srv.Pos, m.sim.srv.Vel = vec3f(srv), vec3f(vel)
+	if w := p.moves(); w != nil {
+		for i := 0; i < 8 && !p.roomAt(srv, w); i++ {
+			srv[1] += 0.125
+		}
+	}
+	p.placeAt(srv, vel, m.yaw, m.pitch)
+}
+
+// noteCorrection writes down how the server's player really moved after a push, next to what was reckoned.
+func (p *Player) noteCorrection(t uint64, srv, vel, said mgl64.Vec3) {
+	m := &p.mv
+	e := &m.ease
+	if e.pushed == 0 || m.tick-e.pushed > pushedLast || e.noted >= notedMost {
+		return
+	}
+	e.noted++
+	r := func(v mgl64.Vec3) [3]float64 {
+		return [3]float64{math.Round(v[0]*1000) / 1000, math.Round(v[1]*1000) / 1000, math.Round(v[2]*1000) / 1000}
+	}
+	h := &m.history[t%historyLen]
+	p.log.Info("push then correction", "push", r(e.push), "push_tick", e.pushTold, "our_tick_then", e.pushed, "tick", t, "off", r(srv.Sub(said)), "speed", r(vel), "reckoned_speed", r(vec3d(h.srv.Vel)))
+	e.pushed = 0
 }
