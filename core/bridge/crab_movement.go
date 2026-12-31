@@ -42,7 +42,9 @@ type moveEase struct {
 	pushed, pushTold uint64
 	push             mgl64.Vec3
 	noted            int
-	wrong            int // ticks in a row they would end up apart
+	climbing         bool // the server\'s player is helped out of a liquid
+	climbed          int  // for how many ticks
+	wrong            int  // ticks in a row they would end up apart
 }
 
 // jumpsLate reports whether this input is to make the jump the server's player missed.
@@ -76,7 +78,7 @@ func (p *Player) missedJump(jumped bool) {
 func (p *Player) steer(mv mgl32.Vec2, in bdsphys.Input, w *moveWorld) mgl32.Vec2 {
 	m := &p.mv
 	if w == nil || m.sim.follow || !m.sim.known || m.held != nil || m.away() || p.self.flying || m.gliding || p.self.sleeping || p.self.dead ||
-		p.ents.ride.uniq != 0 || w.at(vec3d(m.sim.srv.Pos)).Liquid != bdsphys.LiquidNone {
+		p.ents.ride.uniq != 0 {
 		return mv
 	}
 	at := p.bdsAttributes()
@@ -131,7 +133,7 @@ func (p *Player) steer(mv mgl32.Vec2, in bdsphys.Input, w *moveWorld) mgl32.Vec2
 		out = out.Mul(1 / out.Len())
 	}
 	switch {
-	case m.sprinting:
+	case m.sprinting && !m.ease.climbing:
 		if out[1] > 0.2 || gap.Len() < steerBrake {
 			out[1] = max(out[1], steerForward)
 		}
@@ -195,6 +197,8 @@ func (p *Player) easeClient(w *moveWorld) {
 		e.apart = 0
 	}
 	switch {
+	case e.climbing && e.climbed < climbTicks && math.Abs(now[1]) < climbHigh && side < climbHigh:
+		// It is on its way out of the water after the client.
 	case down && high > taller || !down && high > relaxedAir:
 		e.wrong += 3
 	case off > relaxedPart:
@@ -319,4 +323,39 @@ func (p *Player) noteCorrection(t uint64, srv, vel, said mgl64.Vec3) {
 	h := &m.history[t%historyLen]
 	p.log.Info("push then correction", "push", r(e.push), "push_tick", e.pushTold, "our_tick_then", e.pushed, "tick", t, "off", r(srv.Sub(said)), "speed", r(vel), "reckoned_speed", r(vec3d(h.srv.Vel)))
 	e.pushed = 0
+}
+
+const (
+	climbTicks = 80  // how long the server's player gets to follow the client out of a liquid
+	climbHigh  = 3.0 // blocks they may be apart meanwhile
+)
+
+// climbsOut reports whether the server's player needs help out of a liquid: a sprinting Bedrock player goes on swimming
+// against the bank where a Java player hops out. It hears no sprint then and the jump key, and climbs like one that only
+// treads water.
+func (p *Player) climbsOut(jumpKey bool) bool {
+	m := &p.mv
+	e := &m.ease
+	above := m.pos[1] - float64(m.sim.srv.Pos[1])
+	e.climbing = !m.sim.follow && (above > 0.15 && !p.inLiquid(m.pos) || jumpKey && m.hCollision)
+	if e.climbing {
+		e.climbed++
+	} else {
+		e.climbed = 0
+	}
+	return e.climbing
+}
+
+func (p *Player) inLiquid(at mgl64.Vec3) bool {
+	w := p.moves()
+	return w != nil && w.at(at).Liquid != bdsphys.LiquidNone
+}
+
+// climbs reports whether the server's player is on a ladder or the like, where both games move by the tick.
+func (p *Player) climbs(w *moveWorld) bool {
+	switch w.at(vec3d(p.mv.sim.srv.Pos)).Kind {
+	case bdsphys.KindLadder, bdsphys.KindVine, bdsphys.KindScaffolding, bdsphys.KindPowderSnow:
+		return true
+	}
+	return false
 }

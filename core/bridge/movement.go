@@ -725,6 +725,10 @@ func (p *Player) sendInput() {
 		jumpKey, jumped = true, true
 	}
 	swims := !p.self.flying && w != nil && w.at(vec3d(m.sim.srv.Pos)).Liquid != bdsphys.LiquidNone
+	climbs := easy && swims && p.climbsOut(jumpKey)
+	if climbs {
+		jumpKey = true
+	}
 	// A rider never leaves the ground itself: the key is the horse's then, which charges its jump while it is held.
 	riding := p.ents.ride.uniq != 0
 	// The press that opens an elytra is told: BDS opens it by that alone, not by StartGliding.
@@ -784,7 +788,7 @@ func (p *Player) sendInput() {
 	if m.keys&keyShift != 0 && p.self.flying {
 		flags.Set(packet.InputFlagWantDownSlow)
 	}
-	sprinting := m.sprinting
+	sprinting := m.sprinting && !climbs
 	cutSprint := false
 	if sprinting {
 		flags.Set(packet.InputFlagSprinting)
@@ -807,6 +811,9 @@ func (p *Player) sendInput() {
 		cutSprint = m.sim.srv.Sprinting
 	}
 	m.wasSprinting = sprinting
+	if climbs && m.sim.srv.Swimming {
+		flags.Set(packet.InputFlagStopSwimming)
+	}
 	if m.onGround {
 		flags.Set(packet.InputFlagVerticalCollision)
 	}
