@@ -84,6 +84,8 @@ debug = false
 # namespace_uuid = "a3e78ee7-823a-4cb5-9fe0-532b54ccc20d"
 """
 
+STOPPED = "Java support stopped cleanly"
+
 _LEVELS = {"DEBUG": "debug", "INFO": "info", "WARNING": "warning", "ERROR": "error"}
 
 
@@ -182,6 +184,7 @@ class DeltaPlugin(Plugin):
         except Exception:  # noqa: BLE001
             pass
         self._carry_over_javabridge()
+        self._report_last_stop()
         try:
             self._native = _native.load(self.data_folder)
         except Exception as e:  # noqa: BLE001 - report any load failure, keep the server up
@@ -392,6 +395,7 @@ class DeltaPlugin(Plugin):
             except Exception as e:  # noqa: BLE001
                 self.logger.error(f"core did not stop cleanly: {e}")
             self._drain()
+            self._keep("INFO", STOPPED)
 
     def _beta(self, sender, args) -> bool:
         path = Path(self.data_folder) / "beta.txt"
@@ -405,6 +409,18 @@ class DeltaPlugin(Plugin):
             path.write_text("".join(n + chr(10) for n in names), encoding="utf-8")
         sender.send_message(f"Java beta: {', '.join(names) or 'nobody'}")
         return True
+
+    def _report_last_stop(self) -> None:
+        try:
+            with (Path(self.data_folder) / "java.log").open("rb") as f:
+                f.seek(0, 2)
+                f.seek(max(0, f.tell() - 65536))
+                tail = f.read().decode("utf-8", "replace").splitlines()
+        except OSError:
+            return
+        if tail and STOPPED not in tail[-1]:
+            self._keep("ERROR", "the server went down last time without closing Java support: a crash or a kill. "
+                                "The lines above are the last it did.")
 
     def _keep(self, level: str, msg: str) -> None:
         """Keep a line of the core for the Java log channel (Crab Engine reads this file)."""

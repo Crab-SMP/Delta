@@ -40,6 +40,7 @@ type chestItem struct {
 	Name  string   `json:"n"`
 	Lore  []string `json:"l"`
 	Icon  string   `json:"i"`
+	Plain string   `json:"u"` // the icon when the client has no picture of Icon
 	Count int      `json:"c"`
 	Shiny bool     `json:"e"`
 	// What a click does: "b" answers with button X, "p" turns to page X, "t" flips input X, "d" picks
@@ -164,7 +165,18 @@ func (p *Player) writeChestItem(w *wire.Writer, c *chestMenu, it *chestItem) {
 	js := &p.win.scratch
 	js.Reset()
 	js.ID, js.Count = javaPaper, int32(min(max(it.Count, 1), 99))
-	p.chestIcon(it.Icon, js)
+	switch {
+	case p.chestIcon(it.Icon, js):
+	case it.Do == "t":
+		on, _ := c.input(it.X).(bool)
+		if on {
+			p.chestIcon("java:lime_dye", js)
+		} else {
+			p.chestIcon("java:gray_dye", js)
+		}
+	default:
+		p.chestIcon(it.Plain, js)
+	}
 	if js.Count > 1 {
 		js.MaxStackSize = 99
 		js.Add(jitem.CompMaxStackSize)
@@ -180,9 +192,9 @@ func (p *Player) writeChestItem(w *wire.Writer, c *chestMenu, it *chestItem) {
 		switch it.Do {
 		case "t":
 			if on, _ := c.values[it.X].(bool); on {
-				lore = append(lore, "", "§aOn §7- click to turn off")
+				lore = append(lore, "", "§aOn", "§7Click to turn it off")
 			} else {
-				lore = append(lore, "", "§cOff §7- click to turn on")
+				lore = append(lore, "", "§cOff", "§7Click to turn it on")
 			}
 		case "d":
 			pick, _ := c.values[it.X].(int)
@@ -202,14 +214,7 @@ func (p *Player) writeChestItem(w *wire.Writer, c *chestMenu, it *chestItem) {
 	if len(js.Lore) > 0 {
 		js.Add(jitem.CompLore)
 	}
-	on, _ := func() (bool, bool) {
-		if it.Do == "t" && c.values != nil && it.X >= 0 && it.X < len(c.values) {
-			b, ok := c.values[it.X].(bool)
-			return b, ok
-		}
-		return false, false
-	}()
-	if it.Shiny || on {
+	if on, _ := c.input(it.X).(bool); it.Shiny || on && it.Do == "t" {
 		js.EnchantmentGlintOverride = true
 		js.Add(jitem.CompEnchantmentGlintOverride)
 	}
@@ -218,47 +223,59 @@ func (p *Player) writeChestItem(w *wire.Writer, c *chestMenu, it *chestItem) {
 
 // chestIcon gives a stack the look of a menu picture: an item id of the server, a texture of its packs or
 // one of the game's own.
-func (p *Player) chestIcon(icon string, js *jitem.Stack) {
+func (p *Player) chestIcon(icon string, js *jitem.Stack) bool {
 	byName := func(name string) bool {
 		id, ok := jitem.ByName("minecraft:" + name)
-		if ok {
-			js.ID = id
-			if p.ver().BuiltinID("minecraft:item", "minecraft:"+name) < 0 {
-				js.ID = javaPaper
-			}
+		if !ok || p.ver().BuiltinID("minecraft:item", "minecraft:"+name) < 0 {
+			return false
 		}
-		return ok
+		js.ID = id
+		return true
 	}
 	switch {
 	case icon == "":
+		return false
 	case strings.HasPrefix(icon, "java:"):
-		byName(strings.TrimPrefix(icon, "java:"))
+		return byName(strings.TrimPrefix(icon, "java:"))
 	case strings.HasPrefix(icon, "textures/"):
 		if jp := p.packFor(); jp != nil {
 			if m, ok := jp.res.ChestIcon(icon); ok {
 				js.ItemModel = m
 				js.Add(jitem.CompItemModel)
-				return
+				return true
 			}
 		}
 		game := javapack.GameItemOf(icon)
-		for _, n := range []string{game, strings.TrimSuffix(game, "_side"), strings.TrimSuffix(game, "_top"), strings.TrimSuffix(game, "_front")} {
-			if n != "" && byName(n) {
-				return
+		if game == "" {
+			return false
+		}
+		for _, cut := range []string{"", "_side", "_top", "_front"} {
+			if byName(strings.TrimSuffix(game, cut)) {
+				return true
 			}
 		}
-	default:
-		name := icon
-		if !strings.Contains(name, ":") {
-			name = "minecraft:" + name
-		}
-		if id, ok := p.items().ids[name]; ok {
-			count := js.Count
-			p.javaStack(protocol.ItemStack{ItemType: protocol.ItemType{NetworkID: id}, Count: 1}, js)
-			js.Count = count
-			js.Lore = js.Lore[:0]
-		}
+		return false
 	}
+	name := icon
+	if !strings.Contains(name, ":") {
+		name = "minecraft:" + name
+	}
+	id, ok := p.items().ids[name]
+	if !ok {
+		return false
+	}
+	count := js.Count
+	p.javaStack(protocol.ItemStack{ItemType: protocol.ItemType{NetworkID: id}, Count: 1}, js)
+	js.Count, js.Lore = count, js.Lore[:0]
+	return true
+}
+
+// input is the value of input x of a form of inputs, nil without one.
+func (c *chestMenu) input(x int) any {
+	if x < 0 || x >= len(c.values) {
+		return nil
+	}
+	return c.values[x]
 }
 
 func (p *Player) clickChest(slot, button, mode int) {
