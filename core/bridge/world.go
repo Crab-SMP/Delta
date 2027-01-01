@@ -55,7 +55,15 @@ type column struct {
 }
 
 // bedrockRange is the block range of a Bedrock dimension.
-func bedrockRange(dim int32) cube.Range {
+func bedrockRange(dim int32, defs ...protocol.DimensionDefinition) cube.Range {
+	// The server's own definitions count first: a custom dimension (1000 and up), or a vanilla one
+	// with another height. Chunks are read and asked for by these heights.
+	for _, d := range defs {
+		named := dim >= 0 && dim <= 2 && d.Name == [...]string{"minecraft:overworld", "minecraft:nether", "minecraft:the_end"}[dim]
+		if (named || dim > 2 && d.DimensionType == dim) && d.HeightRange > 0 {
+			return cube.Range{int(d.MinimumY), int(d.MinimumY + d.HeightRange - 1)}
+		}
+	}
 	switch dim {
 	case 1:
 		return cube.Range{0, 127}
@@ -76,8 +84,8 @@ func javaDimension(dim int32) string {
 	return DimOverworld
 }
 
-func newWorld(pal *blocks.Palette, dim int32) *World {
-	return &World{pal: pal, reg: blocks.Registry{P: pal}, bdim: dim, r: bedrockRange(dim),
+func newWorld(pal *blocks.Palette, dim int32, defs ...protocol.DimensionDefinition) *World {
+	return &World{pal: pal, reg: blocks.Registry{P: pal}, bdim: dim, r: bedrockRange(dim, defs...),
 		cols: map[ChunkPos]*column{}, corners: map[ChunkPos]bool{}, pending: map[ChunkPos]*pendingColumn{}}
 }
 

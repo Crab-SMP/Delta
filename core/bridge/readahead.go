@@ -29,7 +29,9 @@ type readAhead struct {
 	done    chan struct{}
 }
 
-func startReadAhead(conn *minecraft.Conn) *readAhead {
+// The chunk cache is answered here too, as the game answers at once: a server that waits half a
+// minute for it does not go on sending chunks. cache is the read loop's, used before it starts.
+func startReadAhead(conn *minecraft.Conn, cache *blobCache) *readAhead {
 	a := &readAhead{texts: map[string]string{}, done: make(chan struct{})}
 	goSafe("read ahead", func() {
 		defer close(a.done)
@@ -49,7 +51,7 @@ func startReadAhead(conn *minecraft.Conn) *readAhead {
 				answerLatency(l, func(pk packet.Packet) { _ = conn.WritePacket(pk) })
 				continue
 			}
-			a.keep(pk)
+			cache.feed(pk, func(pk packet.Packet) { _ = conn.WritePacket(pk) }, a.keep)
 		}
 	}, nil)
 	return a

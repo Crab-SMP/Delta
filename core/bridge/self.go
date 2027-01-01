@@ -94,7 +94,7 @@ func (p *Player) enterRemote(rem *Remote, first bool) {
 	p.resetState(true)
 	rem.stopLoading()
 	p.rem, p.target, p.inWaiting = rem, rem.target, false
-	p.world = newWorld(rem.pal, gd.Dimension)
+	p.world = newWorld(rem.pal, gd.Dimension, gd.Dimensions...)
 	s := &p.self
 	s.pos = vec64(gd.PlayerPosition).Sub(mgl64.Vec3{0, eyeHeight, 0})
 	s.yaw, s.pitch = gd.Yaw, gd.Pitch
@@ -521,7 +521,7 @@ func (p *Player) changeDimension(pk *packet.ChangeDimension) {
 	p.log.Debug("dimension change", "dim", pk.Dimension, "pos", pos)
 	p.leaveWorld()
 	p.resetState(false)
-	p.world = newWorld(p.rem.pal, pk.Dimension)
+	p.world = newWorld(p.rem.pal, pk.Dimension, p.rem.gd.Dimensions...)
 	s := &p.self
 	s.pos, s.searching = pos, true
 	p.mv.reset(pos, s.yaw, s.pitch)

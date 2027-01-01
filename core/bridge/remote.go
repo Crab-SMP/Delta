@@ -137,7 +137,7 @@ func (p *Player) dialRemote(target string) (*Remote, error) {
 	var ahead *readAhead // the server talks already: readahead.go
 	var hud func() map[string]string
 	if len(conn.ResourcePacks()) > 0 {
-		ahead = startReadAhead(conn)
+		ahead = startReadAhead(conn, &r.cache)
 		hud = ahead.hudTexts
 	}
 	r.jpack = p.javaPackFor(conn, gd, pal, hud) // packs.go: before the palette is used
@@ -340,7 +340,8 @@ func (r *Remote) readLoop() {
 	for {
 		var pk packet.Packet
 		var err error
-		if len(r.ahead) > 0 { // what came while the packs were converted
+		waited := len(r.ahead) > 0
+		if waited { // what came while the packs were converted
 			pk, r.ahead[0] = r.ahead[0], nil
 			r.ahead = r.ahead[1:]
 		} else {
@@ -365,6 +366,10 @@ func (r *Remote) readLoop() {
 		if !p.locked(fmt.Sprintf("bedrock packet %T", pk), func() {
 			if p.rem != r {
 				current = false
+				return
+			}
+			if waited {
+				p.dispatchBedrock(pk) // through the cache already, which may hold later ones still
 				return
 			}
 			r.cache.feed(pk, p.Write, p.dispatchBedrock)
