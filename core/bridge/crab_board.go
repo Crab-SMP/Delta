@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 
@@ -20,9 +21,22 @@ const (
 type crabBoard struct {
 	on    bool
 	age   int // ticks since it was sent whole
-	title string
-	lines []string
+	tick  int
+	title boardLine
+	lines []boardLine
 }
+
+type boardLine struct {
+	paintLine
+	sent    []byte // what the client has
+	changed int    // the tick its value changed in
+}
+
+// The title is painted every titleEvery ticks, the lines every lineEvery.
+const (
+	titleEvery = 2
+	lineEvery  = 4
+)
 
 func (p *Player) crabTitle(pk *packet.SetTitle, t string) bool {
 	if p.crabTabList(t) {
@@ -47,55 +61,105 @@ func (p *Player) crabTitle(pk *packet.SetTitle, t string) bool {
 func (p *Player) showBoard(title string, lines []string) {
 	b := &p.board9
 	if len(lines) == 0 {
-		if b.on {
-			w := p.pk()
-			w.String(boardObjective)
-			w.Byte(1)
-			p.send(latest.ClientboundPlaySetObjective, w)
-		}
+		p.hideBoard()
 		*b = crabBoard{}
 		return
 	}
-	if !b.on || b.title != title {
+	b.title.read(title, b.tick)
+	for i := len(lines); i < len(b.lines); i++ {
+		if b.on {
+			w := p.pk()
+			w.String(boardObjective + string(rune('a'+i)))
+			w.Bool(true)
+			w.String(boardObjective)
+			p.send(latest.ClientboundPlayResetScore, w)
+		}
+	}
+	b.lines = append(b.lines[:min(len(b.lines), len(lines))], make([]boardLine, max(0, len(lines)-len(b.lines)))...)
+	for i, l := range lines {
+		b.lines[i].read(l, b.tick)
+	}
+	p.paintBoard(true, true)
+}
+
+func (l *boardLine) read(raw string, tick int) {
+	if l.raw == raw {
+		return
+	}
+	was := l.paintLine
+	l.paintLine = readPaint(raw)
+	if was.value == "" {
+		l.changed = tick - popTicks // a new line is no change
+	} else if was.value != l.value {
+		l.changed = tick
+	}
+}
+
+// due reports whether what the client has of the line is old, and keeps what it gets now.
+func (l *boardLine) due(row, tick int, all bool) bool {
+	if !all && !l.moves && tick-l.changed > popTicks+lineEvery {
+		return false
+	}
+	c := l.paint(row, tick, tick-l.changed)
+	now := c.Bytes()
+	if bytes.Equal(now, l.sent) {
+		return false
+	}
+	l.sent = now
+	return true
+}
+
+// paintBoard sends the parts of the sidebar that look different now. all: also those that do not move.
+func (p *Player) paintBoard(title, all bool) {
+	b := &p.board9
+	first := !b.on
+	if title && b.title.due(0, b.tick, all) {
 		w := p.pk()
 		w.String(boardObjective)
-		if b.on {
-			w.Byte(2)
-		} else {
+		if first {
 			w.Byte(0)
+		} else {
+			w.Byte(2)
 		}
-		writeText(w, title)
+		w.B = append(w.B, b.title.sent...)
 		w.VarInt(0)
 		w.Bool(true)
 		w.VarInt(0)
 		p.send(latest.ClientboundPlaySetObjective, w)
 	}
-	for i, l := range lines {
-		if b.on && i < len(b.lines) && b.lines[i] == l {
-			continue
+	if all || b.tick%lineEvery == 0 {
+		for i := range b.lines {
+			l := &b.lines[i]
+			if !l.due(i+1, b.tick, all) {
+				continue
+			}
+			w := p.pk()
+			w.String(boardObjective + string(rune('a'+i)))
+			w.String(boardObjective)
+			w.VarInt(int32(boardMax - i))
+			w.Bool(true)
+			w.B = append(w.B, l.sent...)
+			w.Bool(true)
+			w.VarInt(0)
+			p.send(latest.ClientboundPlaySetScore, w)
 		}
-		w := p.pk()
-		w.String(boardObjective + string(rune('a'+i)))
-		w.String(boardObjective)
-		w.VarInt(int32(boardMax - i))
-		w.Bool(true)
-		c := bedrockText(l)
-		w.B = append(w.B, c.Bytes()...)
-		w.Bool(true)
-		w.VarInt(0)
-		p.send(latest.ClientboundPlaySetScore, w)
 	}
-	for i := len(lines); i < len(b.lines); i++ {
-		w := p.pk()
-		w.String(boardObjective + string(rune('a'+i)))
-		w.Bool(true)
-		w.String(boardObjective)
-		p.send(latest.ClientboundPlayResetScore, w)
-	}
-	first := !b.on
-	b.on, b.title, b.lines = true, title, append([]string(nil), lines...)
-	if first {
+	if b.on = true; first {
 		p.sendDisplayObjective(1, boardObjective)
+	}
+}
+
+func (p *Player) hideBoard() {
+	b := &p.board9
+	if b.on {
+		w := p.pk()
+		w.String(boardObjective)
+		w.Byte(1)
+		p.send(latest.ClientboundPlaySetObjective, w)
+	}
+	b.on, b.title.sent = false, nil
+	for i := range b.lines {
+		b.lines[i].sent = nil
 	}
 }
 
@@ -104,10 +168,9 @@ func (p *Player) showBoard(title string, lines []string) {
 const boardEvery = 20 * 20
 
 func (p *Player) renewBoard() {
-	b := p.board9
 	p.send(latest.ClientboundPlayBundleDelimiter, p.pk())
-	p.showBoard("", nil)
-	p.showBoard(b.title, b.lines)
+	p.hideBoard()
+	p.paintBoard(true, true)
 	p.send(latest.ClientboundPlayBundleDelimiter, p.pk())
 }
 
@@ -117,9 +180,12 @@ func init() {
 		if !b.on || !p.javaLoaded {
 			return
 		}
+		b.tick++
 		if b.age++; b.age == 1 || b.age >= boardEvery {
 			p.renewBoard()
-			p.board9.age = 2
+			b.age = 2
+		} else if b.tick%titleEvery == 0 {
+			p.paintBoard(true, false)
 		}
 	})
 	OnReset(func(p *Player, newConn bool) {
