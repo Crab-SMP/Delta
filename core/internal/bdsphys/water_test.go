@@ -181,6 +181,40 @@ func TestWaterClimbOut(t *testing.T) {
 	}
 }
 
+// Under water, moving forward keeps a player swimming after the sprint ends; at the surface looking up ends it.
+func TestWaterSwimGoesOn(t *testing.T) {
+	w := pool{below: 10}
+	for _, c := range []struct {
+		name     string
+		y, pitch float32
+		want     bool
+	}{{"under water", 5, 0, true}, {"under water looking up", 5, -60, true},
+		{"at the surface", 9.7, 0, true}, {"at the surface looking up", 9.7, -60, false}} {
+		s := player(0.5, c.y, 0.5)
+		s.Height, s.InWater, s.Swimming = 0.6, true, true
+		tk := waterTick(s, Input{Move: [2]float32{0, 1}, Pitch: c.pitch}, w)
+		tk.swimTrigger()
+		if tk.s.Swimming != c.want {
+			t.Errorf("%s: swimming %v", c.name, tk.s.Swimming)
+		}
+	}
+}
+
+// A waterlogged block holds no head under water and does not keep a player from climbing out.
+func TestWaterLoggedBlockIsNoLiquid(t *testing.T) {
+	slab := Block{Liquid: LiquidWater, Solid: true, Boxes: []Box{{0, 0, 0, 1, 0.5, 1}}}
+	w := pool{below: 10, set: map[[3]int]Block{{0, 9, 0}: slab}}
+	tk := waterTick(player(0.5, 8.3, 0.5), Input{}, w)
+	tk.senseWater()
+	if !tk.s.InWater || tk.s.HeadInWater {
+		t.Errorf("in water %v, head in water %v", tk.s.InWater, tk.s.HeadInWater)
+	}
+	box := Box{0.2, 9.6, 0.2, 0.8, 11.4, 0.8}
+	if tk.wetOrBlocked(box) {
+		t.Error("above the slab nothing is in the way")
+	}
+}
+
 // Sneaking does not slow the wish to move in water.
 func TestWaterSneakKeepsPace(t *testing.T) {
 	w := pool{below: 10}

@@ -1,6 +1,13 @@
 package bdsphys
 
-const tiny = 1.1920929e-07
+import "math"
+
+const (
+	tiny = 1.1920929e-07
+	// What the drag in the air takes of a speed each tick, sideways and up or down.
+	airDragXZ = 1 - float32(0.91000003)
+	airDragY  = 1 - float32(0.98000002)
+)
 
 func abs(v float32) float32 {
 	if v < 0 {
@@ -71,15 +78,20 @@ func (t *tick) speedOf() {
 	case travelGround:
 		b, f := t.under()
 		t.friction = f
-		// Slower on a slippery block, so that the speed reached stays about the same.
+		// Slower on a slippery block, so that the speed reached stays about the same. With no block under the
+		// middle of the feet the speed is the plain one.
 		if b.Kind == KindSoulSand && t.at.SoulSpeed == 0 {
 			f *= 1.225
 		}
-		k := float32(0.54600006) / (f * 0.91000003)
-		t.speed = t.at.Speed * k * k * k
-		if t.s.Sprinting {
-			t.speed *= 1.3
+		k := float32(1)
+		if !b.Air {
+			k = float32(0.54600006) / (f * 0.91000003)
 		}
+		speed := t.at.Speed
+		if t.s.Sprinting {
+			speed *= 1.3
+		}
+		t.speed = speed * (k * k * k)
 	case travelAir, travelGlide:
 		t.speed = 0.02
 		if t.s.Sprinting {
@@ -105,10 +117,13 @@ func (t *tick) accelerate() {
 	if l = sqrt(l); l > 1 {
 		k /= l
 	}
-	sin, cos := sin32(t.in.Yaw), cos32(t.in.Yaw)
-	t.s.Vel[0] += (m[0]*cos - m[2]*sin) * k
+	// The angle is rounded to float32 before the sine, and the wish is scaled before it is turned.
+	rad := float64(t.in.Yaw * 0.017453292)
+	sin, cos := float32(math.Sin(rad)), float32(math.Cos(rad))
+	x, z := m[0]*k, m[2]*k
+	t.s.Vel[0] += x*cos - sin*z
 	t.s.Vel[1] += m[1] * k
-	t.s.Vel[2] += (m[0]*sin + m[2]*cos) * k
+	t.s.Vel[2] += x*sin + z*cos
 }
 
 func (t *tick) gravity() {
@@ -154,7 +169,7 @@ func (t *tick) dragY() {
 		t.s.FallDistance = 0
 	case travelGround, travelAir:
 		if !t.noGravity {
-			t.s.Vel[1] *= 1 - 0.02*t.at.AirDragModifier
+			t.s.Vel[1] *= kept(airDragY, t.at.AirDragModifier)
 		}
 	}
 }
@@ -163,10 +178,21 @@ func (t *tick) dragXZ() {
 	if t.how == travelWater || t.how == travelLava || t.how == travelGlide {
 		return
 	}
-	k := (1 - (1-t.friction)*t.at.FrictionModifier) * (1 - 0.09*t.at.AirDragModifier)
+	k := kept(1-t.friction, t.at.FrictionModifier) * kept(airDragXZ, t.at.AirDragModifier)
 	for _, a := range [2]int{0, 2} {
-		if t.s.Vel[a] *= k; abs(t.s.Vel[a]) <= tiny {
+		// A speed too small to count before the drag is dropped.
+		if abs(t.s.Vel[a]) <= tiny {
 			t.s.Vel[a] = 0
 		}
+		t.s.Vel[a] *= k
 	}
+}
+
+// kept is the part of a speed a drag leaves, the drag scaled by the player's modifier.
+func kept(drag, modifier float32) float32 {
+	d := drag * modifier
+	if d > 1 {
+		return 0
+	}
+	return 1 - max(d, 0)
 }

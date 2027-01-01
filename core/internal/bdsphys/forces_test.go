@@ -132,3 +132,56 @@ func TestForcesLongMove(t *testing.T) {
 	forcesNear(t, "x", got.Pos[0]-s.Pos[0], 9.6)
 	forcesNear(t, "z", got.Pos[2]-s.Pos[2], 12.8)
 }
+
+// A firework's time runs on in the input after a teleport.
+func TestForcesTeleportBoost(t *testing.T) {
+	at := Default()
+	to := Vec3{0.5, 100, 0.5}
+	s := Step(State{BoostTicks: 5, Width: 0.6, Height: 1.8}, &Input{Teleport: &to}, &at, climbWorld{})
+	if s.BoostTicks != 4 {
+		t.Fatalf("ticks left %d", s.BoostTicks)
+	}
+}
+
+func TestForcesSprintEnds(t *testing.T) {
+	const d = 0.70710677
+	for _, c := range []struct {
+		name string
+		in   Input
+		want bool
+	}{
+		{"ahead", Input{Move: [2]float32{0, 1}}, true},
+		{"ahead and aside", Input{Move: [2]float32{d, d}}, true},
+		{"aside", Input{Move: [2]float32{1, 0}}, false},
+		{"back", Input{Move: [2]float32{0, -1}}, false},
+		{"nothing", Input{}, false},
+		{"sneaking", Input{Move: [2]float32{0, 1}, Sneak: true}, false},
+	} {
+		s := State{Sprinting: true}
+		k := tick{s: &s, in: &c.in, at: &Attributes{}}
+		k.wish()
+		if s.Sprinting != c.want {
+			t.Errorf("%s: sprinting %v", c.name, s.Sprinting)
+		}
+	}
+}
+
+// An item that slows blocks a sprint's start; one that slows enough ends it; one with modifier 1 does neither.
+func TestForcesUseSprint(t *testing.T) {
+	for _, c := range []struct {
+		modifier  float32
+		was, want bool
+	}{
+		{0, false, true}, {0, true, true},
+		{1, false, true}, {1, true, true},
+		{UseDefault, false, false}, {UseDefault, true, false},
+		{0.9, false, false}, {0.9, true, true},
+	} {
+		s := State{Sprinting: c.was}
+		k := tick{s: &s, in: &Input{Move: [2]float32{0, 1}, SprintDown: true, UseModifier: c.modifier}, at: &Attributes{}, w: climbWorld{}}
+		k.toggles()
+		if s.Sprinting != c.want {
+			t.Errorf("modifier %v, sprinting before %v: %v", c.modifier, c.was, s.Sprinting)
+		}
+	}
+}

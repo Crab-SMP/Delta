@@ -51,10 +51,17 @@ func (t *tick) accept() {
 	if d == (Vec3{}) {
 		return
 	}
-	// The blocks still stop it, but none pushes the player out.
+	// The blocks still stop it, but none pushes the player out. Next to a boat or a shulker only up and down is
+	// stopped: sideways the player takes the client's place through anything.
 	room, stuck := t.room, t.stuck
 	t.room = 0
-	b, m := t.run(t.end, t.reach(d), Vec3{0, d[1], 0}, Vec3{d[0], 0, 0}, Vec3{0, 0, d[2]})
+	boxes := t.reach(d)
+	b, up1 := t.run(t.end, boxes, Vec3{0, d[1], 0})
+	if in.NearSolid {
+		boxes = nil
+	}
+	b, m := t.run(b, boxes, Vec3{d[0], 0, 0}, Vec3{0, 0, d[2]})
+	m[1] += up1[1]
 	t.room, t.stuck = room, stuck
 	t.end = b
 	for a := range d {
@@ -64,7 +71,7 @@ func (t *tick) accept() {
 			t.asked[a] += d[a]
 		}
 		if abs(t.move[a]-t.asked[a]) <= 1e-4 {
-			t.asked[a] = t.move[a]
+			t.move[a] = t.asked[a]
 		}
 	}
 }
