@@ -16,7 +16,8 @@ import (
 //     stack's minecraft:equippable component. Bedrock armour attachables on the standard armour
 //     geometry (geometry.humanoid.armor.* / geometry.player.armor.*) use that very layout. Add-ons
 //     that draw armour with their own geometry often ship the classic textures as well (a "2D"
-//     subpack, or <set>_1/_2 files); those are used. Java cannot draw an armour geometry of its own.
+//     subpack, or <set>_1/_2 files); those are used. Java cannot draw an armour geometry of its own
+//     on the body; on the head it can (headwear.go).
 //   - Held items with their own geometry (swords, axes, blocks...): a 3D item model built from the
 //     attachable's geometry in the third person pose of its animations, with display transforms that
 //     put it where Bedrock draws it in the hand. The inventory, ground, frames and the head keep the
@@ -275,6 +276,10 @@ func (b *builder) armor() {
 	assets := map[string]map[string]string{} // asset name -> layer -> texture id
 	for _, id := range ids {
 		slot := slots[id]
+		if slot == "head" && b.headwear(id) { // headwear.go
+			b.res.ItemEquip[id] = Equip{Slot: slot}
+			continue
+		}
 		layer := "humanoid"
 		if slot == "legs" {
 			layer = "humanoid_leggings"
