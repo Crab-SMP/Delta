@@ -30,6 +30,8 @@ import (
 // Remote is one connection to a Bedrock server: the gophertunnel client logged in as the
 // player's Bedrock account, and the block palette its StartGame defined.
 type Remote struct {
+	// cache is the connection's client blob cache (clientcache.go; p.mu).
+	cache blobCache
 	// ahead are packets read before the read loop began (readahead.go).
 	ahead []packet.Packet
 	p      *Player
@@ -173,6 +175,7 @@ func (p *Player) dialWatched(ctx context.Context, target string, seen func(int))
 	}
 	if lg.TokenSource != nil {
 		d.TokenSource = lg.TokenSource
+		d.EnableClientCache = true // as the game: clientcache.go
 	} else {
 		d.IdentityData = lg.IdentityData
 		if d.IdentityData.DisplayName == "" {
@@ -360,7 +363,7 @@ func (r *Remote) readLoop() {
 				current = false
 				return
 			}
-			p.dispatchBedrock(pk)
+			r.cache.feed(pk, p.Write, p.dispatchBedrock)
 		}) || !current {
 			r.close("translator stopped")
 			return

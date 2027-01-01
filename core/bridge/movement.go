@@ -867,7 +867,7 @@ func (p *Player) sendInput() {
 		AnalogueMoveVector: analogue,
 		InputMode:          packet.InputModeMouse,
 		PlayMode:           packet.PlayModeScreen, // what a Windows PC sends
-		InteractionModel:   packet.InteractionModelCrosshair,
+		InteractionModel:   packet.InteractionModelTouch, // 0: what the game sends, on a Windows PC too
 		InteractPitch:      pitch,
 		InteractYaw:        yaw,
 		Tick:               m.tick,

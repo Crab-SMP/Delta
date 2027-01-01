@@ -148,9 +148,13 @@ func (n loopbackNetherNet) DialContext(ctx context.Context, address string) (net
 	return n.DialContextKey(ctx, address, key)
 }
 
-// DialContextIdentity is how gophertunnel dials: with the key the login is signed with, and no
-// authorization-service token (the bridge logs in offline), so the identity is self-signed.
-func (n loopbackNetherNet) DialContextIdentity(ctx context.Context, address, _ string, key *ecdsa.PrivateKey) (net.Conn, error) {
+// DialContextIdentity is how gophertunnel dials: with the key the login is signed with. Without
+// an authorization-service token (the bridge logging in offline) the identity is self-signed.
+func (n loopbackNetherNet) DialContextIdentity(ctx context.Context, address, token string, key *ecdsa.PrivateKey) (net.Conn, error) {
+	if token != "" && endgateFrom(ctx) == nil {
+		// A Microsoft account's own login: nethernet_signed.go.
+		return n.dialSignedIn(ctx, address, token, key)
+	}
 	if e := endgateFrom(ctx); e != nil && e.sign != nil {
 		// Signed by Beacon (beacon.go): dialed with the connection's own key, which the login's
 		// cpk and client data name; only the login token (or claim) comes from Beacon.

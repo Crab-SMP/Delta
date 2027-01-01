@@ -9,9 +9,12 @@ require (
 	github.com/go-gl/mathgl v1.2.0
 	github.com/google/uuid v1.6.0
 	github.com/pion/webrtc/v4 v4.2.26
+	github.com/refraction-networking/utls v1.8.2
 	github.com/sandertv/gophertunnel v1.63.0
 	golang.org/x/oauth2 v0.36.0
 )
+
+require github.com/andybalholm/brotli v1.0.6 // indirect
 
 require (
 	delta/packconv v0.0.0
@@ -26,7 +29,7 @@ require (
 	github.com/klauspost/compress v1.18.4 // indirect
 	github.com/pion/datachannel v1.6.3 // indirect
 	github.com/pion/dtls/v3 v3.1.15 // indirect
-	github.com/pion/ice/v4 v4.4.8 // indirect
+	github.com/pion/ice/v4 v4.4.8
 	github.com/pion/interceptor v0.1.51 // indirect
 	github.com/pion/logging v0.2.4 // indirect
 	github.com/pion/mdns/v2 v2.2.2 // indirect
@@ -39,7 +42,7 @@ require (
 	github.com/pion/stun/v4 v4.0.1 // indirect
 	github.com/pion/transport/v5 v5.1.4 // indirect
 	github.com/pion/turn/v5 v5.1.3 // indirect
-	github.com/sandertv/go-raknet v1.15.2 // indirect
+	github.com/sandertv/go-raknet v1.15.2
 	github.com/wlynxg/anet v0.0.5 // indirect
 	golang.org/x/crypto v0.48.0 // indirect
 	golang.org/x/exp v0.0.0-20250103183323-7d7fa50e5329 // indirect
@@ -53,8 +56,8 @@ replace github.com/df-mc/dragonfly => ./third_party/dragonfly
 
 replace delta/packconv => ../packconv
 
-replace github.com/sandertv/gophertunnel => github.com/ezchr/gophertunnel v1.63.1-0.20261223210347-e969598d7a1a
+replace github.com/sandertv/gophertunnel => github.com/ezchr/gophertunnel v1.63.1-0.20270101085157-ece5a94b3259
 
 replace github.com/ezchr/delta/bedrockpack => ../bedrockpack
 
-replace github.com/df-mc/go-nethernet => github.com/ezchr/go-nethernet v1.0.31
+replace github.com/df-mc/go-nethernet => github.com/ezchr/go-nethernet v1.0.32
