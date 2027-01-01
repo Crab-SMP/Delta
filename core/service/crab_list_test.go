@@ -16,7 +16,7 @@ import (
 	"github.com/ezchr/go-mcjava/wire"
 )
 
-const testList = `{"lines": [{"left": "{icon items item/diamond_sword} §bᴅᴜᴇʟꜱ", "middle": "{head 9ad01b9cd296506aebdcefa45148d2403a1a317beec02234d3f847940c894f47} {fade #FF8F86 #EE1111}§lCrabSMP{/}", "right": "§f11"}, {"middle": "b"}]}`
+const testList = `{"lines": [{"left": "{icon items item/diamond_sword} §bᴅᴜᴇʟꜱ", "middle": "{icon blocks block/fire_coral} {fade #FF8F86 #EE1111}§lCrabSMP{/}", "right": "§f11"}, {"middle": "b"}]}`
 
 // TestList asks a port for the server list as clients of two versions do.
 func TestList(t *testing.T) {
@@ -72,10 +72,13 @@ func TestList(t *testing.T) {
 	}
 	m := ask(778, 1)
 	js, _ := json.Marshal(m["description"])
-	for _, want := range []string{`"object":"atlas"`, `"object":"player"`, `"sprite":"minecraft:item/diamond_sword"`, `"atlas":"minecraft:items"`} {
+	for _, want := range []string{`"object":"atlas"`, `"sprite":"minecraft:item/diamond_sword"`, `"atlas":"minecraft:items"`} {
 		if !strings.Contains(string(js), want) {
 			t.Errorf("%s is missing in %s", want, js)
 		}
+	}
+	if strings.Contains(string(js), `"player"`) {
+		t.Error("a player head: the client writes [unknown player head]")
 	}
 	if out := os.Getenv("CRAB_OUT"); out != "" {
 		_ = os.WriteFile(out, js, 0o644)
@@ -116,7 +119,7 @@ func TestListGap(t *testing.T) {
 			t.Errorf("a gap of %d is %d", px, w)
 		}
 	}
-	if _, w := listText("§lIi{head 0123456789abcdef0123} x"); w != 5+3+8+4+6 {
+	if _, w := listText("§lIi{icon blocks block/fire_coral} x"); w != 5+3+8+4+6 {
 		t.Errorf("width %d", w)
 	}
 }

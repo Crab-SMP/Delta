@@ -1,9 +1,7 @@
 package service
 
 import (
-	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -24,7 +22,9 @@ import (
 // the colours of crab_paint.go ({fade #.. #..}text{/}) and pictures of 8 by 8:
 //
 //	{icon items item/diamond_sword}   a picture of the game (atlas, name)
-//	{head 0123abcd...}                the face of a skin on textures.minecraft.net
+//
+// Player heads cannot be used: the client writes "[unknown player head]" for them in the server list
+// (ServerStatusPinger.sanitizeDescription).
 //
 // Clients before 1.21.9 know no pictures and get motd.txt. The status is answered here (portMux.sniff), as the
 // listener's own can only send a text.
@@ -36,7 +36,7 @@ const (
 	pictureWide  = 8
 )
 
-var listTag = regexp.MustCompile(`\{(icon) ([a-z_]+) ([a-z0-9_/]+)\}|\{(head) ([0-9a-f]{20,64})\}`)
+var listTag = regexp.MustCompile(`\{icon ([a-z_]+) ([a-z0-9_/]+)\}`)
 
 type listLine struct{ Left, Middle, Right string }
 
@@ -101,14 +101,8 @@ func listText(s string) (out []any, width int) {
 	for _, m := range listTag.FindAllStringSubmatchIndex(s, -1) {
 		words(s[at:m[0]])
 		at = m[1]
-		pic := map[string]any{"color": "white", "bold": false}
-		if m[2] >= 0 {
-			pic["object"], pic["atlas"], pic["sprite"] = "atlas", "minecraft:"+s[m[4]:m[5]], "minecraft:"+s[m[6]:m[7]]
-		} else {
-			skin := fmt.Sprintf(`{"textures":{"SKIN":{"url":"http://textures.minecraft.net/texture/%s"}}}`, s[m[10]:m[11]])
-			pic["object"], pic["hat"] = "player", true
-			pic["player"] = map[string]any{"properties": []any{map[string]any{"name": "textures", "value": base64.StdEncoding.EncodeToString([]byte(skin))}}}
-		}
+		pic := map[string]any{"color": "white", "bold": false, "object": "atlas",
+			"atlas": "minecraft:" + s[m[2]:m[3]], "sprite": "minecraft:" + s[m[4]:m[5]]}
 		out, width = append(out, pic), width+pictureWide
 	}
 	words(s[at:])
