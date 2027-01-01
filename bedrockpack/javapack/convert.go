@@ -139,6 +139,8 @@ type Entity struct {
 	Anim *anim.Model
 	// FullBright is set for a model its pack draws without lighting (ignore_lighting).
 	FullBright bool
+	// Layers are the models drawn over it under conditions (layers.go).
+	Layers []Layer
 	// Variants are the models of the entity's other skins (a render controller's texture array
 	// indexed by its variant or mark variant: shiny, gender, forms): VariantBy ("variant" or
 	// "mark_variant") -> value -> the suffix its item models have ("" or missing: the default).
@@ -151,6 +153,8 @@ type Result struct {
 	hud  *HudView // the packs' HUD on the engine (HudView)
 	Zip  []byte
 	SHA1 string // hex
+
+	PlayerLayers []Layer // the models the packs' player entity draws over players (layers.go)
 
 	ItemModels map[string]string // custom item id -> item_model
 	ItemNames  map[string]string // custom item id -> display name
@@ -204,6 +208,7 @@ type Stats struct {
 	Packs, Overrides, Items, Blocks, Entities, LangKeys int
 	Equipment, Held                                     int // armour pieces with a layer, 3D held models
 	Animated, Parts                                     int // entities with animated parts, and their part models
+	Layers                                              int // conditional models over entities and players
 	FullParts                                           int // part models of the full-detail sets
 	Particles                                           int // particle effects
 	StandIns                                            int // entities shown as a Java entity of their vanilla shape
@@ -232,7 +237,7 @@ func (r *Result) Empty() bool {
 }
 
 type builder struct {
-	flips map[string]flipbook // animated textures by path (flipbook.go)
+	flips     map[string]flipbook        // animated textures by path (flipbook.go)
 	picPlaces map[string]map[[3]int]bool // where forms drew the PicWants: w, h, pixels below a line's top
 	// gameVariants are the icon variants' numbers in the game textures' fonts (gameFontAt).
 	gameVariants map[iconVariant]int

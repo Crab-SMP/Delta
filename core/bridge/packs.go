@@ -490,6 +490,11 @@ type packState struct {
 	// runtime id (entities_modelfx.go).
 	fxTicks uint64
 	aimed   uint64
+	// wear are the entities with layers shown, by runtime id; self stands for the player among
+	// them (entities_layers.go).
+	wear      map[uint64]*wearer
+	wearTicks uint64
+	self      *entity
 }
 
 // Java resource_pack statuses.

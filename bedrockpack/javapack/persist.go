@@ -250,10 +250,24 @@ func DecodeResult(b []byte, sources func() (packs []*Source, gameUI *Source)) (*
 		})
 		return animLib
 	}
-	for _, e := range r.Entities {
+	setLibrary := func(e Entity) {
 		if e.Anim != nil {
 			e.Anim.SetLibrary(animFn)
 		}
+	}
+	for _, e := range r.Entities {
+		setLibrary(e)
+		for _, l := range e.Layers {
+			setLibrary(l.Entity)
+		}
+	}
+	for _, st := range r.StandIns {
+		for _, l := range st.Layers {
+			setLibrary(l.Entity)
+		}
+	}
+	for _, l := range r.PlayerLayers {
+		setLibrary(l.Entity)
 	}
 	if s.Side != nil {
 		sa := &SideAtlas{at: loadAtlas(s.Side.At, libFn), maxDY: s.Side.MaxDY, textDY: s.Side.TextDY, first: s.Side.First, span: s.Side.Span}

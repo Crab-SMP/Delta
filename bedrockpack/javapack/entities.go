@@ -37,6 +37,7 @@ type entityDef struct {
 	animations         map[string]string
 	effects            map[string]string // particle_effects
 	renderControllers  []json.RawMessage
+	materials          map[string]string
 	scripts            struct {
 		Animate      []json.RawMessage `json:"animate"`
 		PreAnimation []string          `json:"pre_animation"`
@@ -84,6 +85,7 @@ func (b *builder) entities() {
 						Effects    json.RawMessage   `json:"particle_effects"`
 						Scripts    json.RawMessage   `json:"scripts"`
 						RC         []json.RawMessage `json:"render_controllers"`
+						Materials  map[string]string `json:"materials"`
 					} `json:"description"`
 				} `json:"minecraft:client_entity"`
 			}
@@ -91,10 +93,11 @@ func (b *builder) entities() {
 				continue
 			}
 			d := f.CE.Description
-			if d.Identifier == "" || strings.HasPrefix(d.Identifier, "minecraft:") || b.in.Want != nil && !b.in.Want(d.Identifier) {
+			player := d.Identifier == "minecraft:player" // for the layers it adds (layers.go)
+			if d.Identifier == "" || !player && (strings.HasPrefix(d.Identifier, "minecraft:") || b.in.Want != nil && !b.in.Want(d.Identifier)) {
 				continue
 			}
-			def := &entityDef{id: d.Identifier, textures: d.Textures, geometry: d.Geometry, animations: d.Animations, renderControllers: d.RC}
+			def := &entityDef{id: d.Identifier, textures: d.Textures, geometry: d.Geometry, animations: d.Animations, renderControllers: d.RC, materials: d.Materials}
 			if len(d.Effects) > 0 {
 				_ = json.Unmarshal(d.Effects, &def.effects)
 			}
@@ -116,8 +119,15 @@ func (b *builder) entities() {
 	// Geometry and texture first (the builder is not safe to use from the workers).
 	var work []*entityOut
 	animated := false
+	var layers []*layerOut
 	for _, id := range ids {
 		d := defs[id]
+		if id == "minecraft:player" {
+			layers = append(layers, b.layersOf(d)...)
+			animated = animated || len(layers) > 0
+			continue
+		}
+		layers = append(layers, b.layersOf(d)...)
 		geoID, texPath := pick(d.geometry), pick(d.textures)
 		g := b.geos[geoID]
 		if g == nil {
@@ -166,6 +176,9 @@ func (b *builder) entities() {
 	for _, o := range work {
 		next <- o
 	}
+	for _, l := range layers {
+		next <- l.o
+	}
 	close(next)
 	wg.Wait()
 
@@ -175,70 +188,96 @@ func (b *builder) entities() {
 			b.res.Stats.miss("entity %s: %s", id, o.err)
 			continue
 		}
-		safe := b.safeName("entity", id)
 		look := entityLook{tex: o.tex.id, tint: b.in.Hurtable == nil}
 		if b.in.Hurtable != nil && b.in.Hurtable(id) {
 			look.hurt = b.hurtTexture(o.tex.id)
 		}
-		if b.in.EntityIcons {
-			// Seen from the front left above, as blocks are in a slot, and big; a wide model may
-			// leave its slot.
-			k := r3(min(1.5*o.ent.Scale, 4))
-			o.whole["display"] = map[string]any{"gui": map[string]any{"rotation": []float64{30, 45, 0}, "scale": []float64{k, k, k}}}
-		}
-		e := o.ent
-		e.FullBright = o.uv.fullBright
-		if !b.in.PartsOnly || o.one || len(o.plan) == 0 {
-			item := map[string]any{"model": b.entityModel("entity/"+safe, o.whole, look)}
-			if b.in.EntityIcons {
-				item["oversized_in_gui"] = true
-			}
-			b.json("assets/"+Namespace+"/items/entity/"+safe+".json", item)
-			e.Model = Namespace + ":entity/" + safe
-		}
-		e.Name = b.lang["entity."+id+".name"]
-		if o.src != nil {
-			// One item definition for all of an entity's parts: the part is picked by the
-			// item's custom model data (its first float is the part's number). A definition
-			// per part would be one more file per part, and a zip pays about 200 bytes for a
-			// file before its content.
-			if o.one {
-				o.plan[0].Model = e.Model // its one part is the whole model
-			} else if len(o.plan) > 0 {
-				item := "entity/" + safe + "/parts"
-				entries := make([]any, 0, len(o.plan))
-				for i := range o.plan {
-					m := b.entityModel(fmt.Sprintf("entity/%s/p%d", safe, i), o.parts[i], look)
-					entries = append(entries, map[string]any{"threshold": i, "model": m})
-					o.plan[i].Model, o.plan[i].Index = Namespace+":"+item, i
-				}
-				b.json("assets/"+Namespace+"/items/"+item+".json", map[string]any{"model": map[string]any{
-					"type": "minecraft:range_dispatch", "property": "minecraft:custom_model_data", "index": 0, "entries": entries,
-				}})
-			}
-			e.Anim = anim.NewModel(o.plan[:len(o.plan)-o.full], o.src, lib)
-			if o.full > 0 {
-				e.Anim.Full = o.plan[len(o.plan)-o.full:]
-				b.res.Stats.FullParts += o.full
-			}
-			if e.Anim.Moves() {
-				b.res.Stats.Animated++
-				b.res.Stats.Parts += len(o.plan) - o.full
-			}
-		}
-		for _, n := range sortedKeys(o.def.effects) {
-			if _, ok := b.res.Particles.Find(o.def.effects[n]); !ok && o.src != nil {
-				b.unplaced = append(b.unplaced, fmt.Sprintf("entity %s: particle effect %s not found, not shown", id, o.def.effects[n]))
-			}
-		}
-		b.variantModels(o, safe, look, &e)
+		e := b.writeEntity(o, b.safeName("entity", id), id, look, lib)
 		b.res.Entities[id] = e
 		b.res.Stats.Entities++
 		o.whole, o.parts = nil, nil
 	}
+	for i, l := range layers {
+		o := l.o
+		if o.err != "" {
+			continue // a controller that draws nothing here
+		}
+		safe := b.safeName("entity", l.owner+"_l"+strconv.Itoa(i))
+		layer := Layer{When: l.when, Entity: b.writeEntity(o, safe, l.owner, entityLook{tex: o.tex.id, tint: b.in.Hurtable == nil}, lib)}
+		o.whole, o.parts = nil, nil
+		if l.owner == "minecraft:player" {
+			b.res.PlayerLayers = append(b.res.PlayerLayers, layer)
+		} else if e, ok := b.res.Entities[l.owner]; ok {
+			e.Layers = append(e.Layers, layer)
+			b.res.Entities[l.owner] = e
+		} else if st, ok := b.res.StandIns[l.owner]; ok && st.Java == "minecraft:mannequin" {
+			st.Layers = append(st.Layers, layer) // worn by the mannequin that stands in
+			b.res.StandIns[l.owner] = st
+		} else {
+			continue
+		}
+		b.res.Stats.Layers++
+	}
 	if lib != nil {
 		b.res.Stats.AnimBytes = lib.Compact()
 	}
+}
+
+// writeEntity writes the files of a built entity's models (safe: their name) and returns them.
+func (b *builder) writeEntity(o *entityOut, safe, id string, look entityLook, lib *anim.Library) Entity {
+	if b.in.EntityIcons {
+		// Seen from the front left above, as blocks are in a slot, and big; a wide model may
+		// leave its slot.
+		k := r3(min(1.5*o.ent.Scale, 4))
+		o.whole["display"] = map[string]any{"gui": map[string]any{"rotation": []float64{30, 45, 0}, "scale": []float64{k, k, k}}}
+	}
+	e := o.ent
+	e.FullBright = o.uv.fullBright
+	if !b.in.PartsOnly || o.one || len(o.plan) == 0 {
+		item := map[string]any{"model": b.entityModel("entity/"+safe, o.whole, look)}
+		if b.in.EntityIcons {
+			item["oversized_in_gui"] = true
+		}
+		b.json("assets/"+Namespace+"/items/entity/"+safe+".json", item)
+		e.Model = Namespace + ":entity/" + safe
+	}
+	e.Name = b.lang["entity."+id+".name"]
+	if o.src != nil {
+		// One item definition for all of an entity's parts: the part is picked by the
+		// item's custom model data (its first float is the part's number). A definition
+		// per part would be one more file per part, and a zip pays about 200 bytes for a
+		// file before its content.
+		if o.one {
+			o.plan[0].Model = e.Model // its one part is the whole model
+		} else if len(o.plan) > 0 {
+			item := "entity/" + safe + "/parts"
+			entries := make([]any, 0, len(o.plan))
+			for i := range o.plan {
+				m := b.entityModel(fmt.Sprintf("entity/%s/p%d", safe, i), o.parts[i], look)
+				entries = append(entries, map[string]any{"threshold": i, "model": m})
+				o.plan[i].Model, o.plan[i].Index = Namespace+":"+item, i
+			}
+			b.json("assets/"+Namespace+"/items/"+item+".json", map[string]any{"model": map[string]any{
+				"type": "minecraft:range_dispatch", "property": "minecraft:custom_model_data", "index": 0, "entries": entries,
+			}})
+		}
+		e.Anim = anim.NewModel(o.plan[:len(o.plan)-o.full], o.src, lib)
+		if o.full > 0 {
+			e.Anim.Full = o.plan[len(o.plan)-o.full:]
+			b.res.Stats.FullParts += o.full
+		}
+		if e.Anim.Moves() {
+			b.res.Stats.Animated++
+			b.res.Stats.Parts += len(o.plan) - o.full
+		}
+	}
+	for _, n := range sortedKeys(o.def.effects) {
+		if _, ok := b.res.Particles.Find(o.def.effects[n]); !ok && o.src != nil {
+			b.unplaced = append(b.unplaced, fmt.Sprintf("entity %s: particle effect %s not found, not shown", id, o.def.effects[n]))
+		}
+	}
+	b.variantModels(o, safe, look, &e)
+	return e
 }
 
 // buildEntity makes one entity's models. A panic (a pack shaped in a way nothing here expects)

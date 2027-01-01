@@ -40,14 +40,19 @@ type stillHost struct{}
 func (stillHost) Query(mol.Query, []float64) float64 { return 0 }
 
 // uvLookOf reads it from the entity's first render controller, the one its texture comes from.
-func (b *builder) uvLookOf(d *entityDef) (l uvLook) {
+func (b *builder) uvLookOf(d *entityDef) uvLook {
 	if len(d.renderControllers) == 0 {
-		return l
+		return uvLook{}
 	}
 	name, _, ok := namedEntry(d.renderControllers[0])
 	if !ok {
-		return l
+		return uvLook{}
 	}
+	return b.uvLookNamed(name)
+}
+
+// uvLookNamed is how the render controller called name shows its texture.
+func (b *builder) uvLookNamed(name string) (l uvLook) {
 	var rc struct {
 		UV struct {
 			Offset []json.RawMessage `json:"offset"`

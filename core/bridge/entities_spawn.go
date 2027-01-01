@@ -55,6 +55,7 @@ type entity struct {
 	item     protocol.ItemStack // item entities
 
 	riders  []int64 // unique ids of the riders, in seat order
+	worn    []int32 // the displays of the layers it wears (entities_layers.go)
 	vehicle int64   // unique id of what it rides (0: none)
 	leash   int64   // unique id of what holds its lead (0: none; entities_leash.go)
 	// leashSent: the client may have a lead on it (the last set_entity_link named a holder).

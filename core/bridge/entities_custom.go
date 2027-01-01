@@ -35,6 +35,8 @@ type modelEntity struct {
 	// (entities_modelfx.go).
 	tintUntil uint64
 	nameTag   int32
+	// lift moves the model up from where its display is (a layer riding a player).
+	lift float32
 }
 
 func init() {
@@ -213,8 +215,12 @@ func (p *Player) sendModelData(e *entity, me *modelEntity, full bool) {
 	}
 	s := float32(me.m.Scale) * me.scale * me.script
 	if p.dataHead(w, edDisplayTranslation) {
-		for _, v := range me.m.Translation {
-			w.Float32(float32(v) * me.scale * me.script)
+		for i, v := range me.m.Translation {
+			t := float32(v) * me.scale * me.script
+			if i == 1 {
+				t += me.lift
+			}
+			w.Float32(t)
 		}
 	}
 	if p.dataHead(w, edDisplayScale) {

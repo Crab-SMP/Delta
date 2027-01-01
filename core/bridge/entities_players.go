@@ -311,6 +311,7 @@ func (p *Player) addPlayer(pk *packet.AddPlayer) {
 	if !p.trackEntity(e) {
 		return
 	}
+	p.applyProps(e, pk.EntityProperties)
 	p.log.Debug("add player", "name", pk.Username, "rid", pk.EntityRuntimeID, "pos", e.pos, "java", e.id)
 	te := p.ents.tab[id]
 	if te == nil {

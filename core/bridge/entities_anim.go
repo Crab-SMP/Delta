@@ -426,6 +426,7 @@ func (p *Player) animStart(e *entity, me *modelEntity, period int, full bool) {
 		p.send(latest.ClientboundPlayAddEntity, w)
 
 		pose := scaledPose(a.st.Pose(mp.Bone, mp.K), scale)
+		pose.T[1] += me.lift
 		pt.sent, pt.hasSent = pose, true
 		w = p.pk()
 		w.VarInt(pt.id)
@@ -506,6 +507,7 @@ func (p *Player) animStep(e *entity, me *modelEntity, dt float64) {
 	for i, mp := range a.set {
 		pt := &a.parts[i]
 		pose := scaledPose(a.st.Pose(mp.Bone, mp.K), scale)
+		pose.T[1] += me.lift
 		moved := !pt.hasSent || !pose.Near(pt.sent)
 		if !moved && !turned {
 			continue

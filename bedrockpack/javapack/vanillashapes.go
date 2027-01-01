@@ -73,6 +73,8 @@ type StandIn struct {
 	Skins     []string
 	SkinIndex string
 	Slim      bool
+	// Layers are the models drawn over a mannequin under conditions (layers.go).
+	Layers []Layer
 }
 
 // vanillaShape handles an entity whose geometry is not in the packs. It returns the geometry to
