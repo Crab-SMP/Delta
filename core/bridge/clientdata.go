@@ -132,13 +132,14 @@ func (p *Player) clientData(ctx context.Context, target string) login.ClientData
 		LanguageCode:      bedrockLanguage(p.info.Locale),
 		MaxViewDistance:   48, // what a Windows PC sends; no device claims 255
 		PlatformType:      0,
-		GraphicsMode:      1,
+		GraphicsMode:      0, // as a Windows client sends it by default
+		FilterProfanity:   true,
 		ServerAddress:     loginServerAddress(target),
 		AnimatedImageData: []login.SkinAnimation{},
 		PersonaPieces:     []login.PersonaPiece{},
 		PieceTintColours:  []login.PersonaPieceTintColour{},
-		// CompatibleWithClientSideChunkGen, FilterProfanity, ClientIsEditorCapable, the platform
-		// ids, the party and ProfileHash: false/empty, as Windows sends them.
+		// CompatibleWithClientSideChunkGen, ClientIsEditorCapable, the platform ids and the party:
+		// false/empty, as Windows sends them. The dialer fills ProfileHash.
 	}
 	if p.login == nil || p.login.TokenSource == nil {
 		cd.SelfSignedID = dev.SelfSignedID // Windows leaves it empty when logged in to Xbox

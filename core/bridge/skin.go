@@ -26,7 +26,6 @@ import (
 
 	jserver "github.com/ezchr/go-mcjava/server"
 	"github.com/google/uuid"
-	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/login"
 )
 
@@ -49,8 +48,15 @@ import (
 // no geometry data (the client takes the named vanilla geometry from its own resources), the
 // game version as the geometry engine version. ClientData.TrustedSkin is ignored by BDS.
 
-// skinGeometryNull is JSON null, base64: skin geometry data that BDS reads as none.
-var skinGeometryNull = base64.StdEncoding.EncodeToString([]byte("null"))
+// skinGeometryNull is JSON null as the game's writer puts it (with its newline), base64: skin
+// geometry data that BDS reads as none.
+var skinGeometryNull = base64.StdEncoding.EncodeToString([]byte("null\n"))
+
+// skinResourcePatch is the resource patch naming geo, in the layout the game writes it
+// (Json::StyledWriter), as recorded from real Windows and Android logins.
+func skinResourcePatch(geo string) []byte {
+	return []byte("{\n   \"geometry\" : {\n      \"default\" : \"" + geo + "\"\n   }\n}\n")
+}
 
 //go:embed skinassets
 var skinAssets embed.FS
@@ -90,12 +96,12 @@ func (s *bedrockSkin) apply(cd *login.ClientData) {
 	cd.SkinID = s.id
 	cd.SkinData = base64.StdEncoding.EncodeToString(s.rgba)
 	cd.SkinImageWidth, cd.SkinImageHeight = 64, 64
-	cd.SkinResourcePatch = base64.StdEncoding.EncodeToString([]byte(`{"geometry":{"default":"` + geo + `"}}`))
+	cd.SkinResourcePatch = base64.StdEncoding.EncodeToString(skinResourcePatch(geo))
 	// No geometry data, so BDS trusts the skin (see above). It is sent as JSON null: an empty
 	// field is filled by the dialer with gophertunnel's own geometry JSON, which BDS does not
 	// trust, and Bedrock players then saw a default skin in place of the Java player's.
 	cd.SkinGeometry = skinGeometryNull
-	cd.SkinGeometryVersion = base64.StdEncoding.EncodeToString([]byte(protocol.CurrentVersion))
+	cd.SkinGeometryVersion = base64.StdEncoding.EncodeToString([]byte("0.0.0"))
 	cd.SkinColour = s.colour
 	cd.TrustedSkin = true
 	cd.PremiumSkin, cd.PersonaSkin, cd.OverrideSkin = true, false, false

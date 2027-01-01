@@ -170,10 +170,10 @@ func checkTrustedSkin(t *testing.T, cd login.ClientData, geo, arms string) {
 		t.Errorf("premium %v persona %v geometry %q: BDS would not trust the skin", cd.PremiumSkin, cd.PersonaSkin, cd.SkinGeometry)
 	}
 	patch, _ := base64.StdEncoding.DecodeString(cd.SkinResourcePatch)
-	if want := `{"geometry":{"default":"` + geo + `"}}`; string(patch) != want {
+	if want := "{\n   \"geometry\" : {\n      \"default\" : \"" + geo + "\"\n   }\n}\n"; string(patch) != want {
 		t.Errorf("resource patch %s, want %s", patch, want)
 	}
-	if v, _ := base64.StdEncoding.DecodeString(cd.SkinGeometryVersion); string(v) != protocol.CurrentVersion {
+	if v, _ := base64.StdEncoding.DecodeString(cd.SkinGeometryVersion); string(v) != "0.0.0" {
 		t.Errorf("geometry engine version %q", v)
 	}
 	data, err := base64.StdEncoding.DecodeString(cd.SkinData)
