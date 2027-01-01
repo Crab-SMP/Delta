@@ -97,7 +97,7 @@ func (b *builder) layersOf(d *entityDef) (out []*layerOut) {
 			continue
 		}
 		seen[key] = true
-		o := &entityOut{def: d, geo: g, tex: b.uvTexture(tex, uv), uv: uv}
+		o := &entityOut{def: d, geo: g, tex: b.uvTexture(tex, uv), uv: uv, layer: true}
 		out = append(out, &layerOut{o: o, owner: d.id, when: when})
 	}
 	return out

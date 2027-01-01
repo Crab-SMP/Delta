@@ -86,9 +86,13 @@ func (p *Player) javaRespawn() {
 // the server the respawn action).
 func (p *Player) respawned(pos mgl64.Vec3, died bool) {
 	p.respawn = respawnState{}
-	p.javaLoaded = false // the client shows its loading screen again
 	s := &p.self
 	wasDead := s.dead
+	if wasDead {
+		// The client shows its loading screen again, and says player_loaded after it. A living
+		// client the server puts somewhere does neither.
+		p.javaLoaded = false
+	}
 	s.pos, s.dead = pos, false
 	if s.health <= 0 {
 		s.health = max(s.maxHealth, 1)

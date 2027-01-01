@@ -48,6 +48,7 @@ type entityDef struct {
 
 // entityOut is one entity's models, made off the builder (workers run in parallel).
 type entityOut struct {
+	layer bool // a layer over an entity (layers.go)
 	uv uvLook // how its render controller shows the texture (uvanim.go)
 
 	def   *entityDef
@@ -169,7 +170,7 @@ func (b *builder) entities() {
 		go func() {
 			defer wg.Done()
 			for o := range next {
-				buildEntity(o, lib, maxParts, b.in.FullParts)
+				buildEntity(o, lib, maxParts, b.in.FullParts && !o.layer) // a layer needs one detail
 			}
 		}()
 	}
