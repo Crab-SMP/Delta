@@ -18,7 +18,7 @@ import (
 
 const (
 	figureGeometry = "geometry.crab."
-	emoteRID       = uint64(1) << 60
+	emoteRID       = uint64(1)<<60 | ownRID
 	skinSide       = 64
 )
 

@@ -322,9 +322,9 @@ func (p *Player) showEntity(e *entity) {
 	if e.t.kind&entProjectile != 0 && e.vel != (mgl64.Vec3{}) {
 		p.sendMotion(e.id, e.vel)
 	}
-	// Riders the client already has (a player's name tag display too), and the vehicle it
+	// Riders the client already has (a player's name tag display and cosmetics too), and the vehicle it
 	// rides.
-	if len(e.riders) > 0 || e.tag.display != 0 || len(e.parts) > 0 {
+	if len(e.riders) > 0 || e.tag.display != 0 || len(e.parts) > 0 || len(e.worn) > 0 || e.emoting != 0 {
 		p.sendPassengers(e)
 	}
 	if e.t.kind&entPlayer != 0 {

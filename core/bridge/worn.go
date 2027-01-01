@@ -17,7 +17,8 @@ import (
 // animated like any) that rides the wearer, turned with the body the way the Java client turns it.
 
 const (
-	wornRID     = uint64(1) << 61
+	ownRID      = uint64(1) << 40 // no Java id reaches it: entityUUID also marks those with the high bits, and a Java client refuses a UUID it has
+	wornRID     = uint64(1)<<61 | ownRID
 	riderHeight = 1.8    // where a player's riders sit
 	playerModel = 0.9375 // both editions draw a player's model at this size
 	wornRescan  = 20
@@ -194,6 +195,8 @@ func (p *Player) wornTick() {
 		} else if p.ents.shown[rid] != w.e {
 			p.dropWearer(rid)
 			continue
+		} else if !w.e.spawned {
+			continue // its skin is being looked up: what it wears would stand there alone
 		}
 		if w.e.t.kind&entPlayer != 0 || w.self {
 			w.body = turnBody(w.body, head, pos[0]-w.last[0], pos[2]-w.last[2])
