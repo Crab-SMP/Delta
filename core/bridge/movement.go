@@ -66,6 +66,7 @@ type movement struct {
 	held *heldTeleport
 
 	wasOnGround, wasJumpKey, wasSneaking, wasSprinting bool
+	jumpTold                                           bool    // the server was told that the jump key is down (jumpButton)
 	glideSign                                          float32 // flight glide move input (sendInput)
 	flyChange                                          int     // 1 started flying, -1 stopped
 	// glideStart: the Java client opened its elytra (player_command start_fall_flying) and the next
@@ -438,6 +439,9 @@ func (p *Player) serverPushed(vel mgl64.Vec3, t uint64) {
 	p.serverDid(t, &v, nil)
 	m.stats.pushed++
 	m.ease.pushed, m.ease.pushTold, m.ease.push = m.tick, t, vel
+	if m.ease.launch = 0; vel.Len() > launchFrom {
+		m.ease.launch = m.tick
+	}
 	m.ease.bent = false
 	p.nudge(mgl64.Vec3{}, vel, true)
 	m.sim.arc = arcTicks + m.lagTicks()
@@ -640,6 +644,12 @@ func (p *Player) sendInput() {
 		m.keys, m.sprinting, m.onGround, m.hCollision = 0, false, true, false
 		defer func() { m.keys, m.sprinting = keys, sprinting }()
 	}
+	if p.movesLocked() {
+		// The server takes no keys from the player, and the client has no speed (crab_gaps.go).
+		keys, sprinting := m.keys, m.sprinting
+		m.keys, m.sprinting = m.keys&keyShift, false
+		defer func() { m.keys, m.sprinting = keys, sprinting }()
+	}
 	if p.self.sleeping {
 		// Asleep: no input, at the server's position (sleep.go).
 		keys, sprinting := m.keys, m.sprinting
@@ -746,16 +756,8 @@ func (p *Player) sendInput() {
 		}
 		flags.Set(packet.InputFlagJumping)
 		flags.Set(packet.InputFlagWantUp)
-		flags.Set(packet.InputFlagJumpCurrentRaw)
 	}
-	// A Bedrock client folds its elytra when jump is pressed again in the air, a Java client glides on: that
-	// press is not told. The one that opens it is.
-	if jumpKey && !m.wasJumpKey && !m.gliding {
-		flags.Set(packet.InputFlagJumpPressedRaw)
-	}
-	if !jumpKey && m.wasJumpKey {
-		flags.Set(packet.InputFlagJumpReleasedRaw)
-	}
+	p.jumpButton(&flags)
 	// A jump: the client left the ground going up with the jump key down. The Java client also
 	// jumps in the tick it starts flying (a double tap whose second press is on the ground: under
 	// a low ceiling, after a short fall); BDS does not jump once it flies, so that take-off is

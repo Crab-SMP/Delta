@@ -54,7 +54,8 @@ func (p *Player) selfUsing(using bool) {
 		return
 	}
 	s.usingItem = using
-	held := p.itemName(p.HeldItem().Stack.NetworkID)
+	used, _ := p.inUse()
+	held := p.itemName(used.Stack.NetworkID)
 	p.log.Debug("own item use", "using", using, "held", held)
 	if !using && useOnRelease[held] {
 		return
@@ -70,13 +71,15 @@ func (p *Player) selfUsing(using bool) {
 // for another reason changes the held item, which ends the client's use by itself.
 var useOnRelease = map[string]bool{"minecraft:crossbow": true}
 
-// sendUsingFlags sends the player's living entity flags: using an item (in the main hand: Bedrock
-// players use items in the main hand only) or not. Not using makes a client that uses an item
+// sendUsingFlags sends the player's living entity flags: using an item (and in which hand) or not. Not using makes a client that uses an item
 // stop; it is nothing to one that does not.
 func (p *Player) sendUsingFlags(using bool) {
 	var v byte
 	if using {
 		v = 0x01
+		if p.mv.use.off {
+			v = 0x03
+		}
 	}
 	wr := p.pk()
 	wr.VarInt(SelfEntityID)

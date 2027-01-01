@@ -41,6 +41,8 @@ type selfState struct {
 	searching bool
 	// immobile: the server froze the player (entity flag no AI).
 	immobile bool
+	// locks are the inputs the server took from the player (crab_gaps.go).
+	locks uint32
 	// bflags is the player's own Bedrock entity flags (selfMetadata).
 	bflags int64
 	// held: the client is kept in the air until the column it is in has been sent (hold.go).
@@ -119,6 +121,7 @@ func (p *Player) enterRemote(rem *Remote, first bool) {
 	p.showSelf(true)
 	p.sendSpawnPoint(int(gd.WorldSpawn[0]), int(gd.WorldSpawn[1]), int(gd.WorldSpawn[2]))
 	p.cmds.sendTree()
+	p.sendLinks()
 	p.log.Debug("entered server", "target", rem.target, "dim", dim, "pos", s.pos, "mode", s.mode, "first", first)
 }
 
@@ -221,7 +224,7 @@ func (p *Player) sendMovementAttributes() {
 			"minecraft:sneaking_speed", "minecraft:safe_fall_distance", "minecraft:block_interaction_range",
 			"minecraft:entity_interaction_range", "minecraft:attack_speed", "minecraft:max_health",
 			"minecraft:water_movement_efficiency", "minecraft:movement_efficiency"},
-		[]float64{bedrockStepHeight, bedrockJumpStrength, bedrockGravity, float64(s.speed) * p.mv.pace.sent(),
+		[]float64{bedrockStepHeight, p.jumpStrength(), bedrockGravity, p.walkSpeed(p.mv.pace.sent()),
 			p.mv.gear.sneakSpeed(), bedrockSafeFall, blockRange,
 			entityRange, s.sentAttack, maxHealth,
 			p.mv.gear.waterEfficiency(), p.mv.gear.moveEfficiency()},

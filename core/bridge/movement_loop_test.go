@@ -48,6 +48,7 @@ type loop struct {
 	last  uint64 // the last input taken
 	drops bool   // the next input is dropped: a teleport
 	push  *bdsphys.Vec3
+	eager bool           // it corrects an input that could not know of a push yet, as BDS 1.26.71 does (java.log)
 	using bool           // the client uses an item
 	uses  map[uint64]int // by the input before it: 1 a use, 0 its end, more a trident's launch by level-1
 	slow  float32
@@ -254,7 +255,7 @@ func (l *loop) serve(pk *packet.PlayerAuthInput) {
 	case l.quiet > 0: // at least 5 ticks from one correction to the next
 	case d*d <= 1e-7:
 		l.off = 0
-	case d*d > 0.5 && l.since <= 2*(l.up+l.down)+3:
+	case d*d > 0.5 && l.since <= 2*(l.up+l.down)+3 && !l.eager:
 		// The server's own push has not reached the bridge yet.
 		l.off = 0
 	case d*d > 0.5 || l.since > 21 && l.off >= 10:

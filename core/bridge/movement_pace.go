@@ -152,7 +152,7 @@ func (p *Player) sendPace(k float64) {
 	if p.mv.sprinting {
 		mods = sprintModifierAttr
 	}
-	p.sendAttributesMod("minecraft:movement_speed", mods, []string{"minecraft:movement_speed"}, []float64{float64(p.self.speed) * k})
+	p.sendAttributesMod("minecraft:movement_speed", mods, []string{"minecraft:movement_speed"}, []float64{p.walkSpeed(k)})
 	p.sendAbilities(p.self.mode, p.self.mayFly, p.self.flying, p.self.flySpeed)
 	w := p.pk()
 	w.Int32(c.id)

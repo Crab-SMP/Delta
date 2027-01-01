@@ -5,6 +5,8 @@ import (
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/go-gl/mathgl/mgl64"
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
 	"delta/core/internal/bdsphys"
 )
@@ -24,6 +26,10 @@ const (
 
 	relaxedLook    = 20   // ticks on that are looked at
 	relaxedPart    = 0.7  // blocks apart sideways that the client is moved for at once
+	launchFrom     = 0.9  // the speed a push is a launch from; a hit is under it
+	launchLook     = 110  // the ticks looked at after a push: a double jump off the spawn island is long in the air
+	launchLast     = 100  // ticks a push counts as the reason for what is apart
+	launchPart     = 1.6  // relaxedPart after one: landed, the steering has it back in a second or two
 	relaxedAir     = 1.6  // the same upwards while one of them is in the air
 	relaxedStay    = 0.12 // apart that is not left for good
 	relaxedWrong   = 12   // ticks it may look like more than that (a third of them for a height)
@@ -42,9 +48,10 @@ type moveEase struct {
 	pushed, pushTold uint64
 	push             mgl64.Vec3
 	noted            int
-	climbing         bool // the server\'s player is helped out of a liquid
-	climbed          int  // for how many ticks
-	wrong            int  // ticks in a row they would end up apart
+	launch           uint64 // our tick at the last push (launched)
+	climbing         bool   // the server\'s player is helped out of a liquid
+	climbed          int    // for how many ticks
+	wrong            int    // ticks in a row they would end up apart
 }
 
 // jumpsLate reports whether this input is to make the jump the server's player missed.
@@ -160,11 +167,20 @@ func (p *Player) ends(w *moveWorld) (b, end both, ticks int) {
 	}
 	end = b
 	ji.Jump = false
-	for ; ticks < relaxedLook && !(end.srv.OnGround && end.cli.OnGround); ticks++ {
+	look := relaxedLook
+	if m.launched() {
+		look = launchLook
+	}
+	for ; ticks < look && !(end.srv.OnGround && end.cli.OnGround); ticks++ {
 		p.runBoth(&end, w, &bat, &jat, ji)
 	}
 	return b, end, ticks + m.lagTicks()
 }
+
+// launched reports whether the player flies, or has just landed, from a push of the server's. The client got that some
+// ticks later and is that far behind in the same arc: blocks in a fast fall, and nothing at all once both are down. Put
+// where the server's player was, it stood still in the air for a moment.
+func (m *movement) launched() bool { return m.ease.launch != 0 && m.tick-m.ease.launch < launchLast }
 
 // easeClient is settle for a server that follows: it moves the client only when steering cannot bring the two together.
 func (p *Player) easeClient(w *moveWorld) {
@@ -190,7 +206,13 @@ func (p *Player) easeClient(w *moveWorld) {
 		return // the arc of a hit gets another speed: that does not show as a step
 	}
 	off, high := math.Hypot(d[0], d[2]), math.Abs(d[1])
-	down := end.srv.OnGround && end.cli.OnGround
+	down, part := end.srv.OnGround && end.cli.OnGround, relaxedPart
+	if m.launched() {
+		if part = launchPart; !down {
+			e.apart, e.wrong = 0, 0
+			return // no telling yet
+		}
+	}
 	if off > relaxedStay {
 		e.apart++
 	} else {
@@ -201,7 +223,7 @@ func (p *Player) easeClient(w *moveWorld) {
 		// It is on its way out of the water after the client.
 	case down && high > taller || !down && high > relaxedAir:
 		e.wrong += 3
-	case off > relaxedPart:
+	case off > part:
 		e.wrong++
 	default:
 		e.wrong = 0
@@ -358,4 +380,25 @@ func (p *Player) climbs(w *moveWorld) bool {
 		return true
 	}
 	return false
+}
+
+// jumpButton tells of the jump key itself, apart from what it does: BDS makes the scripts' button events from these
+// flags (a double jump listens for a press in the air). They follow the key as the player holds it, not the jumps: told
+// only in the ticks of a jump, a held key was a new press with every hop, and a press in the air was none.
+// A Bedrock client folds its elytra when jump is pressed again in the air, a Java client glides on: that press is not
+// told. The one that opens it is.
+func (p *Player) jumpButton(flags *protocol.InputFlags) {
+	m := &p.mv
+	down := m.keys&keyJump != 0
+	switch {
+	case down && !m.wasJumpKey && !m.gliding:
+		m.jumpTold = true
+		flags.Set(packet.InputFlagJumpPressedRaw)
+	case !down && m.jumpTold:
+		m.jumpTold = false
+		flags.Set(packet.InputFlagJumpReleasedRaw)
+	}
+	if m.jumpTold {
+		flags.Set(packet.InputFlagJumpCurrentRaw)
+	}
 }

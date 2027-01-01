@@ -585,6 +585,9 @@ func (p *Player) updateBlocks(changes []blockChange) {
 		if !col.sent {
 			continue
 		}
+		if ch.layer == 0 && p.rem != nil && len(p.rem.placed) > 0 {
+			p.placeBlock(pos, idx)
+		}
 		if ch.layer == 0 && blocks.SkullSkin(w.pal.Name(idx)) != "" {
 			skulls = append(skulls, pos)
 		}

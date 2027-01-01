@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/df-mc/dragonfly/server/block/cube"
 	"github.com/ezchr/delta/bedrockpack/javapack"
 	"github.com/ezchr/delta/bedrockpack/particles"
 	"github.com/google/uuid"
@@ -88,6 +89,7 @@ type Player struct {
 	// connecting serialises connects.
 	connecting atomic.Bool
 	ping       pingState // ping.go (p.mu)
+	javaPing   javaPing  // crab_ping.go (p.mu)
 	packs      packState // resource packs (packs.go, p.mu)
 
 	mu sync.Mutex
@@ -132,7 +134,9 @@ type Player struct {
 	shapesDue bool                                // they are shown when the client has loaded the dimension
 	chest     chestMenu                           // the open chest menu (crab_chest.go)
 	worn      wornState                           // models worn by players (worn.go)
-	figs      figureState                         // crab_figures.go
+	small     map[cube.Pos]placedBlock            // displays of small custom blocks (crab_blocks.go)
+	placedSeq uint64
+	figs      figureState // crab_figures.go
 	glow      struct{ ticks uint64 }
 	guard     guardSession // crab_guard.go
 	tabs      crabTab      // the player list (crab_tab.go)
@@ -462,6 +466,8 @@ func (p *Player) keepAliveAnswered(body []byte) {
 		p.keepAlive = 0
 		p.ping.java = time.Since(p.keepAliveAt) // the Java leg of /ping (ping.go)
 		p.mv.guessLag(p.ping.java)
+		p.javaPing.add(p.ping.java) // crab_ping.go
+		p.sharePing()
 	}
 	p.mu.Unlock()
 }

@@ -41,7 +41,7 @@ func toolBase(name string) string {
 		}
 		return "netherite_" + kind
 	}
-	for _, kind := range []string{"mace", "trident"} {
+	for _, kind := range []string{"mace", "trident", "bow", "shield"} {
 		if has(kind) {
 			return kind
 		}

@@ -144,11 +144,10 @@ func init() {
 
 // updateTabPing shows the ping in the player's own tab list entry. p.mu is held.
 func (p *Player) updateTabPing() {
-	d, ok := p.ping.median()
+	ms, ok := p.javaPing.ms()
 	if !ok {
 		return
 	}
-	ms := (d + p.ping.java).Milliseconds()
 	if diff := ms - p.ping.tabMS; diff > -5 && diff < 5 {
 		return
 	}

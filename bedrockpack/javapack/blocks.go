@@ -22,9 +22,10 @@ import (
 
 // Slot is one Java block state a custom block can be drawn on.
 type Slot struct {
-	Block string            // Java block ("minecraft:note_block")
-	State map[string]string // all its properties
-	Solid bool              // full collision (false: none)
+	Block  string            // Java block ("minecraft:note_block")
+	State  map[string]string // all its properties
+	Solid  bool              // full collision (false: none)
+	Hollow bool              // for blocks drawn by a display (crab_placed.go)
 }
 
 // Key is the state's properties as a blockstate variant key ("a=1,b=2", by name).
@@ -90,7 +91,7 @@ func Candidates() []Slot {
 			}
 		}
 	}
-	return out
+	return append(out, hollowCandidates()...)
 }
 
 // blocks gives each custom block a free slot and a model.
@@ -110,10 +111,14 @@ func (b *builder) blocks() {
 				b.res.ItemNames[bl.Name] = n
 			}
 		}
+		if b.placed(bl, comps) {
+			b.res.Stats.Blocks++
+			continue
+		}
 		solid := collisionSolid(comps)
 		slot := -1
 		for i, s := range b.in.Slots {
-			if !used[i] && s.Solid == solid {
+			if !used[i] && s.Solid == solid && !s.Hollow {
 				slot = i
 				break
 			}

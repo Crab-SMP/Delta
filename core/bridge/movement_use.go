@@ -20,6 +20,8 @@ type itemUse struct {
 	riptide  uint8  // its level
 	name     string // the item last used
 	refused  string // the item the server last did not let be used
+	off      bool   // it is the off hand's (crab_offhand.go)
+	start    bool   // the next input says that an off hand's use starts
 }
 
 const (
@@ -32,7 +34,7 @@ const (
 // slowUses are items used by holding the key that nearly always can be: that is not waited for.
 var slowUses = map[string]bool{"minecraft:potion": true, "minecraft:milk_bucket": true, "minecraft:honey_bottle": true,
 	"minecraft:golden_apple": true, "minecraft:enchanted_golden_apple": true, "minecraft:chorus_fruit": true,
-	"minecraft:suspicious_stew": true, "minecraft:bow": true, "minecraft:trident": true, "minecraft:spyglass": true}
+	"minecraft:suspicious_stew": true, "minecraft:bow": true, "minecraft:trident": true, "astral:magma_bow": true, "astral:ocean_trident": true, "minecraft:spyglass": true}
 
 // useSent: the client used an item in the air, and the server is told.
 func (p *Player) useSent(name string) {
@@ -94,7 +96,7 @@ func (p *Player) serverUses(on bool, t uint64) {
 	}
 	if u.srv && !u.asked {
 		u.srv = false
-		if !useOnRelease[p.itemName(p.HeldItem().Stack.NetworkID)] {
+		if used, _ := p.inUse(); !useOnRelease[p.itemName(used.Stack.NetworkID)] {
 			u.cli = false
 		}
 		if t != 0 {

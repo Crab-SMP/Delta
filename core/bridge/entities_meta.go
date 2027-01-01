@@ -334,7 +334,7 @@ func (p *Player) writeEntityData(d dataWriter, e *entity) {
 	}
 
 	if e.living() {
-		d.byteVal(edLivingFlags, bit(protocol.EntityDataFlagUsingItem, 0x01))
+		d.byteVal(edLivingFlags, p.livingFlags(e))
 		if e.hasHealth {
 			h := e.health
 			if e.dead {

@@ -1241,7 +1241,11 @@ func (p *Player) soundTick() {
 		// Eating and drinking of other players (Consumable: from 7 ticks in, every 4 ticks; the
 		// server sends the burp).
 		if java == "player" && e.flag(protocol.EntityDataFlagUsingItem) && e.hasEquip {
-			item := trimNS(p.itemName(e.equip[0].NetworkID))
+			used := e.equip[slotMainHand]
+			if p.usesOff(e) {
+				used = e.equip[slotOffHand]
+			}
+			item := trimNS(p.itemName(used.NetworkID))
 			if item != m.useItem {
 				m.useItem, m.useTicks = item, 0
 			}

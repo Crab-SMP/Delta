@@ -32,6 +32,10 @@ func TestPaint(t *testing.T) {
 	if bytes.Equal(now.Bytes(), later.Bytes()) {
 		t.Error("the colours stand still")
 	}
+	fade := readPaint("{fade #FF0000 #FFFFFF}§lCrab{/}")
+	if a, b := fade.paint(0, 0, popTicks), fade.paint(3, 50, popTicks); fade.moves || !bytes.Equal(a.Bytes(), b.Bytes()) || a.Extra[0].Color != "#FF0000" || a.Extra[len(a.Extra)-1].Color != "#FFFFFF" {
+		t.Errorf("a fade moves, or does not go from the first colour to the last: %+v", a)
+	}
 	if still := readPaint("§7no {tags} here {/}"); still.moves || len(still.parts) != 1 {
 		t.Errorf("%+v", still)
 	}

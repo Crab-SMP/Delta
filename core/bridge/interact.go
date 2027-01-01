@@ -190,6 +190,9 @@ func init() {
 			} else {
 				p.useItem()
 			}
+		} else {
+			p.win.closeStrayInventory()
+			p.useOffItem() // crab_offhand.go
 		}
 		p.awaitAck(seq)
 		return nil
@@ -336,13 +339,15 @@ func (p *Player) playerAction(action int32, pos protocol.BlockPos, face int32) {
 		p.log.Debug("java drop key", "action", action, "slot", w.held, "n", n)
 		w.drop(k, n)
 	case releaseUse:
+		used, hand := p.inUse()
 		p.Write(&packet.InventoryTransaction{TransactionData: &protocol.ReleaseItemTransactionData{
 			ActionType:   protocol.ReleaseItemActionRelease,
 			HotBarSlot:   int32(w.held),
-			HeldItem:     p.HeldItem(),
+			HeldItem:     used,
 			HeadPosition: vec32(p.eyePos()),
+			Hand:         hand,
 		}})
-		p.useReleased(enchantLevel(p.HeldItem().Stack, enchRiptide))
+		p.useReleased(enchantLevel(used.Stack, enchRiptide))
 	case swapHands:
 		hk, ok := slotKey{protocol.ContainerHotBar, byte(w.held)}, slotKey{protocol.ContainerOffhand, 0}
 		h, o := w.auth[hk], w.auth[ok]
@@ -509,6 +514,9 @@ func (p *Player) useItem() {
 		ClientPrediction: protocol.ClientPredictionSuccess,
 	}
 	p.Write(tr)
+	if !p.mv.use.srv {
+		p.mv.use.off = false
+	}
 	p.useSent(p.itemName(held.Stack.NetworkID))
 }
 

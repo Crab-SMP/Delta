@@ -151,11 +151,15 @@ func init() {
 		hand := r.VarInt()
 		cx, cy, cz := r.LpVec3()
 		r.Bool() // sneaking
-		if r.Err != nil || p.rem == nil || hand != 0 {
+		if r.Err != nil || p.rem == nil {
 			return r.Err
 		}
 		e, ok := p.ents.byJava[target]
 		if !ok {
+			return nil
+		}
+		if hand != 0 {
+			p.offOnEntity(e, mgl32.Vec3{float32(cx), float32(cy), float32(cz)})
 			return nil
 		}
 		if e.bedrock == "minecraft:frame" {

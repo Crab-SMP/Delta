@@ -34,3 +34,18 @@ func (p *Palette) JavaStates(f func(java uint32)) {
 		f(p.wet[i])
 	}
 }
+
+// EachCustom calls f with the index and the properties of every state of a custom block.
+func (p *Palette) EachCustom(name string, f func(i uint32, props map[string]any)) {
+	for i, s := range p.States {
+		if s.Custom && s.Name == name {
+			f(uint32(i), s.Properties)
+		}
+	}
+}
+
+// SetHollow draws state i as a Java state that hides nothing next to it and takes dim of the light: what is there to see
+// is an entity. Like SetCustomJava it must be called before the palette is used.
+func (p *Palette) SetHollow(i, java uint32, dim uint8) {
+	p.java[i], p.wet[i], p.data[i] = java, java, uint16(dim&15)|1<<9
+}

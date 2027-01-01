@@ -193,6 +193,7 @@ func localTree(t *cmdTree) {
 		t.lit(jb, s, true)
 	}
 	t.greedy(t.lit(jb, "ping", true), "player", true, pingSuggestions)
+	t.greedy(t.lit(0, "ping", true), "player", true, javaNames) // crab_ping.go
 	// Commands other files registered without a tree of their own: any arguments.
 	for n := range localCommands {
 		if !t.hasChildNamed(0, n) && validLiteral(n) {

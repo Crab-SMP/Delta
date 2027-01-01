@@ -1,9 +1,11 @@
 package bridge
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/ezchr/go-mcjava/latest"
@@ -22,6 +24,7 @@ const (
 )
 
 type tabRow struct {
+	ID    string `json:"id"` // the server's unique id of the player
 	Name  string `json:"name"`
 	Text  string `json:"text"`
 	Order int32  `json:"order"`
@@ -29,7 +32,7 @@ type tabRow struct {
 
 type crabTab struct {
 	head, foot []string
-	rows       map[string]tabRow // by Bedrock name
+	rows       map[string]tabRow // by unique id, and by Bedrock name
 	step       int
 }
 
@@ -48,9 +51,12 @@ func (p *Player) crabTabList(t string) bool {
 	}
 	ct := &p.tabs
 	ct.head, ct.foot = in.H, in.F
-	rows := make(map[string]tabRow, len(in.N))
+	rows := make(map[string]tabRow, 2*len(in.N))
 	for _, r := range in.N[:min(len(in.N), shineMaxRows)] {
 		rows[r.Name] = r
+		if r.ID != "" {
+			rows["#"+r.ID] = r
+		}
 	}
 	ct.rows = rows
 	for _, te := range p.ents.tab {
@@ -63,13 +69,25 @@ func (p *Player) crabTabList(t string) bool {
 	return true
 }
 
+// rowFor finds the words for an entry. By the id first: the names in the server's player list can be changed on their way
+// (plain_names.py takes the prefix of Java players out), and "Ezchr" may be the Java player _Ezchr or a Bedrock one.
+func (ct *crabTab) rowFor(te *tabEntry) (tabRow, bool) {
+	if te.uniq != 0 {
+		if r, ok := ct.rows["#"+strconv.FormatInt(te.uniq, 10)]; ok {
+			return r, true
+		}
+	}
+	name := cmp.Or(te.bedrock, te.name)
+	if r, ok := ct.rows[name]; ok {
+		return r, true
+	}
+	r, ok := ct.rows[option("name_prefix", "")+name]
+	return r, ok
+}
+
 // dressTab gives an entry the server's words for it, when they changed.
 func (p *Player) dressTab(te *tabEntry) {
-	name := te.bedrock
-	if name == "" {
-		name = te.name
-	}
-	r, ok := p.tabs.rows[name]
+	r, ok := p.tabs.rowFor(te)
 	if !ok || !te.sent || te.dress == r {
 		return
 	}

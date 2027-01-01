@@ -49,6 +49,8 @@ type Remote struct {
 	testOut []packet.Packet
 	// jpack is the Java pack converted from the server's resource packs (packs.go; nil: none).
 	jpack *javaPack
+	// placed is how small custom blocks are drawn, by palette index (crab_blocks.go).
+	placed map[uint32]placedLook
 	// offhandLast is the offhand item last announced to the server (offhand.go; p.mu).
 	offhandLast protocol.ItemInstance
 	offhandSent bool
@@ -129,6 +131,9 @@ func (p *Player) dialRemote(target string) (*Remote, error) {
 		p.send(latest.ClientboundPlaySetActionBarText, w)
 	}
 	r.jpack = p.javaPackFor(conn, gd, pal) // packs.go: before the palette is used
+	if jp := r.jpack; jp != nil && len(jp.res.Placed) > 0 && jp.res.Hollow < len(jp.state) {
+		r.placed = placedLooks(pal, jp.res, jp.state[jp.res.Hollow])
+	}
 	if pal.Custom > 0 || pal.Unmapped > 0 {
 		r.log.Info("blocks without a Java equivalent", "custom", pal.Custom, "customShownAs", blocks.CustomStandIn,
 			"unmappedStates", pal.Unmapped, "unmappedShownAs", "minecraft:stone")

@@ -35,6 +35,8 @@ type customItem struct {
 	useAnim    int32   // Java ItemUseAnimation: 1 eat, 2 drink; 0 not consumable
 	useSeconds float32 // how long a use takes
 	equipSlot  int32   // jitem.EquipSlot*; -1 not wearable
+	cooldown   string  // the category of its cooldown (crab_gaps.go)
+	coolTime   float32 // seconds
 	// The server's own rules, not told to the client as components.
 	digSpeed, attackSpeed float64
 }
@@ -118,8 +120,13 @@ func parseCustomItem(data map[string]any) (customItem, bool) {
 			found = true
 		}
 	}
+	if m := findMap(data, "minecraft:cooldown"); m != nil {
+		c.cooldown, _ = m["category"].(string)
+		s, _ := nbtFloat(m["duration"])
+		c.coolTime = float32(max(0.05, min(s, 3600)))
+	}
 	c.digSpeed, c.attackSpeed = digSpeed(data), taggedAttackSpeed(data, 0)
-	return c, found || c.digSpeed > 0 || c.attackSpeed > 0
+	return c, found || c.digSpeed > 0 || c.attackSpeed > 0 || c.cooldown != ""
 }
 
 // apply sets the components on the paper standing in for the item.
@@ -144,6 +151,9 @@ func (c *customItem) apply(js *jitem.Stack) {
 		// layout (26.4 made the sound optional).
 		js.SetConsumable(&jitem.Consumable{Seconds: c.useSeconds, Animation: c.useAnim,
 			Sound: &jitem.Sound{Name: snd}, Particles: c.useAnim == javaUseEat})
+	}
+	if c.cooldown != "" && js.ID == javaPaper {
+		js.SetUseCooldown(jitem.UseCooldown{Seconds: c.coolTime, Group: cooldownGroup(c.cooldown)})
 	}
 	if c.equipSlot >= 0 {
 		// The pack's equipment asset (packItem, before this) stays: without it the client has

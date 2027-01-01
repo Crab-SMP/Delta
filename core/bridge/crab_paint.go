@@ -14,6 +14,7 @@ import (
 //
 //	{flow #RRGGBB #RRGGBB ...}text{/}   the colours run through the text, as one wave over all lines
 //	{shine #RRGGBB #RRGGBB ...}text{/}  the same, and a light runs over it
+//	{fade #RRGGBB #RRGGBB ...}text{/}   from the first colour to the last, standing still
 //	{pop}text                           the rest of the line lights up when it changes
 //
 // The text starts with its formats (§l bold, §m struck through). Everything else is a line as ever.
@@ -27,7 +28,7 @@ const (
 )
 
 var (
-	paintTag   = regexp.MustCompile(`\{(flow|shine)((?: #[0-9A-Fa-f]{6})+)\}(.*?)\{/\}`)
+	paintTag   = regexp.MustCompile(`\{(flow|shine|fade)((?: #[0-9A-Fa-f]{6})+)\}(.*?)\{/\}`)
 	popLight   = rgb{255, 226, 120}
 	shineLight = rgb{255, 250, 232}
 	codeRGB    = map[byte]rgb{'0': {0, 0, 0}, '1': {0, 0, 170}, '2': {0, 170, 0}, '3': {0, 170, 170}, '4': {170, 0, 0}, '5': {170, 0, 170},
@@ -58,6 +59,7 @@ type paintPart struct {
 	runes        []rune // of a part that moves
 	colours      []rgb
 	shine, pop   bool
+	fade         bool
 	bold, strike text.Flag
 	col          int
 }
@@ -84,7 +86,7 @@ func readPaint(raw string) paintLine {
 	for _, m := range paintTag.FindAllStringSubmatchIndex(s, -1) {
 		plain(s[at:m[0]])
 		at = m[1]
-		pt := paintPart{shine: s[m[2]:m[3]] == "shine", col: col}
+		pt := paintPart{shine: s[m[2]:m[3]] == "shine", fade: s[m[2]:m[3]] == "fade", col: col}
 		for _, h := range strings.Fields(s[m[4]:m[5]]) {
 			n, _ := strconv.ParseUint(h[1:], 16, 32)
 			pt.colours = append(pt.colours, rgb{float64(n >> 16), float64(n >> 8 & 255), float64(n & 255)})
@@ -102,7 +104,7 @@ func readPaint(raw string) paintLine {
 		pt.runes = []rune(words)
 		col += len(pt.runes)
 		l.parts = append(l.parts, pt)
-		l.moves = true
+		l.moves = l.moves || !pt.fade
 	}
 	plain(s[at:])
 	if pops {
@@ -147,6 +149,9 @@ func (pt *paintPart) flow(row, tick int) []text.Component {
 		}
 		at := float64(pt.col+i)*flowCol + float64(row)*flowRow - float64(tick)*flowSpeed
 		at = (at - math.Floor(at)) * n
+		if pt.fade {
+			at = float64(i) * (n - 1) / float64(max(1, len(pt.runes)-1))
+		}
 		from := int(at) % len(pt.colours)
 		c := pt.colours[from].to(pt.colours[(from+1)%len(pt.colours)], at-math.Floor(at))
 		if pt.shine {

@@ -23,7 +23,7 @@ import (
 )
 
 // Version changes when the converter's output changes (part of the conversion cache key).
-const Version = 1037
+const Version = 1038
 
 // The resource pack formats of Java 26.2 (88) to 26.4 (104), and of 1.21.4 (46), the oldest client
 // whose item definitions can do what the converted ones do (Input.OldClients).
@@ -155,6 +155,8 @@ type Result struct {
 	HiddenRiding map[string]bool
 	ItemEquip    map[string]Equip  // wearable custom item id -> slot and equipment asset
 	Blocks       map[string]int    // custom block name -> index in Input.Slots
+	Placed       map[string]Placed // custom block name -> its display (crab_placed.go)
+	Hollow       int               // the slot of the empty block those stand in
 	Entities     map[string]Entity // custom entity identifier -> model
 	// StandIns are the custom entities shown as a Java entity of their (vanilla) shape.
 	StandIns map[string]StandIn
@@ -265,6 +267,7 @@ type builder struct {
 	texDone     map[string]texInfo // source path + kind -> Java texture
 	usedSafe    map[string]bool
 	blockStates map[string]map[string]string // Java block -> state key -> model
+	hollowSlot  int                          // 1 + the slot of crab_placed.go's empty block
 
 	attMain   map[string]*attachable   // item -> its attachable
 	attSub    map[string][]*attachable // item -> attachables in subpacks

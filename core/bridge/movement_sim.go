@@ -65,7 +65,7 @@ func (p *Player) javaInput() javaphys.Input {
 		return v
 	}
 	return javaphys.Input{Move: [2]float64{on(keyLeft, keyRight), on(keyForward, keyBackward)}, Yaw: m.yaw, Pitch: m.pitch,
-		Jump: m.keys&keyJump != 0, Shift: m.keys&keyShift != 0, Sprint: m.sprinting, Using: m.use.cli, Solids: m.solids.java}
+		Jump: m.keys&keyJump != 0 && p.jumpStrength() > 0, Shift: m.keys&keyShift != 0, Sprint: m.sprinting, Using: m.use.cli, Solids: m.solids.java}
 }
 
 // start puts both players at a place, at rest.

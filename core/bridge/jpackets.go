@@ -200,7 +200,7 @@ func (p *Player) sendAbilities(mode int32, mayFly, flying bool, flySpeed float32
 	w := p.pk()
 	w.Byte(flags)
 	w.Float32(flySpeed)
-	w.Float32(float32(javaWalk * p.mv.pace.sent())) // walking speed (field of view)
+	w.Float32(float32(p.viewSpeed())) // walking speed (field of view)
 	p.send(latest.ClientboundPlayPlayerAbilities, w)
 }
 
