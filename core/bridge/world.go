@@ -28,6 +28,9 @@ type ChunkPos [2]int32
 // Java client once complete. A column goes to Java only once all its sub chunks are in: the client
 // never gets a chunk with holes to fall through. One World per Bedrock dimension the player is in.
 type World struct {
+	// wants are the sub chunks to ask for (subchunk.go).
+	wants []subWant
+
 	pal  *blocks.Palette
 	reg  blocks.Registry
 	bdim int32      // Bedrock dimension id

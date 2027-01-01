@@ -55,6 +55,7 @@ func (r *Remote) startLoading() {
 				return
 			case <-t.C:
 				r.loadingInput(r.load.at, false)
+				r.cache.flush(r.write)
 			}
 		}
 	}, nil)

@@ -456,6 +456,8 @@ func (p *Player) tick() {
 	p.sendChunkBatch()
 	if p.rem != nil {
 		p.releaseTeleport()
+		p.rem.cache.flush(p.Write)
+		p.flushSubChunks()
 		if p.rem.load.on {
 			p.loadingTick() // loading.go
 		} else {

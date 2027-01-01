@@ -36,19 +36,50 @@ type chunkStats struct {
 	results                                                                                [8]atomic.Int64
 }
 
-// requestSubChunks asks for the sub chunks (absolute Ys) of the column at pos.
+// subChunksPerTick is the most sub chunks the game asks for in a tick: three columns.
+const subChunksPerTick = 72
+
+// subWant is a column whose sub chunks are still to be asked for.
+type subWant struct {
+	pos ChunkPos
+	ys  []int8
+}
+
+// requestSubChunks asks for the sub chunks (absolute Ys) of the column at pos, with the next
+// ticks' requests (flushSubChunks).
 func (p *Player) requestSubChunks(pos ChunkPos, ys []int8) {
+	p.world.wants = append(p.world.wants, subWant{pos, ys})
+}
+
+// flushSubChunks sends this tick's SubChunkRequest, as the game does: one packet, from the
+// player's own column, with a few columns in it. One request for every column, hundreds at once
+// after a join, got players disconnected by a proxy. p.mu is held.
+func (p *Player) flushSubChunks() {
 	w := p.world
-	base := int8(w.r[0] >> 4)
-	offsets := make([]protocol.SubChunkOffset, 0, len(ys))
-	for _, y := range ys {
-		offsets = append(offsets, protocol.SubChunkOffset{0, y - base, 0})
+	if w == nil || len(w.wants) == 0 {
+		return
 	}
-	p.Write(&packet.SubChunkRequest{
-		Dimension: w.bdim,
-		Position:  protocol.SubChunkPos{pos[0], int32(base), pos[1]},
-		Offsets:   offsets,
-	})
+	base := protocol.SubChunkPos{int32(mfloor(p.self.pos[0])) >> 4, 0, int32(mfloor(p.self.pos[2])) >> 4}
+	near := func(pos ChunkPos) bool {
+		dx, dz := pos[0]-base[0], pos[1]-base[2]
+		return dx >= -128 && dx <= 127 && dz >= -128 && dz <= 127
+	}
+	if first := w.wants[0].pos; !near(first) {
+		base[0], base[2] = first[0], first[1]
+	}
+	var offsets []protocol.SubChunkOffset
+	n := 0
+	for _, want := range w.wants {
+		if !near(want.pos) || n != 0 && len(offsets)+len(want.ys) > subChunksPerTick {
+			break
+		}
+		for _, y := range want.ys {
+			offsets = append(offsets, protocol.SubChunkOffset{int8(want.pos[0] - base[0]), y, int8(want.pos[1] - base[2])})
+		}
+		n++
+	}
+	w.wants = w.wants[n:]
+	p.Write(&packet.SubChunkRequest{Dimension: w.bdim, Position: base, Offsets: offsets})
 }
 
 // handleSubChunk fills the columns of a SubChunk answer in.

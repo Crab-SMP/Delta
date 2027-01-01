@@ -12,13 +12,21 @@ func TestBlobCache(t *testing.T) {
 	var c blobCache
 	var sent, got []packet.Packet
 	feed := func(pk packet.Packet) {
-		c.feed(pk, func(p packet.Packet) { sent = append(sent, p) }, func(p packet.Packet) { got = append(got, p) })
+		c.feed(pk, func(p packet.Packet) { got = append(got, p) })
 	}
 
 	// A chunk with one blob missing waits, and a block change after it keeps its place.
 	feed(&packet.LevelChunk{CacheEnabled: true, BlobHashes: []uint64{1, 2}, RawPayload: []byte{0}})
 	feed(&packet.UpdateBlock{})
 	feed(&packet.Text{}) // not part of the world: passes
+	// A second chunk naming the same blobs asks for nothing more; one packet says it all.
+	send := func(p packet.Packet) { sent = append(sent, p) }
+	c.answer([]uint64{2, 1})
+	c.flush(send)
+	c.flush(send)
+	if len(sent) != 1 {
+		t.Fatalf("sent %d status packets", len(sent))
+	}
 	if st := sent[0].(*packet.ClientCacheBlobStatus); !slices.Equal(st.MissHashes, []uint64{1, 2}) || len(st.HitHashes) != 0 {
 		t.Fatalf("status %+v", st)
 	}
@@ -45,6 +53,7 @@ func TestBlobCache(t *testing.T) {
 	sent, got = nil, nil
 	feed(&packet.SubChunk{CacheEnabled: true, SubChunkEntries: []protocol.SubChunkEntry{
 		{BlobHash: protocol.Option(uint64(1)), RawPayload: protocol.Option([]byte("be"))}}})
+	c.flush(send)
 	if st := sent[0].(*packet.ClientCacheBlobStatus); !slices.Equal(st.HitHashes, []uint64{1}) || len(st.MissHashes) != 0 {
 		t.Fatalf("status %+v", st)
 	}

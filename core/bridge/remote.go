@@ -171,6 +171,17 @@ func (p *Player) dialWatched(ctx context.Context, target string, seen func(int))
 	if seen != nil {
 		d.PacketFunc = func(_ packet.Header, payload []byte, _, _ net.Addr) { seen(len(payload)) }
 	}
+	if dir := os.Getenv("BEACON_PLUGIN_DATA"); traceOn() {
+		if pl := newPacketLog(dir, p.name); pl != nil {
+			prev := d.PacketFunc
+			d.PacketFunc = func(h packet.Header, payload []byte, src, dst net.Addr) {
+				if prev != nil {
+					prev(h, payload, src, dst)
+				}
+				pl.add(h.PacketID, payload, src)
+			}
+		}
+	}
 	lg := p.login
 	if lg == nil {
 		lg = &BedrockLogin{}
@@ -372,7 +383,7 @@ func (r *Remote) readLoop() {
 				p.dispatchBedrock(pk) // through the cache already, which may hold later ones still
 				return
 			}
-			r.cache.feed(pk, p.Write, p.dispatchBedrock)
+			r.cache.feed(pk, p.dispatchBedrock)
 		}) || !current {
 			r.close("translator stopped")
 			return

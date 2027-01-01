@@ -8,6 +8,7 @@ package bridge
 import (
 	"bytes"
 	"slices"
+	"sync"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
@@ -24,6 +25,30 @@ type blobCache struct {
 	// waiting are the packets from the first that misses a blob on, in the order they came: a
 	// later change to the world must not pass the chunk it changes.
 	waiting []waitingPacket
+
+	// What the server still has to be told, guarded by qmu: flush is called by another goroutine
+	// while a connection loads. asked are the blobs reported missing that have not come.
+	qmu       sync.Mutex
+	miss, hit []uint64
+	asked     map[uint64]bool
+}
+
+// blobStatusMax is the most blobs the game names in one ClientCacheBlobStatus.
+const blobStatusMax = 4095
+
+// flush tells the server about the blobs it named since the last call, in one packet. It is called
+// once a tick, as the game does: one packet for every chunk, a hundred at once after a join, got
+// players disconnected by a proxy.
+func (c *blobCache) flush(send func(packet.Packet)) {
+	c.qmu.Lock()
+	miss := min(len(c.miss), blobStatusMax)
+	hit := min(len(c.hit), blobStatusMax-miss)
+	st := &packet.ClientCacheBlobStatus{MissHashes: c.miss[:miss:miss], HitHashes: c.hit[:hit:hit]}
+	c.miss, c.hit = c.miss[miss:], c.hit[hit:]
+	c.qmu.Unlock()
+	if miss+hit != 0 {
+		send(st)
+	}
 }
 
 type waitingPacket struct {
@@ -31,9 +56,10 @@ type waitingPacket struct {
 	need []uint64
 }
 
-// feed takes the server's next packet: send answers the server, handle gets every packet in order,
-// whole. A packet that has to wait is handed over by a later call.
-func (c *blobCache) feed(pk packet.Packet, send, handle func(packet.Packet)) {
+// feed takes the server's next packet: handle gets every packet in order, whole. A packet that has
+// to wait is handed over by a later call. What the server is told about the blobs it named is
+// queued for flush.
+func (c *blobCache) feed(pk packet.Packet, handle func(packet.Packet)) {
 	var need []uint64
 	switch pk := pk.(type) {
 	case *packet.ClientCacheMissResponse:
@@ -57,9 +83,12 @@ func (c *blobCache) feed(pk packet.Packet, send, handle func(packet.Packet)) {
 	case *packet.ChangeDimension:
 		// The chunks still waited for belong to the dimension left behind.
 		c.waiting = nil
+		c.qmu.Lock()
+		c.asked = nil
+		c.qmu.Unlock()
 	}
 	if len(need) != 0 {
-		c.answer(need, send)
+		c.answer(need)
 	}
 	if len(need) == 0 && (len(c.waiting) == 0 || !changesWorld(pk)) {
 		handle(pk)
@@ -79,20 +108,23 @@ func changesWorld(pk packet.Packet) bool {
 	return false
 }
 
-// answer tells the server which of the blobs it named are held and which to send.
-func (c *blobCache) answer(need []uint64, send func(packet.Packet)) {
-	st := &packet.ClientCacheBlobStatus{}
+// answer queues which of the blobs the server named are held and which to send.
+func (c *blobCache) answer(need []uint64) {
+	c.qmu.Lock()
+	defer c.qmu.Unlock()
 	for _, h := range need {
-		if slices.Contains(st.HitHashes, h) || slices.Contains(st.MissHashes, h) {
-			continue
-		}
 		if _, ok := c.blobs[h]; ok {
-			st.HitHashes = append(st.HitHashes, h)
-		} else {
-			st.MissHashes = append(st.MissHashes, h)
+			if !slices.Contains(c.hit, h) {
+				c.hit = append(c.hit, h)
+			}
+		} else if !c.asked[h] {
+			if c.asked == nil {
+				c.asked = map[uint64]bool{}
+			}
+			c.asked[h] = true
+			c.miss = append(c.miss, h)
 		}
 	}
-	send(st)
 }
 
 func (c *blobCache) keep(h uint64, data []byte) {
@@ -102,6 +134,9 @@ func (c *blobCache) keep(h uint64, data []byte) {
 	if c.blobs == nil {
 		c.blobs = map[uint64][]byte{}
 	}
+	c.qmu.Lock()
+	delete(c.asked, h)
+	c.qmu.Unlock()
 	c.blobs[h] = bytes.Clone(data)
 	c.order = append(c.order, h)
 	c.size += len(data)

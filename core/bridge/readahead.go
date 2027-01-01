@@ -51,7 +51,7 @@ func startReadAhead(conn *minecraft.Conn, cache *blobCache) *readAhead {
 				answerLatency(l, func(pk packet.Packet) { _ = conn.WritePacket(pk) })
 				continue
 			}
-			cache.feed(pk, func(pk packet.Packet) { _ = conn.WritePacket(pk) }, a.keep)
+			cache.feed(pk, a.keep)
 		}
 	}, nil)
 	return a
