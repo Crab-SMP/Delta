@@ -22,6 +22,8 @@ type itemUse struct {
 	refused  string // the item the server last did not let be used
 	off      bool   // it is the off hand's (crab_offhand.go)
 	start    bool   // the next input says that an off hand's use starts
+	let      uint64 // the input before the client let go, until the server's flag ends too
+	again    int    // times the release was sent once more
 }
 
 const (
@@ -42,7 +44,7 @@ func (p *Player) useSent(name string) {
 	if m.use.srv {
 		return // the client keeps asking while the key is held
 	}
-	m.use.sent, m.use.name = m.tick, name
+	m.use.sent, m.use.name, m.use.let, m.use.again = m.tick, name, 0, 0
 	if name == "minecraft:firework_rocket" && m.sim.srv.Gliding {
 		// It pushes from the next input on. How long, the server says soon (serverBoosts).
 		m.sim.srv.BoostTicks = max(m.sim.srv.BoostTicks, boostGuess)
@@ -64,6 +66,7 @@ func (p *Player) useReleased(riptide int) {
 		}
 	}
 	m.use.srv, m.use.cli, m.use.asked, m.use.sent = false, false, false, 0
+	m.use.let, m.use.again = max(m.tick, 1), 0
 }
 
 // skyAbove reports whether nothing solid is over the player, so that rain gets to it.

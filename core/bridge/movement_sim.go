@@ -195,6 +195,7 @@ func (p *Player) serverTick(in bdsphys.Input) mgl64.Vec3 {
 	in.Motion, in.Teleport = s.motion, s.teleport
 	s.motion, s.teleport = nil, nil
 	in.Riptide, s.riptide = s.riptide, 0
+	p.releaseTick()
 	if p.useTick(); m.use.srv {
 		in.UseModifier = bdsphys.UseDefault
 	}

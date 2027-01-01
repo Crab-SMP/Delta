@@ -32,6 +32,8 @@ type useState struct {
 	eaten      int
 	lastHeld   bslot
 	off        bool // usedown off: the off hand
+	both       bool // usedown both: as a client does it, the main hand is asked first
+	tap        int  // usetap: let go after that many ticks
 }
 
 func (u *useState) slot() int {
@@ -60,7 +62,8 @@ func init() {
 	packetHooks = append(packetHooks, usePacket)
 	extraSteps["usedown"] = func(b *bot, a []string) time.Duration {
 		b.mu.Lock()
-		buse.down, buse.sends, buse.eaten, buse.off = true, 0, 0, invArg(a, 1) == "off"
+		buse.both, buse.tap = invArg(a, 1) == "both", invAtoi(a, 2)
+		buse.down, buse.sends, buse.eaten, buse.off = true, 0, 0, invArg(a, 1) == "off" || buse.both
 		buse.lastHeld = binv.inv[buse.slot()]
 		b.mu.Unlock()
 		return 0
@@ -96,6 +99,9 @@ func useTick(b *bot) {
 		u.delay--
 	}
 	held := binv.inv[u.slot()]
+	if u.tap > 0 && u.using && u.ticksUsing+1 >= u.tap {
+		u.down, u.tap = false, 0
+	}
 	// The held stack shrinking is an item used up (the server's slot update or the client's own
 	// finish on event 9).
 	if !u.lastHeld.empty() && (held.id == u.lastHeld.id && held.n < u.lastHeld.n || held.empty()) {
@@ -126,6 +132,14 @@ func useTick(b *bot) {
 		hand := int32(0)
 		if u.off {
 			hand = 1
+		}
+		if main := binv.inv[36+binv.held]; u.both && !main.empty() {
+			m := &wire.Writer{}
+			m.VarInt(0)
+			m.VarInt(binv.nextSeq())
+			m.Float32(b.yaw)
+			m.Float32(b.pitch)
+			b.write(latest.ServerboundPlayUseItem, m)
 		}
 		w.VarInt(hand)
 		w.VarInt(binv.nextSeq())

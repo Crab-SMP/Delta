@@ -284,19 +284,7 @@ func init() {
 		}
 		w := p.win
 		w.held = slot
-		// A vanilla client sends the held item without its stack network id (hasNetId false).
-		// Geyser's MobEquipment reader (CodecProcessor.fakeItemDescriptorRead) still expects the
-		// pre-26.40 net id variant VarInt after hasNetId, so it read the zig-zag net id as that
-		// variant and kicked with "Invalid packet received!" for any id but 0 and +-1.
-		item := w.auth[slotKey{protocol.ContainerHotBar, byte(slot)}]
-		item.StackNetworkID = 0
-		p.Write(&packet.MobEquipment{
-			EntityRuntimeID: p.rem.gd.EntityRuntimeID,
-			NewItem:         item,
-			InventorySlot:   byte(slot),
-			HotBarSlot:      byte(slot),
-			WindowID:        protocol.WindowIDInventory,
-		})
+		p.tellHeld()
 		return nil
 	})
 	OnJava(latest.ServerboundPlayContainerClick, func(p *Player, r *wireReader) error {
@@ -1118,4 +1106,23 @@ func (w *Windows) describeInventory() string {
 		fmt.Fprintf(&b, "%d/%d:%s; ", k.c, k.s, w.p.describeStack(w.auth[k].Stack))
 	}
 	return b.String()
+}
+
+// tellHeld tells the server which slot the player holds.
+func (p *Player) tellHeld() {
+	w := p.win
+	slot := w.held
+	// A vanilla client sends the held item without its stack network id (hasNetId false).
+	// Geyser's MobEquipment reader (CodecProcessor.fakeItemDescriptorRead) still expects the
+	// pre-26.40 net id variant VarInt after hasNetId, so it read the zig-zag net id as that
+	// variant and kicked with "Invalid packet received!" for any id but 0 and +-1.
+	item := w.auth[slotKey{protocol.ContainerHotBar, byte(slot)}]
+	item.StackNetworkID = 0
+	p.Write(&packet.MobEquipment{
+		EntityRuntimeID: p.rem.gd.EntityRuntimeID,
+		NewItem:         item,
+		InventorySlot:   byte(slot),
+		HotBarSlot:      byte(slot),
+		WindowID:        protocol.WindowIDInventory,
+	})
 }

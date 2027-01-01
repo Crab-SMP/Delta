@@ -57,8 +57,14 @@ func (p *Player) selfUsing(using bool) {
 	used, _ := p.inUse()
 	held := p.itemName(used.Stack.NetworkID)
 	p.log.Debug("own item use", "using", using, "held", held)
-	if !using && useOnRelease[held] {
-		return
+	switch {
+	case !using:
+		p.mv.use.let = 0
+		if useOnRelease[held] {
+			return
+		}
+	case p.mv.use.let != 0:
+		return // a short press: the client has let go by now and would draw once more
 	}
 	p.sendUsingFlags(using)
 }

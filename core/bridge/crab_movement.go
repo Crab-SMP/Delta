@@ -235,6 +235,7 @@ func (p *Player) easeClient(w *moveWorld) {
 	m.stats.moved++
 	s.arc = 0
 	d = apart(&b, ji.Shift)
+	m.stats.step = max(m.stats.step, d.Len())
 	// A step counted from where the client is lands wherever it is by then. Down it may land in the floor, and a Java
 	// player inside of a block falls through it: so a step is only ever sideways, and into free space.
 	step := mgl64.Vec3{d[0], 0, d[2]}
@@ -251,7 +252,7 @@ func (p *Player) easeClient(w *moveWorld) {
 // apart from a lagging client.
 type moveStats struct {
 	inputs, follow, moved, placed, corrected, pushed, jumps, broken, refused int
-	worst                                                                    float64
+	worst, step                                                              float64
 }
 
 const statsEvery = 600 // inputs
@@ -271,7 +272,7 @@ func (p *Player) countMove() {
 	}
 	if c.moved+c.placed+c.corrected+c.refused+c.jumps > 0 || c.follow > statsEvery/10 {
 		p.log.Info("movement", "moved", c.moved, "placed", c.placed, "corrected", c.corrected, "pushed", c.pushed, "late_jumps", c.jumps,
-			"unknown_ground", c.follow, "apart", math.Round(c.worst*100)/100, "lag_ticks", m.lagTicks()+1, "broken", c.broken, "refused", c.refused)
+			"unknown_ground", c.follow, "apart", math.Round(c.worst*100)/100, "step", math.Round(c.step*100)/100, "lag_ticks", m.lagTicks()+1, "broken", c.broken, "refused", c.refused)
 	}
 	*c = moveStats{}
 }

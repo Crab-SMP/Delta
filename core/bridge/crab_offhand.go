@@ -51,6 +51,39 @@ func (p *Player) useOffItem() {
 	p.useSent(name)
 }
 
+// releaseUse tells the server that the client let go of the item in use. For the off hand the slot is the off hand's own
+// one, 0: with the hotbar's it was taken only while the first slot was held, and with any other the server went on using
+// the item and held its player at that speed until the next use.
+func (p *Player) releaseUse() {
+	w, u := p.win, &p.mv.use
+	used, hand := p.inUse()
+	slot := w.held
+	if u.off && u.again != 2 {
+		slot = 0
+	}
+	p.Write(&packet.InventoryTransaction{TransactionData: &protocol.ReleaseItemTransactionData{
+		ActionType:   protocol.ReleaseItemActionRelease,
+		HotBarSlot:   int32(slot),
+		HeldItem:     used,
+		HeadPosition: vec32(p.eyePos()),
+		Hand:         hand,
+	}})
+}
+
+const releaseTries = 3
+
+// releaseTick lets go once more when the server still says its player uses an item that the client let go of.
+func (p *Player) releaseTick() {
+	m := &p.mv
+	u := &m.use
+	if u.let == 0 || u.srv || !p.self.usingItem || m.tick-u.let <= m.srvLag+useWait || u.again >= releaseTries {
+		return
+	}
+	u.let, u.again = m.tick, u.again+1
+	p.log.Info("the server still uses an item that was let go", "try", u.again, "off", u.off, "held", p.win.held, "item", u.name)
+	p.releaseUse()
+}
+
 // entityItems are items that do something to an entity. Only those are told for the off hand: a click with the main
 // hand alone opens an NPC's menu, and a second click for the off hand would open it again.
 var entityItems = map[string]bool{"name_tag": true, "lead": true, "shears": true, "bucket": true, "water_bucket": true, "bowl": true, "saddle": true,

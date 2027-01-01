@@ -116,6 +116,83 @@ func TestOffHandBow(t *testing.T) {
 	}
 }
 
+// The server takes the end of an off hand's use only with slot 0, whatever slot is held. When it says that the use goes
+// on, it is told again.
+func TestOffHandLetGo(t *testing.T) {
+	p, _ := movePlayer(t)
+	p.win = newWindows(p)
+	p.win.held = 5
+	give(p, slotKey{protocol.ContainerOffhand, 0}, "minecraft:bow", 32)
+	says := func(using bool) {
+		var flags int64
+		if using {
+			flags = 1 << protocol.EntityDataFlagUsingItem
+		}
+		p.selfMetadata(protocol.EntityMetadata{protocol.EntityDataKeyFlags: flags}, p.mv.tick)
+	}
+	released := func() (slots []int32) {
+		for _, pk := range p.rem.testOut {
+			if tr, ok := pk.(*packet.InventoryTransaction); ok {
+				if r, ok := tr.TransactionData.(*protocol.ReleaseItemTransactionData); ok {
+					slots = append(slots, r.HotBarSlot)
+				}
+			}
+		}
+		p.rem.testOut = nil
+		return slots
+	}
+	stand := func(n int) {
+		for range n {
+			tick(t, p, 0, mgl64.Vec3{0.5, 64, 0.5}, 0, 0, true)
+		}
+	}
+	use(t, p, 1)
+	stand(2)
+	says(true)
+	stand(10)
+	p.rem.testOut = nil
+	p.playerAction(releaseUse, protocol.BlockPos{}, 0)
+	if got := released(); len(got) != 1 || got[0] != 0 {
+		t.Fatalf("let go with the slots %v", got)
+	}
+	stand(3)
+	says(false)
+	stand(60)
+	if got := released(); len(got) != 0 {
+		t.Errorf("let go again with %v though the server had ended it", got)
+	}
+	use(t, p, 1)
+	stand(2)
+	says(true)
+	stand(10)
+	p.playerAction(releaseUse, protocol.BlockPos{}, 0)
+	released()
+	stand(100)
+	if got := released(); len(got) != releaseTries || got[0] != 0 || got[1] != 5 {
+		t.Errorf("the server went on, let go again with %v", got)
+	}
+	// Pressed so shortly that the server's word comes after the end: the client does not draw again.
+	use(t, p, 1)
+	p.playerAction(releaseUse, protocol.BlockPos{}, 0)
+	says(false)
+	p.playerAction(releaseUse, protocol.BlockPos{}, 0)
+	p.java.out = nil
+	says(true)
+	for _, o := range p.java.out {
+		if o.id == latest.ClientboundPlaySetEntityData {
+			t.Error("the client is told to draw a bow it has let go of")
+		}
+	}
+	// The main hand names the slot held.
+	give(p, slotKey{protocol.ContainerHotBar, 5}, "minecraft:bow", 33)
+	use(t, p, 0)
+	p.rem.testOut = nil
+	p.playerAction(releaseUse, protocol.BlockPos{}, 0)
+	if got := released(); len(got) != 1 || got[0] != 5 {
+		t.Errorf("the main hand let go with %v", got)
+	}
+}
+
 func TestCooldownArmourLocks(t *testing.T) {
 	p, take := fixPlayer(t)
 	p.rem.gd.Items = []protocol.ItemEntry{{Name: "minecraft:diamond_chestplate", RuntimeID: 41}}
