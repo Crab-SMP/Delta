@@ -150,6 +150,7 @@ func (p *Player) addModelActor(pk *packet.AddActor) {
 	if !p.trackEntity(e) {
 		return
 	}
+	p.applyProps(e, pk.EntityProperties) // its render controllers ask for them
 	me := &modelEntity{m: m, scale: 1, script: 1, w: 0.6, h: 1.8}
 	me.anim = p.newModelAnim(e, m.Anim)
 	p.animEffects(e, me)

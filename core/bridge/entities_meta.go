@@ -284,7 +284,7 @@ func (p *Player) writeEntityData(d dataWriter, e *entity) {
 	}
 	d.byteVal(edSharedFlags, bit(protocol.EntityDataFlagOnFire, 0x01)|bit(protocol.EntityDataFlagSneaking, 0x02)|
 		bit(protocol.EntityDataFlagSprinting, 0x08)|bit(protocol.EntityDataFlagSwimming, 0x10)|
-		hidden|bit(protocol.EntityDataFlagGliding, 0x80))
+		hidden|unseenBit(e)|bit(protocol.EntityDataFlagGliding, 0x80))
 	if v, ok := m[protocol.EntityDataKeyAirSupply].(int16); ok && e.living() {
 		d.intVal(edAirSupply, int32(v))
 	}
@@ -298,7 +298,7 @@ func (p *Player) writeEntityData(d dataWriter, e *entity) {
 		}
 		always := e.flag(protocol.EntityDataFlagAlwaysShowName) || metaInt(m, protocol.EntityDataKeyAlwaysShowNameTag) != 0
 		// A tag of several lines is a text display instead (mobTag): Java's is one line.
-		d.boolVal(edCustomNameVisible, name != "" && always && !multiLineTag(name))
+		d.boolVal(edCustomNameVisible, name != "" && always && !multiLineTag(name) && !e.unseen())
 	}
 	d.boolVal(edSilent, e.flag(protocol.EntityDataFlagSilent))
 	if kind&(entProjectile) != 0 && e.flags != 0 {
@@ -738,4 +738,12 @@ func (p *Player) fireworkAttached(m protocol.EntityMetadata) (int32, bool) {
 		return 0, false
 	}
 	return p.ents.JavaID(r), true
+}
+
+// unseenBit is the shared flag that hides a stand-in Bedrock does not draw.
+func unseenBit(e *entity) byte {
+	if e.unseen() {
+		return 0x20
+	}
+	return 0
 }

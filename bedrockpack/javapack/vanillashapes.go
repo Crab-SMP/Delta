@@ -75,6 +75,34 @@ type StandIn struct {
 	Slim      bool
 	// Layers are the models drawn over a mannequin under conditions (layers.go).
 	Layers []Layer
+	// Unseen: the entity's file draws nothing (no render controller or no texture): a text, a
+	// seat. Show is the Molang under which it draws ("": always).
+	Unseen bool
+	Show   string
+}
+
+// drawnWhen is when the entity d draws itself: never (unseen), under a condition, or always ("").
+// Controllers that only outline or mask it do not count.
+func (b *builder) drawnWhen(d *entityDef) (when string, unseen bool) {
+	if len(d.textures) == 0 || len(d.renderControllers) == 0 {
+		return "", true
+	}
+	var conds []string
+	for _, raw := range d.renderControllers {
+		name, cond, ok := namedEntry(raw)
+		if !ok {
+			continue
+		}
+		var rc rcDef // one of the game's own controllers is not in the packs: it draws
+		if data, found := b.renderControllers()[name]; found && json.Unmarshal(data, &rc) == nil && b.special(d, &rc) {
+			continue
+		}
+		if cond == "" {
+			return "", false
+		}
+		conds = append(conds, "("+cond+")")
+	}
+	return strings.Join(conds, " || "), false
 }
 
 // vanillaShape handles an entity whose geometry is not in the packs. It returns the geometry to
@@ -92,6 +120,7 @@ func (b *builder) vanillaShape(d *entityDef, geoID string, texPath *string) (g *
 	}
 	if shape.skin {
 		st := StandIn{Java: shape.java, Slim: shape.slim, SkinIndex: index}
+		st.Show, st.Unseen = b.drawnWhen(d)
 		for _, p := range paths {
 			id := ""
 			if own(p) {
@@ -113,7 +142,9 @@ func (b *builder) vanillaShape(d *entityDef, geoID string, texPath *string) (g *
 			return g, true
 		}
 	}
-	b.res.StandIns[d.id] = StandIn{Java: shape.java}
+	st := StandIn{Java: shape.java}
+	st.Show, st.Unseen = b.drawnWhen(d)
+	b.res.StandIns[d.id] = st
 	b.res.Stats.StandIns++
 	return nil, true
 }

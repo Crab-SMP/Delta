@@ -154,7 +154,8 @@ func (p *Player) updateMobTag(e *entity) {
 	}
 	name := strings.TrimRight(shownName(e, e.meta), "\n")
 	always := e.flag(protocol.EntityDataFlagAlwaysShowName) || metaInt(e.meta, protocol.EntityDataKeyAlwaysShowNameTag) != 0
-	if !multiLineTag(name) || !always || e.flag(protocol.EntityDataFlagInvisible) {
+	// An unseen stand-in is hidden on Java, and its own name with it: the tag rides it instead.
+	if name == "" || !multiLineTag(name) && !e.unseen() || !always || e.flag(protocol.EntityDataFlagInvisible) {
 		p.removeTagDisplay(e, true)
 		return
 	}

@@ -131,7 +131,8 @@ func (p *Player) addActor(pk *packet.AddActor) {
 		// A custom actor with a vanilla shape is the Java entity of that shape.
 		t, stand, ok = p.standInFor(pk.EntityType)
 	}
-	if !ok && p.addTextActor(pk) {
+	// A stand-in with nothing to draw or aim at (a floating text, a seat) is its name tag only.
+	if (!ok || stand != nil && stand.def.Unseen && noBox(pk.EntityMetadata)) && p.addTextActor(pk) {
 		return
 	}
 	if !ok || t.java == "" {

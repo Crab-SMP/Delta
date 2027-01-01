@@ -66,3 +66,31 @@ func TestVanillaShapes(t *testing.T) {
 		t.Fatalf("slim: %+v", st)
 	}
 }
+
+// A stand-in says when the entity draws nothing: no controller at all, or one under a condition.
+func TestStandInUnseen(t *testing.T) {
+	entity := func(id, rcs string) []byte {
+		return []byte(`{"format_version":"1.10.0","minecraft:client_entity":{"description":{"identifier":"t:` + id + `",
+			"textures":{"default":"textures/entity/steve"},"geometry":{"default":"geometry.humanoid"},"render_controllers":` + rcs + `}}}`)
+	}
+	z := zipOf(t, map[string][]byte{
+		"manifest.json":      []byte(`{"header":{"name":"T"}}`),
+		"entity/seat.json":   entity("seat", `[]`),
+		"entity/podium.json": entity("podium", `[{"controller.render.default":"!q.property('t:skin')"}]`),
+		"entity/npc.json":    entity("npc", `["controller.render.default"]`),
+	})
+	s, err := ReadSource(bytes.NewReader(z), int64(len(z)), "u", "1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Convert(&Input{Packs: []*Source{s}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.StandIns["t:seat"].Unseen || res.StandIns["t:npc"].Unseen || res.StandIns["t:npc"].Show != "" {
+		t.Fatalf("%+v", res.StandIns)
+	}
+	if st := res.StandIns["t:podium"]; st.Unseen || st.Show != "(!q.property('t:skin'))" {
+		t.Fatalf("%+v", st)
+	}
+}

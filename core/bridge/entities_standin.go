@@ -36,6 +36,27 @@ type standIn struct {
 	def  *javapack.StandIn
 	skin int // index into def.Skins sent (-1: none yet)
 	expr *molang.Expr
+	show *molang.Expr // when the entity draws itself; nil: always
+}
+
+// unseen reports a custom actor standing in that Bedrock draws nothing of now (only its name
+// shows): nothing to draw in its file, a condition of the file, or size 0.
+func (e *entity) unseen() bool {
+	st := e.stand
+	if st == nil {
+		return false
+	}
+	if s, ok := e.meta[protocol.EntityDataKeyScale].(float32); ok && s == 0 {
+		return true
+	}
+	return st.def.Unseen || st.show != nil && st.show.Eval(molang.NewEnv(e, e.rid)) == 0
+}
+
+// noBox reports actor metadata with nothing to aim at.
+func noBox(meta protocol.EntityMetadata) bool {
+	s, scaled := meta[protocol.EntityDataKeyScale].(float32)
+	w, sized := meta[protocol.EntityDataKeyWidth].(float32)
+	return scaled && s == 0 || sized && w <= 0.1
 }
 
 var (
@@ -77,6 +98,11 @@ func (p *Player) standInFor(typ string) (entityType, *standIn, bool) {
 	if def.SkinIndex != "" {
 		if x, err := molang.Compile(def.SkinIndex, nil); err == nil && x.Known() {
 			st.expr = x
+		}
+	}
+	if def.Show != "" {
+		if x, err := molang.Compile(def.Show, nil); err == nil && x.Known() {
+			st.show = x
 		}
 	}
 	return t, st, true
