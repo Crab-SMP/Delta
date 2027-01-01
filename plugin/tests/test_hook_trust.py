@@ -128,6 +128,16 @@ def run():
     h.on_packet_receive(FakeEvent(0x01, "203.0.113.7", b"x"))
     results.append(("outside+secret -> not staged", len(h._shim.staged) == 0 and len(h._shim.cleared) == 1))
 
+    # 4b. one of this machine's own addresses + secret -> STAGED as Java (how NetherNet to 127.0.0.1 shows up)
+    h = make_hook(good_parse(SECRET))
+    h._local = {"198.51.100.4"}
+    seen = []
+    h.on_login = lambda *a: seen.append(a)
+    h.on_packet_receive(FakeEvent(0x01, "198.51.100.4", b"x"))
+    results.append(("own address+secret -> staged, Java", len(h._shim.staged) == 1 and seen == [("Prem", "2535000000000001", True, True)]))
+    h.on_packet_receive(FakeEvent(0x01, "203.0.113.7", b"x"))
+    results.append(("outside+secret -> reported, neither Java nor trusted", seen[1:] == [("Prem", "2535000000000001", False, False)]))
+
     # 5. loopback IPv6 ::1 + secret -> STAGED
     h = make_hook(good_parse(SECRET))
     h.on_packet_receive(FakeEvent(0x01, "::1", b"x"))

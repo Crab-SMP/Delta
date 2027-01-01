@@ -2,7 +2,7 @@ package bridge
 
 import (
 	"context"
-	"strings"
+	"slices"
 	"testing"
 	"time"
 
@@ -27,7 +27,7 @@ func TestLinks(t *testing.T) {
 	if err := b.load(dir); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { b.links, b.online = nil, nil })
+	t.Cleanup(func() { b.links, b.online, b.wanted = nil, nil, nil })
 	const xuid, client = "2535400000000001", "bbf10b32-9005-4de5-80fb-41d477de0b83"
 	who := JavaPlayer{Name: "Crab", UUID: id}
 	provider := OnlineIdentity{Secret: "s"}
@@ -63,10 +63,30 @@ func TestLinks(t *testing.T) {
 	if err := BedrockSeen(xuid, "New Name", client, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := in(); err == nil || !strings.Contains(err.Error(), "already playing on Bedrock") {
-		t.Errorf("on twice: %v", err)
+	if b.leftBedrock(xuid, 60*time.Millisecond) {
+		t.Error("on twice")
 	}
-	_ = BedrockSeen(xuid, "New Name", client, false)
+	if got := BedrockLeave(); len(got) != 0 {
+		t.Errorf("still sent away after the login gave up: %v", got)
+	}
+	sent := make(chan bool)
+	go func() {
+		defer close(sent)
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			if slices.Equal(BedrockLeave(), []string{xuid}) {
+				_ = BedrockSeen(xuid, "New Name", client, false)
+				return
+			}
+		}
+		t.Error("nobody was asked to leave")
+	}()
+	if l, err := in(); err != nil || l.IdentityData.DisplayName != "New Name" {
+		t.Errorf("the switch to Java: %+v %v", l, err)
+	}
+	<-sent
+	if got := BedrockLeave(); len(got) != 0 {
+		t.Errorf("sent away after the switch: %v", got)
+	}
 	c := &linkBook{}
 	if err := c.load(dir); err != nil || len(c.links) != 1 || c.links[0].Bedrock != "New Name" {
 		t.Errorf("read back: %v %+v", err, c.links)

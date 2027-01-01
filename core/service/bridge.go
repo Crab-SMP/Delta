@@ -239,6 +239,8 @@ func (s *bridgeService) Call(method string, params json.RawMessage) (any, error)
 			return nil, err
 		}
 		return nil, bridge.BedrockSeen(p.XUID, p.Name, p.ID, p.Online)
+	case "bedrock_leave":
+		return bridge.BedrockLeave(), nil
 	case "identity_secret":
 		// The per-start trust secret, for the loopback plugin hook. Empty in offline mode (no
 		// hook needed). Returned only through this in-process call; never logged.

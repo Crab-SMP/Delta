@@ -85,8 +85,9 @@ class IdentityHook:
         # Borrowed: the xuidforward plugin hooked BDS first. This hook then stages only Java
         # players' identities, through xuidforward's own shim, and leaves relayed players to it.
         self._borrowed = False
-        # The names Java players logged in with (editions.py): a login of the same name from elsewhere takes it off.
-        self.java_names: set = set()
+        # editions.py: is told of every login (name, XUID, whether Java, whether from an address logins are trusted from).
+        self.on_login = None
+        self._local = _local_addresses()
 
     def set_proxies(self, sources) -> None:
         """Addresses a Bedrock proxy (Beacon or another relay) logs players in from
@@ -222,12 +223,13 @@ class IdentityHook:
         secret_ok = bool(self._secret) and parsed is not None and hmac.compare_digest(
             self._secret, (parsed.get("nonce") or "").encode("utf-8")
         )
-        # Two kinds of login get an identity: delta's own Java players (loopback and this
+        # Two kinds of login get an identity: delta's own Java players (this machine and this
         # start's secret), and players a trusted Bedrock proxy relays (its address, no secret:
         # the proxy has verified them with Xbox Live and passes their real XUID on).
-        java = loopback and secret_ok
-        if parsed:
-            (self.java_names.add if java else self.java_names.discard)(parsed.get("xname"))
+        # A NetherNet connection to 127.0.0.1 shows up under one of the host's own addresses.
+        java = secret_ok and (loopback or host.split("%", 1)[0].strip("[]") in self._local)
+        if parsed and self.on_login is not None:
+            self.on_login(parsed.get("xname") or "", parsed.get("xuid") or "", java, java or self._from_proxy(host))
         if java:
             source = "java"
         elif self._borrowed:

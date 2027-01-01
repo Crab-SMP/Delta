@@ -3,6 +3,7 @@ package bridge
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,7 +22,11 @@ import (
 //
 // Kept in <data dir>/links.json. The engine decides who may link (codes, a question in the game) and uses the control
 // socket: POST /link. The plugin reports Bedrock players coming and going (BedrockSeen), so a link follows a new
-// gamertag, and one player is never on twice.
+// gamertag.
+//
+// One player is never on twice: joining on one edition takes them off the other. A Java login waits here until the
+// plugin has sent the Bedrock player away (BedrockLeave); a Bedrock login sends the Java player away itself
+// (editions.py).
 
 const linksFile = "links.json"
 
@@ -39,6 +44,7 @@ type linkBook struct {
 	dir    string
 	links  []javaLink
 	online map[string]bool // XUIDs playing on Bedrock now
+	wanted map[string]bool // those of them who are joining on Java and have to leave (BedrockLeave)
 }
 
 var javaLinks linkBook
@@ -107,17 +113,47 @@ type linkAnswer struct {
 	Server string `json:"server_name"`
 }
 
+const switchWait = 10 * time.Second
+
+// leftBedrock waits until the player is no longer on with Bedrock.
+func (b *linkBook) leftBedrock(xuid string, wait time.Duration) bool {
+	defer func() {
+		b.mu.Lock()
+		delete(b.wanted, xuid)
+		b.mu.Unlock()
+	}()
+	for end := time.Now().Add(wait); ; time.Sleep(50 * time.Millisecond) {
+		b.mu.Lock()
+		busy := b.online[xuid]
+		if busy {
+			if b.wanted == nil {
+				b.wanted = map[string]bool{}
+			}
+			b.wanted[xuid] = true
+		}
+		b.mu.Unlock()
+		if !busy || time.Now().After(end) {
+			return !busy
+		}
+	}
+}
+
+// BedrockLeave lists the XUIDs of Bedrock players who are joining on Java now.
+func BedrockLeave() []string {
+	b := &javaLinks
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Collect(maps.Keys(b.wanted))
+}
+
 // login is the login of a linked Java player: the one their Bedrock client sends.
 func (b *linkBook) login(id uuid.UUID, secret string) (*BedrockLogin, error) {
 	l, ok := b.ofJava(id)
 	if !ok {
 		return nil, nil
 	}
-	b.mu.Lock()
-	busy := b.online[l.XUID]
-	b.mu.Unlock()
-	if busy {
-		return nil, fmt.Errorf("§cYou are already playing on Bedrock§r\n\nYour accounts are linked, so only one can be on at a time.\nLeave on Bedrock, wait a few seconds and join again.")
+	if !b.leftBedrock(l.XUID, switchWait) {
+		return nil, fmt.Errorf("§cYou are still playing on Bedrock§r\n\nLeave there and join again.")
 	}
 	return &BedrockLogin{
 		IdentityData: login.IdentityData{DisplayName: l.Bedrock, Identity: l.ClientID, XUID: l.XUID},
