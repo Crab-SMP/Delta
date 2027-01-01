@@ -23,6 +23,7 @@ class Editions:
         self._native = native
         self._java = java_names
         self._logins = {}  # name: whether its last login was a Java one; on_login makes it count
+        self._untagged = set()  # Java players without any tag yet: send_away tries again
         self._quiet = False
         self._thread = threading.get_ident()
         self._later = []  # Bedrock logins that came in on another thread than the server's
@@ -45,6 +46,10 @@ class Editions:
     def send_away(self) -> None:
         while self._later:
             self._to_bedrock(*self._later.pop(0))
+        if self._untagged:
+            for player in self._plugin.server.online_players:
+                if player.name in self._untagged:
+                    self._mark(player)
         try:
             wanted = self._native.call("bedrock_leave")
         except Exception as e:  # noqa: BLE001
@@ -67,9 +72,16 @@ class Editions:
         return player.name in self._java
 
     def _mark(self, player) -> None:
-        java, has = self.is_java(player), TAG in player.scoreboard_tags
+        tags = player.scoreboard_tags
+        java, has = self.is_java(player), TAG in tags
         if java and not has:
-            player.add_scoreboard_tag(TAG)
+            # A player who was never here has no tag record. Adding a tag then makes one without a set, throws, and the
+            # server aborts as soon as it reads the tags itself. So they wait until the server gave them a first tag.
+            if tags:
+                player.add_scoreboard_tag(TAG)
+                self._untagged.discard(player.name)
+            else:
+                self._untagged.add(player.name)
         elif has and not java:
             player.remove_scoreboard_tag(TAG)
 
@@ -101,5 +113,6 @@ class Editions:
 
     @event_handler
     def on_quit(self, event: PlayerQuitEvent) -> None:
+        self._untagged.discard(event.player.name)
         if not self.is_java(event.player):
             self._report(event.player, False)
