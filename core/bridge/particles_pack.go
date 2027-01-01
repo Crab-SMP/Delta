@@ -15,6 +15,9 @@ import (
 // effectRange is how far away effects are drawn: Java clients show particles up to 32 blocks away.
 const effectRange = 32.0
 
+// liveRange is how far those worked out while they play are: a boss fills an arena.
+const liveRange = 64.0
+
 func init() {
 	OnTick(func(p *Player) { p.fx.Tick() })
 	OnReset(func(p *Player, newConn bool) { p.fx.Clear() })
@@ -24,14 +27,18 @@ func init() {
 func (p *Player) effects() *particles.Emitters {
 	p.fx.Set = p.packEffects
 	if p.fx.Show == nil {
-		p.fx.Show = p.showEffect
+		p.fx.Show, p.fx.Sprite = p.showEffect, p.showSprite
 	}
 	return &p.fx
 }
 
 func (p *Player) showEffect(e *particles.Effect, at [3]float64, d particles.Draw, colour uint32) {
 	pos := mgl64.Vec3(at).Add(mgl64.Vec3(d.At))
-	if pos.Sub(p.mv.pos).Len() > effectRange {
+	reach := effectRange
+	if e.ID == "" {
+		reach = liveRange
+	}
+	if pos.Sub(p.mv.pos).Len() > reach {
 		return
 	}
 	pt := p.tableParticle(e.Particle, pos, 0)
@@ -46,6 +53,7 @@ func (p *Player) showEffect(e *particles.Effect, at [3]float64, d particles.Draw
 		}
 		pt.state = st
 	}
+	pt.far = reach > effectRange
 	p.sendParticle(pt, pos, mgl64.Vec3(d.Spread), float32(d.Speed), int32(d.Count))
 }
 
@@ -68,7 +76,7 @@ func (p *Player) spawnPackEffect(pk *packet.SpawnParticleEffect) bool {
 		return last, true // the entity is gone: where it was
 	}
 	molang, _ := pk.MoLangVariables.Value()
-	return p.effects().Start(pk.ParticleName, nil, nil, false, uint32(molangColour(molang)), where)
+	return p.effects().StartWith(pk.ParticleName, uint32(molangColour(molang)), molangNumbers(molang), where)
 }
 
 // animEffects has the animations of a custom mob play their particle effects.
@@ -78,7 +86,7 @@ func (p *Player) animEffects(e *entity, me *modelEntity) {
 		return
 	}
 	a.st.Emit(p.effects(), me, func(pt [3]float64) ([3]float64, bool) {
-		if !e.spawned || e.pos.Sub(p.mv.pos).Len() > effectRange {
+		if !e.spawned || e.pos.Sub(p.mv.pos).Len() > liveRange {
 			return pt, false
 		}
 		sin, cos := math.Sincos(float64(e.yaw) * math.Pi / 180)

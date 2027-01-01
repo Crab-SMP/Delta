@@ -134,6 +134,7 @@ func (p *Player) bedrockTitle(pk *packet.SetTitle) {
 		t = rawText(t)
 	}
 	if p.crabTitle(pk, t) {
+		p.titleTimes = nil // they came with what is no title
 		return
 	}
 	p.overlayTitle(pk, t)
@@ -186,13 +187,15 @@ func (p *Player) bedrockTitle(pk *packet.SetTitle) {
 	case packet.TitleActionReset:
 		p.sendClearTitles(true)
 	case packet.TitleActionSetTitle, packet.TitleActionTitleTextObject:
+		p.giveTitleTimes()
 		p.sendTitle(t)
 	case packet.TitleActionSetSubtitle, packet.TitleActionSubtitleTextObject:
+		p.giveTitleTimes()
 		p.sendSubtitle(t)
 	case packet.TitleActionSetActionBar, packet.TitleActionActionbarTextObject:
 		p.sendActionBar(t)
 	case packet.TitleActionSetDurations:
-		p.sendTitleTimes(pk.FadeInDuration, pk.RemainDuration, pk.FadeOutDuration)
+		p.titleTimes = &[3]int32{pk.FadeInDuration, pk.RemainDuration, pk.FadeOutDuration} // crab_bars.go
 	}
 }
 

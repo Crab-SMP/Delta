@@ -83,6 +83,15 @@ func (p *Player) sendDigSpeed() {
 	p.sendAttributes([]string{"minecraft:block_break_speed"}, []float64{speed})
 }
 
+// giveTitleTimes sends the times a title was given. They wait for it: a Java client ends a title it shows when it
+// hears of times of 0, which every message of the engine in a title comes with.
+func (p *Player) giveTitleTimes() {
+	if t := p.titleTimes; t != nil {
+		p.titleTimes = nil
+		p.sendTitleTimes(t[0], t[1], t[2])
+	}
+}
+
 // PaintedText is a text with colours (crab_paint.go) as it is at rest.
 func PaintedText(s string) text.Component {
 	l := readPaint(s)
@@ -90,6 +99,7 @@ func PaintedText(s string) text.Component {
 }
 
 func init() {
+	OnTick((*Player).giveTitleTimes)
 	OnReset(func(p *Player, newConn bool) {
 		if newConn {
 			p.noDig = false

@@ -35,6 +35,9 @@ type Effect struct {
 	Speed    float64
 	// Also are the effects its events start with it.
 	Also []string
+	// Live is set for an effect worked out while it plays (live.go). NeedsLive: it is to be (crab_sprites.go decides).
+	Live      *Live
+	NeedsLive bool
 	// Note says what could not be matched ("" if nothing).
 	Note string
 }
@@ -70,6 +73,7 @@ type file struct {
 		} `json:"description"`
 		Components map[string]json.RawMessage `json:"components"`
 		Events     map[string]json.RawMessage `json:"events"`
+		Curves     map[string]json.RawMessage `json:"curves"`
 	} `json:"particle_effect"`
 }
 
@@ -104,7 +108,12 @@ func Parse(data []byte, texture func(path string) image.Image) (e *Effect, ok bo
 	if e.Burst == 0 && e.Rate == 0 && len(e.Also) > 0 {
 		return e, true // it only starts others
 	}
-	r.look(e, f.Effect.Description.Render.Texture, strings.Contains(f.Effect.Description.Render.Material, "add"), texture)
+	tex := f.Effect.Description.Render.Texture
+	if len(f.Effect.Curves) == 0 && len(e.Also) == 0 && canLive(f.Effect.Components) {
+		e.NeedsLive = needsVariables(f.Effect.Components)
+		e.Live = liveOf(f.Effect.Components, tex, pictureColour(tex, texture))
+	}
+	r.look(e, tex, strings.Contains(f.Effect.Description.Render.Material, "add"), texture)
 	if strings.HasPrefix(e.Java, "dust") {
 		// Java's dust hardly moves: what Bedrock's reach by flying is where dust appears.
 		reach := life * 20 * 0.25
@@ -746,4 +755,13 @@ func also(r *reader, events map[string]json.RawMessage) []string {
 		walk(events[n], 0)
 	}
 	return out
+}
+
+func pictureColour(path string, find func(string) image.Image) [3]float64 {
+	if find != nil {
+		if img := find(path); img != nil {
+			return average(img, [4]float64{}, false)
+		}
+	}
+	return [3]float64{1, 1, 1}
 }

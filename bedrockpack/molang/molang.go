@@ -1001,3 +1001,9 @@ func (e *Env) Clone(h Host) *Env {
 	c.temps = append([]float64(nil), e.temps...)
 	return &c
 }
+
+// WithRandom is e with the random numbers of o.
+func (e *Env) WithRandom(o *Env) *Env {
+	e.rnd = o.rnd
+	return e
+}

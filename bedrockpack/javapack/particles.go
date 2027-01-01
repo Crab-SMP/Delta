@@ -39,6 +39,7 @@ func (b *builder) particles() {
 			}
 		}
 	}
+	b.particleSheets()
 	for _, id := range sortedKeys(b.res.Particles) {
 		if note := b.res.Particles[id].Note; note != "" {
 			b.unplaced = append(b.unplaced, "particle effect "+id+": "+note)

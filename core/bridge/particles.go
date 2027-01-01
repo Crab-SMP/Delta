@@ -40,6 +40,7 @@ type particle struct {
 	color  int32   // ARGB: dust, entity_effect, effect, instant_effect, tinted_leaves, flash
 	color2 int32   // dust_color_transition: the colour it fades to (0: color)
 	scale  float32 // dust (0: 1)
+	far    bool    // also shown beyond 32 blocks
 	power  float32 // effect, instant_effect, dragon_breath (0: 1)
 	// vibration: the destination block and the travel time.
 	dest  cube.Pos
@@ -129,7 +130,7 @@ func (p *Player) sendParticle(pt particle, pos, dist mgl64.Vec3, speed float32, 
 		return
 	}
 	w := p.pk()
-	play.LevelParticles(w, p.ver(), &play.Particles{X: pos[0], Y: pos[1], Z: pos[2],
+	play.LevelParticles(w, p.ver(), &play.Particles{OverrideLimiter: pt.far, X: pos[0], Y: pos[1], Z: pos[2],
 		DX: float32(dist[0]), DY: float32(dist[1]), DZ: float32(dist[2]), MaxSpeed: speed, Count: count, Options: opt.B})
 	p.send(latest.ClientboundPlayLevelParticles, w)
 }

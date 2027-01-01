@@ -63,6 +63,9 @@ type Emitters struct {
 	// Show draws a part of e, which is at pos; colour is what Start was given.
 	Show func(e *Effect, pos [3]float64, d Draw, colour uint32)
 
+	// Sprite shows a large particle of a live effect (nil: they are not shown).
+	Sprite func(s *Sprite)
+
 	running []*emitter
 }
 
@@ -76,6 +79,7 @@ type emitter struct {
 	age    int // ticks in this run
 	left   int // ticks until it ends, if nothing holds it
 	due    float64
+	live   *liveRun
 }
 
 // Start starts the effect id where where says, which is asked again every tick (false: not shown
@@ -83,16 +87,28 @@ type emitter struct {
 // ticks, unless it is held: then it goes on until it is stopped. colour is the variable.color it is
 // spawned with (ARGB, 0 for none). It reports whether there is such an effect.
 func (m *Emitters) Start(id string, owner, key any, held bool, colour uint32, where func() ([3]float64, bool)) bool {
-	return m.start(id, owner, key, held, colour, where, 0)
+	return m.start(id, owner, key, held, colour, nil, where, 0)
 }
 
-func (m *Emitters) start(id string, owner, key any, held bool, colour uint32, where func() ([3]float64, bool), depth int) bool {
+// StartWith starts an effect once with the variables it is spawned with (names without "variable.").
+func (m *Emitters) StartWith(id string, colour uint32, vars map[string]float64, where func() ([3]float64, bool)) bool {
+	return m.start(id, nil, nil, false, colour, vars, where, 0)
+}
+
+func (m *Emitters) start(id string, owner, key any, held bool, colour uint32, vars map[string]float64, where func() ([3]float64, bool), depth int) bool {
 	e, ok := m.Set.Find(id)
 	if !ok {
 		return false
 	}
 	if e.Loop && key != nil && depth == 0 {
 		m.Stop(owner, key) // an animation that loops starts it again
+	}
+	if e.Live != nil && e.NeedsLive {
+		em := &emitter{e: e, owner: owner, key: key, held: held, where: where, live: newLiveRun(e.Live, vars), left: MaxActive}
+		if len(m.running) < maxRunning && !m.playLive(em) {
+			m.running = append(m.running, em)
+		}
+		return true
 	}
 	em := &emitter{e: e, owner: owner, key: key, held: held, where: where, colour: colour, left: e.Active}
 	if e.Loop {
@@ -104,10 +120,18 @@ func (m *Emitters) start(id string, owner, key any, held bool, colour uint32, wh
 	}
 	if depth < 2 {
 		for _, a := range e.Also {
-			m.start(a, owner, key, held, colour, where, depth+1)
+			m.start(a, owner, key, held, colour, vars, where, depth+1)
 		}
 	}
 	return true
+}
+
+// playLive goes on with a live effect by a tick and reports whether it is over.
+func (m *Emitters) playLive(em *emitter) bool {
+	pos, ok := em.where()
+	em.live.tick(m, pos, ok)
+	em.left--
+	return em.live.over() || em.left <= 0 && !(em.held && em.live.d.loop)
 }
 
 func (m *Emitters) burst(em *emitter) { m.show(em, em.e.Burst) }
@@ -140,6 +164,12 @@ func (m *Emitters) Clear() { m.running = nil }
 func (m *Emitters) Tick() {
 	live := m.running[:0]
 	for _, em := range m.running {
+		if em.live != nil {
+			if !m.playLive(em) {
+				live = append(live, em)
+			}
+			continue
+		}
 		e := em.e
 		if em.age < e.Active {
 			em.due += e.Rate

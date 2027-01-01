@@ -71,15 +71,17 @@ type Player struct {
 	packEffects particles.Set
 	fx          particles.Emitters
 
-	log     *slog.Logger
-	java    *JavaConn
-	jp      *jserver.Player
-	profile jserver.Profile
-	info    jserver.ClientInfo
-	watches int32    // the entity a spectator looks through, 0: itself (crab_spectator.go)
-	bars    crabBars // crab_bars.go
-	noDig   bool     // the server lets this player break nothing here
-	name    string
+	log        *slog.Logger
+	java       *JavaConn
+	jp         *jserver.Player
+	profile    jserver.Profile
+	info       jserver.ClientInfo
+	watches    int32     // the entity a spectator looks through, 0: itself (crab_spectator.go)
+	bars       crabBars  // crab_bars.go
+	sprites    []*sprite // crab_sprites.go
+	noDig      bool      // the server lets this player break nothing here
+	titleTimes *[3]int32 // of a title still to come (crab_bars.go)
+	name       string
 	// login is the Bedrock login the identity provider made for this player (identity.go).
 	login *BedrockLogin
 	// who is the Java player as the identity provider got them (a move makes the login anew).
