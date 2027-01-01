@@ -1054,6 +1054,9 @@ What a Java client does by itself for a living mob, and cannot for one drawn wit
 - Tested (2026-12-22 the Delta 0.4.5 wheels, 2026-12-24 the 0.4.6 ones): Endstone 0.11.18 + BDS 1.26.71.1 on Linux and on Windows,
   account_mode = offline: hook installed from the bundled profile, jbbot joined over loopback
   NetherNet and loaded the converted pack; the layout helper of the wheel laid out the pack's HUD.
+- Delta 0.4.10 (2027-01-01): Endstone 0.11.19 still pins BDS 1.26.71.1, so the hook profiles are
+  unchanged. jbbot joined with the wheel on 0.11.19 (Linux and Windows) and 0.11.17 (Linux), and
+  through WaterdogPE on Linux, account_mode = online with java_online = unverified (the hook runs).
 - A Go shared library on Linux sees the environment its process was started with, not what Python's
   `os.environ` sets later: paths for the core go through its options (`jsonui_helper`).
 
