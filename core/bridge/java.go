@@ -5,8 +5,8 @@ import (
 	"sync"
 	"time"
 
+	jserver "delta/core/internal/jserver"
 	"github.com/ezchr/go-mcjava/latest"
-	jserver "github.com/ezchr/go-mcjava/server"
 	"github.com/ezchr/go-mcjava/version"
 	"github.com/ezchr/go-mcjava/wire"
 )

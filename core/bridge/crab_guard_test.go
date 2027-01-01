@@ -14,7 +14,10 @@ func TestGuard(t *testing.T) {
 	was := cfg.DataDir
 	cfg.DataDir = dir
 	t.Cleanup(func() { cfg.DataDir = was })
-	_ = os.WriteFile(filepath.Join(dir, "vpn.txt"), []byte("198.51.100.0/24\nnonsense\n0.0.0.0/0\n"), 0o644)
+	if err := javaModules.load(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { javaModules = moduleBook{} })
 	g := &guard{}
 	if err := g.load(dir); err != nil {
 		t.Fatal(err)
@@ -28,17 +31,25 @@ func TestGuard(t *testing.T) {
 	if why, s := join("Crab", "1", "203.0.113.5"); why != "" || len(s.alts) != 0 {
 		t.Fatal(why, s.alts)
 	}
-	if why, s := join("Other", "2", "203.0.113.5"); why != "" || len(s.alts) != 1 || s.alts[0] != "Crab" {
-		t.Errorf("an alt: %q %v", why, s.alts)
+	if why, _ := join("Other", "2", "203.0.113.5"); why != "" {
+		t.Fatal(why)
 	}
-	if why, _ := join("Vpn", "3", "198.51.100.9"); why != "VPN or proxy" {
-		t.Errorf("a VPN: %q", why)
+	if m := g.seen("2", nil, now); len(m) != 1 || m[0].Name != "Crab" || m[0].Why != "the same connection" {
+		t.Errorf("an alt: %+v", m)
 	}
-	if _, err := g.do(guardOrder{Action: "excuse", Name: "_vpn"}); err != nil {
-		t.Error(err)
+	if why, _ := join("Third", "3", "198.51.100.9"); why != "" {
+		t.Errorf("a third: %q", why)
 	}
-	if why, s := join("Vpn", "3", "198.51.100.9"); why != "" || !s.vpn {
-		t.Errorf("an excused VPN: %q", why)
+	for _, v := range []struct{ joins, name, want string }{{joinsNobody, "Third", "Java is closed"}, {joinsList, "Third", "not on the beta list"}, {joinsOpen, "Third", ""}} {
+		if _, err := javaModules.change(modJoins, v.joins); err != nil {
+			t.Error(err)
+		}
+		if why, _ := join(v.name, "3", "198.51.100.9"); why != v.want {
+			t.Errorf("%s: %q", v.joins, why)
+		}
+	}
+	if _, err := javaModules.change(modJoins, "some"); err == nil {
+		t.Error("took a value that is none")
 	}
 	if _, err := g.do(guardOrder{Action: "ban", Name: "crab", Reason: "test", Minutes: 10}); err != nil {
 		t.Error(err)

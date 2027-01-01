@@ -6,15 +6,12 @@ import (
 	"strings"
 )
 
-// The beta list: with option beta_list on, only the Java names in <data dir>/beta.txt (one a line) can
+// The beta list: with the setting "Only the list" (or option beta_list on), only the Java names in <data dir>/beta.txt (one a line) can
 // join. The file is read at every join, so a change needs no restart.
 
 const betaText = "§cCrabSMP§r\n\nJava support is still being tested.\nJoin on Bedrock at §eplay.crabsmp.net§r for now."
 
 func betaRefusal(name string) string {
-	if !optionOn("beta_list") {
-		return ""
-	}
 	b, err := os.ReadFile(filepath.Join(cfg.DataDir, "beta.txt"))
 	if err != nil {
 		return betaText

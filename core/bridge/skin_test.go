@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	jserver "github.com/ezchr/go-mcjava/server"
+	jserver "delta/core/internal/jserver"
 	"github.com/google/uuid"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/login"

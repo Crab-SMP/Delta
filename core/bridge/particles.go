@@ -637,8 +637,15 @@ func waxParticle(argb int32) string {
 	return "wax_on"
 }
 
+// BDS sends an effect to the players of every dimension and leaves it to the client to show its own: spawn, the arenas and
+// the duels all lie around 0, 0, so a boss's effects were seen in the middle of spawn. The packet has one byte for the
+// dimension, of a custom one (1000 and up) the low byte: 1005 comes as 237.
+func (p *Player) elsewhere(pk *packet.SpawnParticleEffect) bool {
+	return p.world != nil && pk.Dimension != byte(p.world.bdim)
+}
+
 func (p *Player) spawnParticleEffect(pk *packet.SpawnParticleEffect) {
-	if p.rem == nil {
+	if p.rem == nil || p.elsewhere(pk) {
 		return
 	}
 	jp, ok := particles.Named(pk.ParticleName)

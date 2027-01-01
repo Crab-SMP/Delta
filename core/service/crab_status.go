@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	jserver "github.com/ezchr/go-mcjava/server"
+	jserver "delta/core/internal/jserver"
 )
 
 // The server list entry from files in the data folder, read again every few seconds, so it can be changed

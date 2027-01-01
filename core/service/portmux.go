@@ -95,7 +95,7 @@ func (m *portMux) sniff(c net.Conn) {
 	<-m.sem
 	_ = c.SetReadDeadline(time.Time{})
 	select {
-	case out <- &sniffedConn{Conn: c, r: br, from: from}:
+	case out <- &sniffedConn{Conn: c, r: br, from: from, proxied: isProxy(c.RemoteAddr(), m.proxies)}:
 	case <-m.done:
 		_ = c.Close()
 	}
@@ -137,9 +137,13 @@ func (w webListener) Addr() net.Addr { return w.m.ln.Addr() }
 // sniffedConn reads the bytes looked at first, then the connection.
 type sniffedConn struct {
 	net.Conn
-	r    *bufio.Reader
-	from net.Addr // the player's address a proxy named, nil without one
+	r       *bufio.Reader
+	from    net.Addr // the player's address a proxy named, nil without one
+	proxied bool     // it came through one of option proxy_from's
 }
+
+// ViaProxy reports whether the connection came through the proxy, and whether that named the player's address.
+func (c *sniffedConn) ViaProxy() (proxy, named bool) { return c.proxied, c.from != nil }
 
 func (c *sniffedConn) RemoteAddr() net.Addr {
 	if c.from != nil {

@@ -3,7 +3,7 @@ package service
 import (
 	"strings"
 
-	jserver "github.com/ezchr/go-mcjava/server"
+	jserver "delta/core/internal/jserver"
 )
 
 // How the Java listener checks a login with Mojang.

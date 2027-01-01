@@ -227,6 +227,7 @@ func (p *Player) javaStack(st protocol.ItemStack, js *jitem.Stack) {
 		}
 	}
 	nbt := st.NBTData
+	p.details(name, meta, nbt, js) // crab_details.go
 	if len(nbt) == 0 {
 		return
 	}
@@ -263,7 +264,7 @@ func (p *Player) javaStack(st protocol.ItemStack, js *jitem.Stack) {
 			js.SetTrim(jitem.Trim{Material: mi, Pattern: pi})
 		}
 	}
-	if layers, ok := nbt["Patterns"].([]any); ok && len(layers) > 0 && name == "minecraft:banner" {
+	if layers, ok := nbt["Patterns"].([]any); ok && len(layers) > 0 && (name == "minecraft:banner" || name == "minecraft:shield") {
 		// Banner layers (loom): minecraft:banner_patterns, Bedrock colours (0 black) as Java dye ids.
 		var bl []jitem.BannerLayer
 		for _, l := range layers {

@@ -520,6 +520,8 @@ func (p *Player) levelSound(pk *packet.LevelSoundEvent) {
 			if ev == "attack.nodamage" && !hitSomething {
 				return // the player's own swing at the air: silent on Java
 			}
+		} else if p.othersBlow(ev, e, java, pos) {
+			return
 		}
 	}
 	if strings.HasPrefix(ev, "record.") {
@@ -861,6 +863,7 @@ func (p *Player) recordSound(ev string, pos mgl64.Vec3) {
 
 // playSoundNames are Bedrock sound names whose Geyser reverse mapping is not the vanilla one.
 var playSoundNames = map[string]string{
+	"mob.ghast.fireball": "entity.ghast.shoot", "mob.slime.big": "entity.slime.squish",
 	"random.door_open": "block.wooden_door.open", "random.door_close": "block.wooden_door.close",
 	"random.levelup": "entity.player.levelup", "random.orb": "entity.experience_orb.pickup",
 	"random.pop": "entity.item.pickup", "random.click": "ui.button.click", "random.explode": "entity.generic.explode",
@@ -916,6 +919,9 @@ func playSoundSource(java string) int32 {
 func (p *Player) playSound(pk *packet.PlaySound) {
 	name := playSoundJava(pk.SoundName)
 	pos := vec64(pk.Position)
+	if p.keptBack(pk.SoundName, pos) {
+		return
+	}
 	vol, pitch := pk.Volume, pk.Pitch
 	if vol <= 0 {
 		vol = 1
@@ -1183,6 +1189,10 @@ var drinks = map[string]string{
 	"honey_bottle": "item.honey_bottle.drink",
 }
 
+// ownBlowWait is how long the hurt of something the player hit is waited for. BDS is on the same machine: a blow without
+// one by then did no harm. It was 600 ms, and the thud came long after the click.
+const ownBlowWait = 250 * time.Millisecond
+
 // soundTick makes the sounds a Java server makes every tick: mob ambient sounds, footsteps of
 // other players and mobs, eating, and the "no damage" sound of the player's own attacks.
 func (p *Player) soundTick() {
@@ -1190,9 +1200,12 @@ func (p *Player) soundTick() {
 		return
 	}
 	s := p.sounds()
-	if s.attack.rid != 0 && time.Since(s.attack.at) > 600*time.Millisecond {
+	if s.attack.rid != 0 && time.Since(s.attack.at) > ownBlowWait {
+		rid := s.attack.rid
 		s.attack.rid = 0
-		p.sendSoundEntity("entity.player.attack.nodamage", srcPlayers, SelfEntityID, 1, 1)
+		if p.packs.ents[rid] == nil { // an NPC or another model of the pack: clicking it is no blow
+			p.sendSoundEntity("entity.player.attack.nodamage", srcPlayers, SelfEntityID, 1, 1)
+		}
 	}
 	for rid := range s.mobs {
 		if _, ok := p.ents.shown[rid]; !ok {

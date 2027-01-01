@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	jserver "github.com/ezchr/go-mcjava/server"
+	jserver "delta/core/internal/jserver"
 	"github.com/ezchr/go-mcjava/wire"
 	"github.com/google/uuid"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"

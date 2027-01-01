@@ -12,8 +12,8 @@ import (
 	"delta/core/internal/blocks"
 
 	jchunk "github.com/ezchr/go-mcjava/chunk"
-	"github.com/ezchr/go-mcjava/text"
 	"github.com/ezchr/go-mcjava/latest"
+	"github.com/ezchr/go-mcjava/text"
 	"github.com/ezchr/go-mcjava/wire"
 )
 

@@ -1,7 +1,6 @@
 package bridge
 
 import (
-	"bufio"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -22,18 +21,19 @@ import (
 	"github.com/google/uuid"
 )
 
-// Who may play on Java, and the staff's hand on it. The Bedrock side has its proxy for this; Java players come
-// straight to the bridge. Kept in <data dir>/guard.json: bans, and per account when it played and from where, as salted
-// hashes, never the address itself. <data dir>/vpn.txt lists the networks of VPNs and hosting companies (one a line);
-// it is only compared with here, no address leaves the server.
-//   - a banned account and a listed network are refused (unless the name is excused),
-//   - an account that shares an address with others is let in and noted (alts).
+// Who may play on Java, and the staff's hand on it. The Bedrock side has its proxy for this. Kept in
+// <data dir>/guard.json: bans, and per account when it played, what its client says about itself (crab_device.go) and
+// from where, as salted hashes, never the address itself.
+//   - a banned account is refused,
+//   - an account that looks like another one's is let in and noted (alts).
 //
-// The panel and the Discord bot use <data dir>/control.sock: GET /status, POST /action.
+// Players come through a TCP proxy (option proxy_from). Its own address says nothing about them and is never noted; the
+// one it names in a PROXY header is.
+//
+// The panel and the Discord bot use <data dir>/control.sock: GET /status, POST /action, POST /module.
 
 const (
 	guardFile     = "guard.json"
-	vpnFile       = "vpn.txt"
 	controlSocket = "control.sock"
 	keptAccounts  = 5000
 	keptAddresses = 8
@@ -55,7 +55,11 @@ type guardAccount struct {
 	From  []string  `json:"from"`
 	First time.Time `json:"first"`
 	Last  time.Time `json:"last"`
+	Left  time.Time `json:"left,omitzero"`
 	Joins int       `json:"joins"`
+
+	Device *clientDevice `json:"device,omitempty"`
+	Here   string        `json:"-"` // where it plays from now, as in From
 }
 
 type guardRefusal struct {
@@ -67,7 +71,6 @@ type guardRefusal struct {
 type guardData struct {
 	Salt     string                   `json:"salt"`
 	Bans     []guardBan               `json:"bans"`
-	Excused  []string                 `json:"excused"` // names a VPN is fine for
 	Accounts map[string]*guardAccount `json:"accounts"`
 }
 
@@ -75,19 +78,28 @@ type guard struct {
 	mu       sync.Mutex
 	data     guardData
 	refusals []guardRefusal
-	nets     map[int]map[netip.Prefix]bool // by length
-	netCount int
-	netAt    time.Time
 	dir      string
+	proxies  []netip.Prefix // option proxy_from
+	through  proxySeen
+	notes    []altNote
 }
 
 var javaGuard guard
 
 type guardSession struct {
 	joined time.Time
-	alts   []string
-	vpn    bool
+	alts   []altMatch
 }
+
+// proxySeen is how the last players came in, for the panel.
+type proxySeen struct {
+	Direct time.Time `json:"direct,omitzero"` // without the proxy
+	Proxy  time.Time `json:"proxy,omitzero"`  // through it
+	Named  bool      `json:"named"`           // and the last of those with their own address
+}
+
+// viaProxy is a connection that knows how it came in (service/portmux.go).
+type viaProxy interface{ ViaProxy() (proxy, named bool) }
 
 func (g *guard) load(dir string) error {
 	g.mu.Lock()
@@ -122,42 +134,6 @@ func (g *guard) save() error {
 	return os.Rename(f+".new", f)
 }
 
-// readNets reads the list of networks again when the file changed.
-func (g *guard) readNets() {
-	f := filepath.Join(g.dir, vpnFile)
-	st, err := os.Stat(f)
-	if err != nil || st.ModTime().Equal(g.netAt) {
-		return
-	}
-	in, err := os.Open(f)
-	if err != nil {
-		return
-	}
-	defer in.Close()
-	nets, n := map[int]map[netip.Prefix]bool{}, 0
-	for s := bufio.NewScanner(in); s.Scan(); {
-		p, err := netip.ParsePrefix(strings.TrimSpace(s.Text()))
-		if err != nil || p.Bits() < 8 {
-			continue
-		}
-		if nets[p.Bits()] == nil {
-			nets[p.Bits()] = map[netip.Prefix]bool{}
-		}
-		nets[p.Bits()][p.Masked()] = true
-		n++
-	}
-	g.nets, g.netCount, g.netAt = nets, n, st.ModTime()
-}
-
-func (g *guard) listed(ip netip.Addr) bool {
-	for bits, set := range g.nets {
-		if p, err := ip.Prefix(bits); err == nil && set[p] {
-			return true
-		}
-	}
-	return false
-}
-
 func (b *guardBan) holds(now time.Time) bool { return b.Until.IsZero() || now.Before(b.Until) }
 
 func (b *guardBan) text() string {
@@ -168,22 +144,58 @@ func (b *guardBan) text() string {
 	return "§cYou are banned from CrabSMP§r\n\n§7Reason: §f" + b.Reason + "\n§7Banned " + how + "\n\n§9" + supportLink()
 }
 
-func vpnText() string {
-	return "§cCrabSMP§r\n\nVPNs and proxies are not allowed here.\nTurn yours off and join again.\n\n§9" + supportLink() + "§r if you do not use one."
+// banOf is the ban that holds for an account, nil without one. g.mu is held.
+func (g *guard) banOf(name, id string, now time.Time) *guardBan {
+	for i := range g.data.Bans {
+		if b := &g.data.Bans[i]; b.holds(now) && (strings.EqualFold(b.Name, name) || b.UUID != "" && b.UUID == id) {
+			return b
+		}
+	}
+	return nil
 }
+
+func (g *guard) isProxy(ip netip.Addr) bool {
+	return slices.ContainsFunc(g.proxies, func(p netip.Prefix) bool { return p.Contains(ip) })
+}
+
+// cameBy notes how a player's connection came in.
+func (g *guard) cameBy(c net.Conn, now time.Time) {
+	v, ok := c.(viaProxy)
+	if !ok {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if proxy, named := v.ViaProxy(); proxy {
+		g.through.Proxy, g.through.Named = now, named
+	} else {
+		g.through.Direct = now
+	}
+}
+
+const (
+	closedText = "§cCrabSMP§r\n\nJava is closed for a moment.\nJoin on Bedrock at §eplay.crabsmp.net§r, or try again later."
+	fullText   = "§cCrabSMP§r\n\nAll places for Java players are taken.\nTry again in a few minutes."
+)
 
 // admit decides about a login: the text it is refused with, "" when it may play.
 func (g *guard) admit(name, id string, addr net.Addr, now time.Time) (refusal, why string, s guardSession) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	s.joined = now
-	for i := range g.data.Bans {
-		if b := &g.data.Bans[i]; b.holds(now) && (strings.EqualFold(b.Name, name) || b.UUID != "" && b.UUID == id) {
-			return b.text(), "banned: " + b.Reason, s
+	if b := g.banOf(name, id, now); b != nil {
+		return b.text(), "banned: " + b.Reason, s
+	}
+	switch setting(modJoins) {
+	case joinsNobody:
+		return closedText, "Java is closed", s
+	case joinsList:
+		if no := betaRefusal(name); no != "" {
+			return no, "not on the beta list", s
 		}
 	}
-	if no := betaRefusal(name); no != "" {
-		return no, "not on the beta list", s
+	if most := settingNumber(modPlaces); most > 0 && Online() > most {
+		return fullText, "no place left for Java", s
 	}
 	var ip netip.Addr
 	if t, ok := addr.(*net.TCPAddr); ok {
@@ -191,11 +203,7 @@ func (g *guard) admit(name, id string, addr net.Addr, now time.Time) (refusal, w
 		ip = ip.Unmap()
 	}
 	from := ""
-	if ip.IsValid() && !ip.IsLoopback() {
-		g.readNets()
-		if s.vpn = g.listed(ip); s.vpn && !slices.ContainsFunc(g.data.Excused, func(n string) bool { return strings.EqualFold(n, name) }) {
-			return vpnText(), "VPN or proxy", s
-		}
+	if ip.IsValid() && !ip.IsLoopback() && !g.isProxy(ip) {
 		sum := sha256.Sum256([]byte(g.data.Salt + ip.String()))
 		from = hex.EncodeToString(sum[:8])
 	}
@@ -204,15 +212,9 @@ func (g *guard) admit(name, id string, addr net.Addr, now time.Time) (refusal, w
 		a = &guardAccount{UUID: id, First: now}
 		g.data.Accounts[id] = a
 	}
-	a.Name, a.Last = name, now
+	a.Name, a.Last, a.Here = name, now, from
 	a.Joins++
 	if from != "" {
-		for other, o := range g.data.Accounts {
-			if other != id && slices.Contains(o.From, from) {
-				s.alts = append(s.alts, o.Name)
-			}
-		}
-		sort.Strings(s.alts)
 		if i := slices.Index(a.From, from); i >= 0 {
 			a.From = slices.Delete(a.From, i, i+1)
 		}
@@ -295,24 +297,15 @@ func (g *guard) do(o guardOrder) (string, error) {
 			online.Kick(b.text())
 		}
 		return "banned " + b.Name, err
-	case "unban", "excuse", "unexcuse":
+	case "unban":
 		g.mu.Lock()
 		defer g.mu.Unlock()
-		same := func(n string) bool { return strings.EqualFold(n, name) }
-		had := len(g.data.Bans) + len(g.data.Excused)
-		if o.Action == "unban" {
-			g.data.Bans = slices.DeleteFunc(g.data.Bans, func(b guardBan) bool { return same(b.Name) })
-		} else {
-			g.data.Excused = slices.DeleteFunc(g.data.Excused, same)
+		had := len(g.data.Bans)
+		g.data.Bans = slices.DeleteFunc(g.data.Bans, func(b guardBan) bool { return strings.EqualFold(b.Name, name) })
+		if had == len(g.data.Bans) {
+			return "", fmt.Errorf("%s is not banned", name)
 		}
-		if o.Action == "excuse" {
-			g.data.Excused = append(g.data.Excused, name)
-			return name + " may use a VPN", g.save()
-		}
-		if had == len(g.data.Bans)+len(g.data.Excused) {
-			return "", fmt.Errorf("%s was not on that list", name)
-		}
-		return map[string]string{"unban": "unbanned ", "unexcuse": "VPNs are blocked again for "}[o.Action] + name, g.save()
+		return "unbanned " + name, g.save()
 	case "beta-add", "beta-remove":
 		return betaEdit(g.dir, name, o.Action == "beta-add")
 	}
@@ -335,26 +328,35 @@ func betaNames(dir string) []string {
 
 func (g *guard) status() map[string]any {
 	type row struct {
-		Name    string    `json:"name"`
-		Shown   string    `json:"server_name"`
-		UUID    string    `json:"uuid"`
-		Version string    `json:"version"`
-		Ping    int64     `json:"ping"`
-		Joined  time.Time `json:"joined"`
-		Alts    []string  `json:"alts"`
-		VPN     bool      `json:"vpn"`
-		Linked  string    `json:"linked"`
+		Name    string     `json:"name"`
+		Shown   string     `json:"server_name"`
+		UUID    string     `json:"uuid"`
+		Version string     `json:"version"`
+		Ping    int64      `json:"ping"`
+		Joined  time.Time  `json:"joined"`
+		Alts    []string   `json:"alts"` // names only, for the Discord bot
+		Looks   []altMatch `json:"looks_like"`
+		Client  string     `json:"client"`
+		Mods    []string   `json:"mods"`
+		Linked  string     `json:"linked"`
 	}
 	rows := []row{}
 	ForEachPlayer(func(p *Player) {
-		if p.guard.joined.IsZero() {
+		p.mu.Lock()
+		at, looks, d := p.guard.joined, slices.Clone(p.guard.alts), deviceOf(p.jp.Protocol, &p.info)
+		p.mu.Unlock()
+		if at.IsZero() {
 			return
+		}
+		names := []string{}
+		for _, m := range looks {
+			names = append(names, m.Name)
 		}
 		shown, linked := bedrockName(p.who), ""
 		if l := p.login; l != nil && l.IdentityData.DisplayName != shown {
 			shown, linked = l.IdentityData.DisplayName, l.IdentityData.DisplayName
 		}
-		rows = append(rows, row{p.name, shown, uuid.UUID(p.profile.UUID).String(), p.ver().Name, p.pingMS(), p.guard.joined, append([]string{}, p.guard.alts...), p.guard.vpn, linked})
+		rows = append(rows, row{p.name, shown, uuid.UUID(p.profile.UUID).String(), p.ver().Name, p.pingMS(), at, names, append([]altMatch{}, looks...), d.Brand, append([]string{}, d.Mods...), linked})
 	})
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
 	g.mu.Lock()
@@ -366,23 +368,30 @@ func (g *guard) status() map[string]any {
 			bans = append(bans, b)
 		}
 	}
-	return map[string]any{"players": rows, "bans": bans, "excused": append([]string{}, g.data.Excused...), "refusals": append([]guardRefusal{}, g.refusals...),
-		"accounts": len(g.data.Accounts), "beta": map[string]any{"on": optionOn("beta_list"), "names": append([]string{}, betaNames(g.dir)...)},
-		"vpn": map[string]any{"networks": g.netCount, "updated": g.netAt}}
+	proxies := []string{}
+	for _, p := range g.proxies {
+		proxies = append(proxies, p.Addr().String())
+	}
+	return map[string]any{"players": rows, "bans": bans, "modules": javaModules.all(), "refusals": append([]guardRefusal{}, g.refusals...),
+		"accounts": len(g.data.Accounts), "beta": map[string]any{"on": setting(modJoins) == joinsList, "names": append([]string{}, betaNames(g.dir)...)},
+		"proxy": map[string]any{"addresses": proxies, "seen": g.through}}
 }
 
 // StartGuard reads the lists and opens the control socket. The returned function closes it.
-func StartGuard(dir string) (stop func(), err error) {
+func StartGuard(dir string, proxies []netip.Prefix) (stop func(), err error) {
 	g := &javaGuard
+	g.mu.Lock()
+	g.proxies = proxies
+	g.mu.Unlock()
+	if err := javaModules.load(dir); err != nil {
+		guardLog.Error("the Java settings cannot be read, the defaults hold", "file", modulesFile, "err", err)
+	}
 	if err := g.load(dir); err != nil {
 		return func() {}, fmt.Errorf("%s: %w", guardFile, err)
 	}
 	if err := javaLinks.load(dir); err != nil {
 		guardLog.Error("the linked accounts cannot be read", "file", linksFile, "err", err)
 	}
-	g.mu.Lock()
-	g.readNets()
-	g.mu.Unlock()
 	path := filepath.Join(dir, controlSocket)
 	_ = os.Remove(path)
 	ln, err := net.Listen("unix", path)
@@ -409,6 +418,20 @@ func StartGuard(dir string) (stop func(), err error) {
 			return
 		}
 		guardLog.Info("java moderation", "did", said, "by", o.By, "reason", o.Reason)
+		answer(w, 200, map[string]string{"ok": said})
+	})
+	mux.HandleFunc("POST /module", func(w http.ResponseWriter, r *http.Request) {
+		var o struct{ Key, Value, By string }
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&o); err != nil {
+			answer(w, 400, map[string]string{"error": "bad request"})
+			return
+		}
+		said, err := javaModules.change(o.Key, o.Value)
+		if err != nil {
+			answer(w, 409, map[string]string{"error": err.Error()})
+			return
+		}
+		guardLog.Info("java setting changed", "to", said, "by", o.By)
 		answer(w, 200, map[string]string{"ok": said})
 	})
 	mux.HandleFunc("POST /link", func(w http.ResponseWriter, r *http.Request) {

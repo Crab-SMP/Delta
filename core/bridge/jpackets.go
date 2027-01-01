@@ -337,6 +337,7 @@ func (p *Player) sendSystem(c *text.Component, overlay bool) {
 // Message sends a chat line in Bedrock formatting.
 func (p *Player) Message(s string) {
 	c := legacy(s)
+	withWebLinks(&c)
 	p.sendSystem(&c, false)
 }
 

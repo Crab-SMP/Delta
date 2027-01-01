@@ -15,7 +15,7 @@ import (
 	"delta/core/bridge"
 	"delta/core/host"
 
-	jserver "github.com/ezchr/go-mcjava/server"
+	jserver "delta/core/internal/jserver"
 	"github.com/google/uuid"
 )
 
@@ -175,9 +175,15 @@ func StartBridge(cfg Config, logs *host.Logs, o Overrides) (host.Service, error)
 		_ = ln.Close()
 		return nil, fmt.Errorf("option proxy_from: %w", err)
 	}
+	// Without a header every player behind the proxy has the proxy's address: the caps per address are not for them.
+	jcfg.Shared = func(a net.Addr) bool { return isProxy(a, proxies) }
 	entry := func(protocol int32) []byte {
 		st := jcfg.Status()
-		return statusJSON(st, list.picturesNow(), protocol)
+		var pictures []listLine
+		if bridge.ListPictures() {
+			pictures = list.picturesNow()
+		}
+		return statusJSON(st, pictures, protocol)
 	}
 	l, err := jserver.ListenOn(newPortMux(ln, bridge.PackHandler(), entry, strings.EqualFold(opt("proxy_protocol"), "true"), proxies...), jcfg)
 	if err != nil {
@@ -196,7 +202,7 @@ func StartBridge(cfg Config, logs *host.Logs, o Overrides) (host.Service, error)
 		Route:        o.Route,
 	}
 	bridge.SetLog(log)
-	if s.unguard, err = bridge.StartGuard(cfg.DataDir); err != nil {
+	if s.unguard, err = bridge.StartGuard(cfg.DataDir, proxies); err != nil {
 		log.Error("the Java bans and lists cannot be used", "err", err)
 	}
 	host.Go("bridge", func() {
@@ -243,6 +249,8 @@ func (s *bridgeService) Call(method string, params json.RawMessage) (any, error)
 			return nil, err
 		}
 		return nil, bridge.BedrockSeen(p.XUID, p.Name, p.ID, p.Online)
+	case "alts":
+		return bridge.NewAlts(), nil
 	case "bedrock_leave":
 		return bridge.BedrockLeave(), nil
 	case "identity_secret":

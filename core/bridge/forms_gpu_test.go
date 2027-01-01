@@ -14,9 +14,9 @@ import (
 	"strings"
 	"testing"
 
+	jserver "delta/core/internal/jserver"
 	"github.com/ezchr/delta/bedrockpack/javapack"
 	"github.com/ezchr/go-mcjava/latest"
-	jserver "github.com/ezchr/go-mcjava/server"
 	"github.com/ezchr/go-mcjava/text"
 	"github.com/ezchr/go-mcjava/wire"
 )

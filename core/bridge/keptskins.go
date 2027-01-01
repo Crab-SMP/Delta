@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	jserver "github.com/ezchr/go-mcjava/server"
+	jserver "delta/core/internal/jserver"
 )
 
 // Signed skins of Java players, kept by the XUID they have on the servers (<data>/javaskins/<xuid>.json).

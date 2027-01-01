@@ -22,7 +22,7 @@ import (
 	"github.com/ezchr/delta/bedrockpack/anim"
 	"github.com/ezchr/delta/bedrockpack/javapack"
 
-	jserver "github.com/ezchr/go-mcjava/server"
+	jserver "delta/core/internal/jserver"
 	v776 "github.com/ezchr/go-mcjava/v776"
 	"github.com/ezchr/go-mcjava/wire"
 	"github.com/sandertv/gophertunnel/minecraft"

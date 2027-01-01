@@ -16,8 +16,8 @@ import (
 
 	"delta/core/bridge"
 
+	jserver "delta/core/internal/jserver"
 	"github.com/ezchr/go-mcjava/latest"
-	jserver "github.com/ezchr/go-mcjava/server"
 	"github.com/ezchr/go-mcjava/wire"
 	"github.com/google/uuid"
 )

@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	jserver "github.com/ezchr/go-mcjava/server"
+	jserver "delta/core/internal/jserver"
 	"github.com/ezchr/go-mcjava/version"
 )
 

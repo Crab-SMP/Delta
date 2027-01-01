@@ -7,21 +7,39 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"strconv"
 	"strings"
 )
 
-// PROXY protocol v2, as TCPShield and other TCP proxies send it in front of a connection: the player's
-// own address. Option proxy_protocol = "true". Option proxy_from (networks, comma separated) names the proxies: every
-// other connection is a player of its own then. Without it the port may be reached by nothing but the proxy.
+// The PROXY protocol, as TCP proxies send it in front of a connection: the player's own address. Version 2 (bytes;
+// HAProxy's send-proxy-v2, TCPShield) and version 1 (a line of text; nginx, send-proxy). Option proxy_protocol = "true".
+// Option proxy_from (networks, comma separated) names the proxies: every other connection is a player of its own then.
+// Without it the port may be reached by nothing but the proxy. A proxy that sends no header works too, its players then
+// have no address of their own.
 
-const proxySignature = "\r\n\r\n\x00\r\nQUIT\n"
+const (
+	proxySignature = "\r\n\r\n\x00\r\nQUIT\n"
+	proxyLine      = "PROXY "
+	longestLine    = 107 // with its line end, as the protocol says
+)
 
 var errProxyHeader = errors.New("bad PROXY protocol header")
 
 // readProxyHeader takes the header off br and returns the address in it, nil when there is none.
 func readProxyHeader(br *bufio.Reader) (net.Addr, error) {
-	if b, err := br.Peek(1); err != nil || b[0] != proxySignature[0] {
+	b, err := br.Peek(1)
+	if err != nil {
 		return nil, err
+	}
+	if b[0] == proxyLine[0] {
+		// A handshake of 80 bytes starts with a P as well.
+		if b, err := br.Peek(len(proxyLine)); err == nil && string(b) == proxyLine {
+			return readProxyLine(br)
+		}
+		return nil, nil
+	}
+	if b[0] != proxySignature[0] {
+		return nil, nil
 	}
 	if b, err := br.Peek(len(proxySignature)); err != nil || string(b) != proxySignature {
 		return nil, errProxyHeader
@@ -50,6 +68,34 @@ func readProxyHeader(br *bufio.Reader) (net.Addr, error) {
 	return nil, nil
 }
 
+// readProxyLine reads "PROXY TCP4 <player> <proxy> <port> <port>\r\n" (version 1).
+func readProxyLine(br *bufio.Reader) (net.Addr, error) {
+	line := make([]byte, 0, longestLine)
+	for len(line) < longestLine {
+		c, err := br.ReadByte()
+		if err != nil {
+			return nil, err
+		}
+		if line = append(line, c); c != '\n' {
+			continue
+		}
+		f := strings.Fields(string(line))
+		if len(f) >= 2 && f[1] == "UNKNOWN" {
+			return nil, nil
+		}
+		if len(f) != 6 || f[1] != "TCP4" && f[1] != "TCP6" {
+			return nil, errProxyHeader
+		}
+		ip, err := netip.ParseAddr(f[2])
+		port, err2 := strconv.ParseUint(f[4], 10, 16)
+		if err != nil || err2 != nil {
+			return nil, errProxyHeader
+		}
+		return &net.TCPAddr{IP: net.IP(ip.AsSlice()), Port: int(port)}, nil
+	}
+	return nil, errProxyHeader
+}
+
 // proxyNetworks reads option proxy_from.
 func proxyNetworks(list string) (out []netip.Prefix, err error) {
 	for _, s := range strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ' ' }) {
@@ -64,9 +110,10 @@ func proxyNetworks(list string) (out []netip.Prefix, err error) {
 
 // fromProxy reports whether a connection may name another address as the player's.
 func fromProxy(a net.Addr, proxies []netip.Prefix) bool {
-	if len(proxies) == 0 {
-		return true
-	}
+	return len(proxies) == 0 || isProxy(a, proxies)
+}
+
+func isProxy(a net.Addr, proxies []netip.Prefix) bool {
 	t, ok := a.(*net.TCPAddr)
 	if !ok {
 		return false

@@ -370,6 +370,7 @@ func writeBody(w *wire.Writer, body []string) {
 	for _, b := range body {
 		text.StringTag(w, "type", "minecraft:plain_message")
 		c := bedrockText(b)
+		withWebLinks(&c)
 		text.ComponentTag(w, "contents", &c)
 		text.IntTag(w, "width", 300)
 		w.Byte(text.TagEnd)

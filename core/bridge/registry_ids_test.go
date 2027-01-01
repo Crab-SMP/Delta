@@ -24,12 +24,13 @@ var newestIDOK = map[string]string{
 	"minecraft:trim_material":  "same in all versions",
 	"minecraft:trim_pattern":   "same in all versions",
 	"minecraft:banner_pattern": "same in all versions",
+	"minecraft:instrument":     "same in all versions",
 }
 
 // sameEverywhere are the newestIDOK registries that are allowed because their numbering is the
 // same for every client version: checked below.
 var sameEverywhere = []string{"minecraft:attribute", "minecraft:slot_display"}
-var sameSynced = []string{"minecraft:enchantment", "minecraft:trim_material", "minecraft:trim_pattern", "minecraft:banner_pattern"}
+var sameSynced = []string{"minecraft:enchantment", "minecraft:trim_material", "minecraft:trim_pattern", "minecraft:banner_pattern", "minecraft:instrument"}
 
 var newestIDUse = regexp.MustCompile(`latest\.(?:BuiltinID|RegistryID)\("([a-z_:/]+)"|latest\.Builtin\["([a-z_:/]+)"\]`)
 

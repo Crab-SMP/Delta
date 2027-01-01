@@ -1,9 +1,6 @@
 package bridge
 
-import (
-	jitem "github.com/ezchr/go-mcjava/item"
-	"github.com/sandertv/gophertunnel/minecraft/protocol"
-)
+import jitem "github.com/ezchr/go-mcjava/item"
 
 const contentsSlots = 27 // of a shulker box; Java refuses more than 256
 
@@ -23,23 +20,7 @@ func (p *Player) contents(nbt map[string]any, js *jitem.Stack) {
 		if name == "" || slot < 0 || slot >= contentsSlots || count <= 0 {
 			continue
 		}
-		meta, _ := nbtNum(m["Damage"])
-		in := protocol.ItemStack{Count: uint16(count), ItemType: protocol.ItemType{NetworkID: p.items().ids[name], MetadataValue: uint32(meta)}}
-		if tag, ok := m["tag"].(map[string]any); ok {
-			in.NBTData = make(map[string]any, len(tag))
-			for k, v := range tag {
-				if k != "Items" { // no boxes within boxes
-					in.NBTData[k] = v
-				}
-			}
-		}
-		st := &slots[slot]
-		if in.NetworkID != 0 {
-			p.javaStack(in, st)
-		} else {
-			st.Count, st.ID, st.ItemName = int32(count), javaPaper, jitem.Text{Text: prettyName(name)}
-			st.Add(jitem.CompItemName)
-		}
+		p.stackOf(m, &slots[slot])
 		last = max(last, int(slot))
 	}
 	if last >= 0 {

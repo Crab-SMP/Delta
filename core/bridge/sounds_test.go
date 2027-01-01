@@ -260,6 +260,7 @@ func TestSoundsEntities(t *testing.T) {
 	// Another player's hit.
 	pl := &entity{rid: 6, uniq: 6, id: 8, bedrock: "minecraft:player", java: "minecraft:player", t: entityTypes["minecraft:player"], spawned: true}
 	p.ents.shown[6], p.ents.byJava[8], p.ents.byUnique[6] = pl, pl, 6
+	p.hurtSeen(5, z.pos)
 	p.levelSound(&packet.LevelSoundEvent{SoundType: "attack.strong", EntityType: "minecraft:player", EntityUniqueID: 6})
 	if s := onlySound(t, take(), "attack"); s.name != "entity.player.attack.strong" || s.entity != 8 || s.src != srcPlayers {
 		t.Errorf("other player's hit: %+v", s)

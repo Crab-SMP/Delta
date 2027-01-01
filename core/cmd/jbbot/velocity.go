@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/ezchr/go-mcjava/server"
+	"delta/core/internal/jserver"
 	"github.com/ezchr/go-mcjava/wire"
 )
 

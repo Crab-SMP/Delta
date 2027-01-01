@@ -63,9 +63,7 @@ func (p *Player) crabTabList(t string) bool {
 	for _, te := range p.ents.tab {
 		p.dressTab(te)
 	}
-	if id := p.rem.conn; id != nil {
-		p.dressSelf(id.IdentityData().DisplayName)
-	}
+	p.dressSelf()
 	p.sendTabHead()
 	return true
 }
@@ -96,8 +94,10 @@ func (p *Player) dressTab(te *tabEntry) {
 	p.sendTabRow(te.id, r)
 }
 
-func (p *Player) dressSelf(name string) {
-	if r, ok := p.tabs.rows[name]; ok && p.selfDress != r {
+// dressSelf does the same for the player's own entry. By the id: the engine takes the prefix out of every name in a
+// title, also out of these rows, so the player's name on the server is not in them.
+func (p *Player) dressSelf() {
+	if r, ok := p.tabs.rowFor(&tabEntry{uniq: p.rem.gd.EntityUniqueID, name: p.name}); ok && p.selfDress != r {
 		p.selfDress = r
 		p.sendTabRow(p.profile.UUID, r)
 	}

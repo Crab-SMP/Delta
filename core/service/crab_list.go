@@ -11,7 +11,7 @@ import (
 
 	"delta/core/bridge"
 
-	jserver "github.com/ezchr/go-mcjava/server"
+	jserver "delta/core/internal/jserver"
 	"github.com/ezchr/go-mcjava/text"
 	"github.com/ezchr/go-mcjava/version"
 	"github.com/ezchr/go-mcjava/wire"

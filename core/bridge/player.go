@@ -15,9 +15,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	jserver "delta/core/internal/jserver"
 	jchunk "github.com/ezchr/go-mcjava/chunk"
 	"github.com/ezchr/go-mcjava/latest"
-	jserver "github.com/ezchr/go-mcjava/server"
 	"github.com/ezchr/go-mcjava/wire"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
@@ -146,6 +146,8 @@ type Player struct {
 	glow      struct{ ticks uint64 }
 	guard     guardSession // crab_guard.go
 	tabs      crabTab      // the player list (crab_tab.go)
+	hits      hitState     // crab_hits.go
+	shake     int          // ticks the camera still shakes (crab_details.go)
 	selfDress tabRow
 	board9    crabBoard // the sidebar of titles made for Java (crab_board.go)
 
@@ -172,10 +174,7 @@ func newPlayer(jp *jserver.Player) *Player {
 		name:      jp.Profile.Name,
 		chunkRate: 9,
 	}
-	p.viewDistance = int32(cfg.ViewDistance)
-	if v := int32(jp.Info.ViewDistance); v > 1 && v < p.viewDistance {
-		p.viewDistance = v
-	}
+	p.viewDistance = p.viewFor(jp.Info.ViewDistance)
 	p.ents = newEntities(p)
 	p.win = newWindows(p)
 	p.cmds = newCommands(p)
@@ -202,16 +201,16 @@ func serve(jp *jserver.Player) {
 		old.(*Player).java.Disconnect("You logged in from somewhere else.")
 	}
 	defer players.CompareAndDelete(strings.ToLower(p.name), p)
+	javaGuard.cameBy(jp.Conn.NetConn(), time.Now())
 	text, why, session := javaGuard.admit(p.name, uuid.UUID(p.profile.UUID).String(), jp.Conn.NetConn().RemoteAddr(), time.Now())
 	if text != "" {
 		javaGuard.refused(p.name, why)
 		refuse(jp, text)
 		return
 	}
-	if len(session.alts) > 0 {
-		p.log.Warn("possible alt account", "same_connection_as", strings.Join(session.alts, ", "))
-	}
 	p.guard = session
+	defer javaGuard.left(uuid.UUID(p.profile.UUID).String(), time.Now)
+	defer p.after(deviceWait, "device check", p.checkDevice).Stop()
 	defer p.log.Info("java player left")
 	p.log.Info("java player joined", "protocol", jp.Protocol, "addr", jp.Conn.NetConn().RemoteAddr())
 

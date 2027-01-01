@@ -29,9 +29,19 @@ const (
 	spriteUUID  = uint64(1) << 59
 )
 
+func spritePlaces() int {
+	switch setting(modEffects) {
+	case "off":
+		return 0
+	case "some":
+		return mostSprites / 4
+	}
+	return mostSprites
+}
+
 func (p *Player) showSprite(s *particles.Sprite) {
 	typ := p.ver().BuiltinID("minecraft:entity_type", "minecraft:item_display")
-	if typ < 0 || len(p.sprites) >= mostSprites || p.packFor() == nil {
+	if typ < 0 || len(p.sprites) >= spritePlaces() || p.packFor() == nil {
 		return
 	}
 	l := s.At(0)

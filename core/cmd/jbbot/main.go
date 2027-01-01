@@ -28,8 +28,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"delta/core/internal/jserver"
 	jchunk "github.com/ezchr/go-mcjava/chunk"
-	"github.com/ezchr/go-mcjava/server"
 	"github.com/ezchr/go-mcjava/latest"
 	"github.com/ezchr/go-mcjava/wire"
 )
