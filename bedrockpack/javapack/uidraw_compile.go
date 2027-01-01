@@ -386,6 +386,11 @@ func plainEmits(pi *plainInfo, im DrawImage, order int, fine bool) []*uiEmit {
 		// would draw stretched over the rect).
 		bd := 1 << 30
 		for sz, g := range pi.sizes {
+			// One far bigger than the box would lie over the rest of the screen (a coin made for a
+			// big tile, shown in a list): none then, and a smaller stand-in until it is made.
+			if sz[0] > im.W*3/2+2 || sz[1] > im.H*3/2+2 {
+				continue
+			}
 			d := abs(sz[0]-im.W) + 2*abs(sz[1]-im.H)
 			if im.H > 0 && sz[1] > 0 {
 				a, b := float64(sz[0])/float64(sz[1]), float64(im.W)/float64(im.H)

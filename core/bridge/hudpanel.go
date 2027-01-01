@@ -331,6 +331,10 @@ func (p *Player) overlayDrawsPanel(ov *javapack.HudOverlay, marker string) bool 
 // overlay draws were kept back until then (hudOverlayOrComing) and are forgotten, or shown.
 func (p *Player) overlayPackAnswered() {
 	if ov := p.hudOverlay(); ov != nil {
+		// A title that came before the pack was known was shown as plain text and stays up.
+		if draws, _ := ov.DrawsText(javapack.HudTitle); draws {
+			p.sendClearTitles(false)
+		}
 		for m := range p.hudPanel.panels {
 			if p.overlayDrawsPanel(ov, m) {
 				delete(p.hudPanel.panels, m)

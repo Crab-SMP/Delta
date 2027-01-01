@@ -135,10 +135,10 @@ func (b *builder) hudKindElems(ui *hudUI, lib *uiLib, at float64, kinds ...strin
 	if !ok1 || !ok2 || !ok3 || !ok4 {
 		return
 	}
-	vanilla := map[string]bool{}
-	_, keys := hudKeyed(vanillaHud.root)
-	for _, k := range keys {
-		vanilla[k] = true
+	vanilla := map[string]*jsonui.Control{}
+	vcs, keys := hudKeyed(vanillaHud.root)
+	for i, k := range keys {
+		vanilla[k] = vcs[i]
 	}
 	at2 := map[string]*jsonui.Control{}
 	cs2, keys2 := hudKeyed(two.root)
@@ -154,7 +154,7 @@ func (b *builder) hudKindElems(ui *hudUI, lib *uiLib, at float64, kinds ...strin
 		if kind == "" || !hudDraws(c) {
 			continue
 		}
-		if vanilla[keys[i]] {
+		if v := vanilla[keys[i]]; v != nil && !hudMoved(c, v) {
 			if c.Type == "label" {
 				kept[kind] = true // the game's own text is still there
 			}
@@ -193,6 +193,16 @@ func (b *builder) hudKindElems(ui *hudUI, lib *uiLib, at float64, kinds ...strin
 		ui.ov.Elems[i].Made = true
 	}
 	ui.lines = 0
+}
+
+// hudMoved reports whether a pack puts a control of the game's own HUD somewhere else (the
+// actionbar in a corner, say): it is then drawn where the pack has it, not left to Java, which
+// only knows the game's place. Centres are compared, as a pack's font changes a text's size.
+func hudMoved(c, game *jsonui.Control) bool {
+	const slack = 6
+	dx := c.Rect[0] + c.Rect[2]/2 - game.Rect[0] - game.Rect[2]/2
+	dy := c.Rect[1] + c.Rect[3]/2 - game.Rect[1] - game.Rect[3]/2
+	return dx > slack || dx < -slack || dy > slack || dy < -slack
 }
 
 // hudLater is when (seconds) a text the client takes away again is gone.

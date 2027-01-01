@@ -177,6 +177,13 @@ func (p *Player) bedrockTitle(pk *packet.SetTitle) {
 	if p.slotTitle(pk, t) {
 		return
 	}
+	// While the client still loads the pack, a text its HUD will draw is not shown as a plain one:
+	// a title would stay up.
+	if ov := p.hudOverlayOrComing(); ov != nil && kind != "" && t != "" {
+		if draws, _ := ov.DrawsText(kind); draws {
+			return
+		}
+	}
 	switch pk.ActionType {
 	case packet.TitleActionClear:
 		p.sendClearTitles(false)
