@@ -100,7 +100,11 @@ func (p *Player) moveEntity(e *entity, pos mgl64.Vec3, yaw, pitch, head float32,
 	if !valid(pos[0]) || !valid(pos[1]) || !valid(pos[2]) {
 		return
 	}
+	far := e.spawned && e.t.kind&entPlayer != 0 && pos.Sub(e.pos).Len() > farJump
 	e.pos, e.yaw, e.pitch, e.head, e.onGround = pos, yaw, pitch, head, onGround
+	if far {
+		defer p.jumpedFar(e)
+	}
 	if len(e.shapes) > 0 {
 		p.moveShapes(e) // entities_shapes.go
 	}

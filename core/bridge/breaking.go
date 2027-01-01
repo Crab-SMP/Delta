@@ -3,6 +3,7 @@ package bridge
 import (
 	"math"
 	"strings"
+	"time"
 
 	"delta/core/internal/blocks"
 
@@ -203,7 +204,7 @@ func (p *Player) breakTick() {
 		// ticks the block started last in an input: a start next to a destroy loses the destroy).
 		a.next = nil
 		p.startBreak(n.pos, n.face)
-		a.javaDone = a.breaking && n.javaDone
+		a.javaDone, a.doneAt = a.breaking && n.javaDone, time.Now()
 	}
 	if !a.breaking || p.self.mode == GameCreative {
 		return

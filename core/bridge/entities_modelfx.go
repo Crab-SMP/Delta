@@ -117,6 +117,8 @@ func (p *Player) modelFxTick() {
 		switch {
 		case want && me.nameTag == 0:
 			p.showAimName(e, me)
+		case want && me.nameText != modelName(e):
+			p.writeAimName(e, me)
 		case !want && me.nameTag != 0:
 			p.hideAimName(me)
 		}
@@ -168,7 +170,7 @@ func (p *Player) showAimName(e *entity, me *modelEntity) {
 	if e == nil || me.hitbox == 0 || me.nameTag != 0 {
 		return
 	}
-	name, _, _ := strings.Cut(shownName(e, e.meta), "\n")
+	name := modelName(e)
 	typ := p.ver().BuiltinID("minecraft:entity_type", "minecraft:text_display")
 	if name == "" || typ < 0 {
 		return
@@ -200,6 +202,9 @@ func (p *Player) showAimName(e *entity, me *modelEntity) {
 	if p.dataHead(w, edDisplayBillboard) {
 		w.Byte(3)
 	}
+	p.writeIntData(w, edDisplayBrightness, 15<<4|15<<20)
+	p.writeIntData(w, edTextDisplayWidth, 1000) // one line stays one
+	me.nameText = name
 	if p.dataHead(w, edTextDisplayText) {
 		c := legacy(name)
 		c.Write(w)
@@ -212,6 +217,32 @@ func (p *Player) showAimName(e *entity, me *modelEntity) {
 	w.VarInt(me.nameTag)
 	p.send(latest.ClientboundPlaySetPassengers, w)
 	p.animBundle(false)
+}
+
+// modelName is what stands over a model: all its lines when the server always shows it, else the first.
+func modelName(e *entity) string {
+	name := strings.TrimRight(shownName(e, e.meta), "\n")
+	if !alwaysNamed(e) {
+		name, _, _ = strings.Cut(name, "\n")
+	}
+	return name
+}
+
+// writeAimName gives the text over a model its new words (a boss's health).
+func (p *Player) writeAimName(e *entity, me *modelEntity) {
+	name := modelName(e)
+	if me.nameText = name; name == "" {
+		p.hideAimName(me)
+		return
+	}
+	w := p.pk()
+	w.VarInt(me.nameTag)
+	if p.dataHead(w, edTextDisplayText) {
+		c := legacy(name)
+		c.Write(w)
+	}
+	w.Byte(0xff)
+	p.send(latest.ClientboundPlaySetEntityData, w)
 }
 
 // hideAimName takes a mob's name away again.

@@ -175,7 +175,11 @@ func StartBridge(cfg Config, logs *host.Logs, o Overrides) (host.Service, error)
 		_ = ln.Close()
 		return nil, fmt.Errorf("option proxy_from: %w", err)
 	}
-	l, err := jserver.ListenOn(newPortMux(ln, bridge.PackHandler(), strings.EqualFold(opt("proxy_protocol"), "true"), proxies...), jcfg)
+	entry := func(protocol int32) []byte {
+		st := jcfg.Status()
+		return statusJSON(st, list.picturesNow(), protocol)
+	}
+	l, err := jserver.ListenOn(newPortMux(ln, bridge.PackHandler(), entry, strings.EqualFold(opt("proxy_protocol"), "true"), proxies...), jcfg)
 	if err != nil {
 		_ = ln.Close()
 		return nil, fmt.Errorf("java listener on %s: %w", cfg.Listen, err)

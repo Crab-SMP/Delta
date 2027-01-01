@@ -43,6 +43,7 @@ type modelEntity struct {
 	// (entities_modelfx.go).
 	tintUntil uint64
 	nameTag   int32
+	nameText  string
 }
 
 func init() {

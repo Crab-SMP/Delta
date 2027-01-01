@@ -34,6 +34,7 @@ const maxEntityAnimBones = 600
 type entityDef struct {
 	id                 string
 	textures, geometry map[string]string
+	materials          map[string]string
 	animations         map[string]string
 	effects            map[string]string // particle_effects
 	renderControllers  []json.RawMessage
@@ -81,6 +82,7 @@ func (b *builder) entities() {
 					Description struct {
 						Identifier string            `json:"identifier"`
 						Textures   map[string]string `json:"textures"`
+						Materials  map[string]string `json:"materials"`
 						Geometry   map[string]string `json:"geometry"`
 						Animations map[string]string `json:"animations"`
 						Effects    json.RawMessage   `json:"particle_effects"`
@@ -96,7 +98,7 @@ func (b *builder) entities() {
 			if d.Identifier == "" || strings.HasPrefix(d.Identifier, "minecraft:") || b.in.Want != nil && !b.in.Want(d.Identifier) {
 				continue
 			}
-			def := &entityDef{id: d.Identifier, textures: d.Textures, geometry: d.Geometry, animations: d.Animations, renderControllers: d.RC}
+			def := &entityDef{id: d.Identifier, textures: d.Textures, materials: d.Materials, geometry: d.Geometry, animations: d.Animations, renderControllers: d.RC}
 			if len(d.Effects) > 0 {
 				_ = json.Unmarshal(d.Effects, &def.effects)
 			}
@@ -130,7 +132,7 @@ func (b *builder) entities() {
 		d := defs[id]
 		picks := b.entityPicks(d)
 		worn := strings.HasPrefix(id, wornPrefix)
-		if len(picks) > 0 && (worn || b.geos[picks[0].geo] != nil) && (len(picks) > 1 || picks[0].uv != nil || len(picks[0].frames) > 0 || picks[0].bright) {
+		if len(picks) > 0 && (worn || b.geos[picks[0].geo] != nil) && (len(picks) > 1 || picks[0].uv != nil || len(picks[0].frames) > 0 || picks[0].bright || len(picks[0].over) > 0) {
 			made := 0
 			for _, pk := range picks {
 				g := b.geos[pk.geo]
@@ -142,7 +144,7 @@ func (b *builder) entities() {
 					tex, ok = b.framesTexture(pk.frames)
 				}
 				if !ok {
-					tex, ok = b.texture("item", pk.tex)
+					tex, ok = b.layeredTexture(pk.tex, pk.over, d.litByAlpha())
 				}
 				if !ok {
 					continue
@@ -169,7 +171,7 @@ func (b *builder) entities() {
 			}
 			g = vg
 		}
-		tex, ok := b.texture("item", texPath)
+		tex, ok := b.layeredTexture(texPath, nil, d.litByAlpha())
 		if !ok {
 			b.res.Stats.miss("entity %s: texture %q not found", id, texPath)
 			continue

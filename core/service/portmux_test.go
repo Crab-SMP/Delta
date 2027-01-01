@@ -17,7 +17,7 @@ func TestPortMux(t *testing.T) {
 	}
 	mux := newPortMux(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "pack "+r.URL.Path)
-	}), false)
+	}), nil, false)
 	defer mux.Close()
 	got := make(chan string, 4)
 	go func() {

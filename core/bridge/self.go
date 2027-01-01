@@ -229,6 +229,9 @@ func (p *Player) sendMovementAttributes() {
 			entityRange, s.sentAttack, maxHealth,
 			p.mv.gear.waterEfficiency(), p.mv.gear.moveEfficiency()},
 	)
+	if p.noDig {
+		p.sendDigSpeed()
+	}
 }
 
 func init() {

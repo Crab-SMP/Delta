@@ -85,6 +85,37 @@ func (p *Player) dropWearer(rid uint64) {
 	w.e.worn = nil
 }
 
+// undress takes everything off a wearer until the next dressWearer.
+func (p *Player) undress(w *wearer) {
+	for _, id := range w.on {
+		p.dropWorn(id)
+	}
+	clear(w.on)
+	w.e.worn, w.dirty = nil, true
+}
+
+// farJump is how far a player has to get in one move for what rides it to be made again.
+const farJump = 8
+
+// jumpedFar is called after a player was put somewhere else (a teleport, a respawn). A Java client moves riders along
+// only while it ticks what they ride, and it ticks nothing in chunks it does not have: a player's cosmetics and name
+// stayed where the player had been.
+func (p *Player) jumpedFar(e *entity) {
+	if w := p.worn.by[e.rid]; w != nil && w.e == e && len(w.on) > 0 {
+		p.undress(w)
+		w.last = e.pos
+	}
+	if p.figs.emotes[e.rid] != nil {
+		p.endEmote(e.rid)
+	}
+	if e.tag.display != 0 {
+		p.removeTagDisplay(e, false)
+		e.tag.key = ""
+		p.updateNameTag(e)
+	}
+	p.sendPassengers(e)
+}
+
 func (p *Player) dropWorn(rid uint64) {
 	if me := p.packs.ents[rid]; me != nil {
 		p.dropAnimParts(p.ents.shown[rid], me)
@@ -196,6 +227,9 @@ func (p *Player) wornTick() {
 			p.dropWearer(rid)
 			continue
 		} else if !w.e.spawned {
+			if len(w.on) > 0 {
+				p.undress(w)
+			}
 			continue // its skin is being looked up: what it wears would stand there alone
 		}
 		if w.e.t.kind&entPlayer != 0 || w.self {

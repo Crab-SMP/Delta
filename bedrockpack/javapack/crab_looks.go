@@ -28,6 +28,7 @@ type entityPick struct {
 	// frames are the textures shown in turn (crab_worn.go); bright: not lit by the world.
 	frames []string
 	bright bool
+	over   []string // textures drawn on the same boxes over tex (crab_layers.go)
 }
 
 const maxLooks = 64
@@ -52,7 +53,7 @@ func (b *builder) entityPicks(d *entityDef) (out []entityPick) {
 	if worn {
 		most = maxWornLooks
 	}
-	for _, raw := range d.renderControllers {
+	for i, raw := range d.renderControllers {
 		if len(out) >= most {
 			break
 		}
@@ -84,6 +85,11 @@ func (b *builder) entityPicks(d *entityDef) (out []entityPick) {
 				pick.tex = pick.frames[0]
 			}
 		}
+		if pick.geo != "" && pick.tex == "" && cond == "" && len(rc.Parts) == 0 && !worn {
+			if staged := b.stagedPicks(d, i, pick, texRef, rc.Arrays.Textures); staged != nil {
+				return append(out, staged...)
+			}
+		}
 		if pick.geo == "" || pick.tex == "" {
 			if cond == "" && len(rc.Parts) == 0 {
 				break // the entity's own look, picked in a way not read here
@@ -102,6 +108,9 @@ func (b *builder) entityPicks(d *entityDef) (out []entityPick) {
 		pick.cond = strings.Join(conds, " && ")
 		out = append(out, pick)
 		if pick.cond == "" {
+			if !worn && !pick.bright && pick.uv == nil && pick.frames == nil {
+				out[len(out)-1].over = b.overlays(d, i, pick.geo, "", 0)
+			}
 			break
 		}
 	}

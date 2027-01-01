@@ -29,12 +29,21 @@ import (
 // ackTimeout is how long an action waits for the server's block update before it is acknowledged.
 const ackTimeout = 600 * time.Millisecond
 
+// A client that is done with a block before the Bedrock progress is waits for it, but not for longer than this: until
+// the acknowledgement a block that stays is missing on its screen, and it walks through it.
+const (
+	doneHold = 1500 * time.Millisecond
+	mostHold = 3 * time.Second
+)
+
 // actState is the player's block and item actions in progress.
 type actState struct {
 	ackSeq     int32
 	ackPending bool
 	ackAt      time.Time
 	ackPos     map[protocol.BlockPos]bool
+	ackSince   time.Time // when the oldest action not acknowledged came
+	refused    bool      // the server put a block back: the client has to do so at once
 
 	blockActions []protocol.PlayerBlockAction
 	breaking     bool
@@ -47,6 +56,7 @@ type actState struct {
 	ticks    int
 	broken   brokenBlock
 	javaDone bool
+	doneAt   time.Time                  // when javaDone began
 	mine     *protocol.ItemStackRequest // the MineBlock request to send with the destroy
 	next     *breakJob                  // the block the Java client went on to (breaking.go)
 
@@ -230,6 +240,7 @@ func init() {
 	}
 	OnBedrock(packet.IDUpdateBlock, func(p *Player, pk *packet.UpdateBlock) {
 		p.noteUpdate(pk.Position, pk.NewBlockRuntimeID)
+		p.noteRefused(pk)
 		blockAck(p, pk.Position)
 	})
 	OnBedrock(packet.IDUpdateBlockSynced, func(p *Player, pk *packet.UpdateBlockSynced) { blockAck(p, pk.Position) })
@@ -240,11 +251,11 @@ func init() {
 	})
 	OnTick(func(p *Player) {
 		a := &p.win.act
-		if a.breaking && a.javaDone && a.ackPending {
+		if a.breaking && a.javaDone && a.ackPending && !a.refused && time.Since(a.doneAt) < doneHold && time.Since(a.ackSince) < mostHold {
 			a.ackAt = time.Now().Add(ackTimeout) // the client's finish waits for the Bedrock progress
 		}
-		if a.ackPending && time.Now().After(a.ackAt) {
-			a.ackPending = false
+		if a.ackPending && (a.refused || time.Now().After(a.ackAt)) {
+			a.ackPending, a.refused = false, false
 			clear(a.ackPos)
 			wr := p.pk()
 			wr.VarInt(a.ackSeq)
@@ -274,8 +285,8 @@ func (p *Player) awaitAck(seq int32, pos ...protocol.BlockPos) {
 	a := &p.win.act
 	a.ackSeq = max(a.ackSeq, seq)
 	if !a.ackPending {
-		a.ackPending = true
-		a.ackAt = time.Now().Add(ackTimeout)
+		a.ackPending, a.ackSince = true, time.Now()
+		a.ackAt = a.ackSince.Add(ackTimeout)
 	}
 	if len(pos) == 0 {
 		a.ackAt = time.Time{}
@@ -286,6 +297,18 @@ func (p *Player) awaitAck(seq int32, pos ...protocol.BlockPos) {
 	}
 	for _, b := range pos {
 		a.ackPos[b] = true
+	}
+}
+
+// noteRefused notices a block the server sends again as it was: it refused the break. World still has the old one here,
+// its own handler comes later.
+func (p *Player) noteRefused(pk *packet.UpdateBlock) {
+	a := &p.win.act
+	if !a.ackPending || !a.ackPos[pk.Position] || pk.Layer != 0 || p.world == nil {
+		return
+	}
+	if b, ok := p.world.Block(cube.Pos{int(pk.Position[0]), int(pk.Position[1]), int(pk.Position[2])}); ok && b == p.world.pal.ServerToIndex(pk.NewBlockRuntimeID) {
+		a.refused = true
 	}
 }
 
@@ -305,11 +328,25 @@ func (p *Player) playerAction(action int32, pos protocol.BlockPos, face int32) {
 			return
 		}
 		a.next = nil
+		if p.noDig && p.self.mode != GameCreative {
+			// Nothing breaks here: the hit is told (signs, scripts), the breaking is not begun.
+			add(protocol.PlayerActionStartBreak)
+			add(protocol.PlayerActionAbortBreak)
+			a.breaking, a.javaDone = false, false
+			return
+		}
+		if a.breaking && a.javaDone && a.breakPos == pos && p.self.mode != GameCreative {
+			a.javaDone = false // it was held too long and given back to the client: the progress goes on
+			return
+		}
 		p.startBreak(pos, face)
 	case digAbort:
 		if a.next != nil && a.next.pos == pos {
 			a.next = nil
 			return
+		}
+		if p.noDig && !a.breaking {
+			return // told with the hit
 		}
 		add(protocol.PlayerActionAbortBreak)
 		a.breaking = false
@@ -321,11 +358,17 @@ func (p *Player) playerAction(action int32, pos protocol.BlockPos, face int32) {
 		if !a.breaking || a.breakPos != pos {
 			return // destroyed already (the Bedrock progress was full first) or given up
 		}
-		if _, known := p.breakRate(pos); !known {
+		rate, known := p.breakRate(pos)
+		if !known {
 			p.destroyBlock() // a block without break data: the Java client's timing
 			return
 		}
-		a.javaDone = true // the Bedrock progress decides (breakTick)
+		if rate <= 0 { // never breaks on Bedrock: the client has to put it back
+			add(protocol.PlayerActionAbortBreak)
+			a.breaking, a.javaDone, a.refused = false, false, true
+			return
+		}
+		a.javaDone, a.doneAt = true, time.Now() // the Bedrock progress decides (breakTick)
 	case dropStack, dropOne:
 		k := slotKey{protocol.ContainerHotBar, byte(w.held)}
 		inst := w.auth[k]

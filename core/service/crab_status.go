@@ -25,6 +25,7 @@ type statusFiles struct {
 	motd string
 	icon string
 	on   int
+	rows []listLine // motd.json (crab_list.go)
 }
 
 func (f *statusFiles) apply(st jserver.Status) jserver.Status {
@@ -38,6 +39,7 @@ func (f *statusFiles) apply(st jserver.Status) jserver.Status {
 		if b, err := os.ReadFile(filepath.Join(f.dir, "server-icon.png")); err == nil && len(b) < 64<<10 {
 			f.icon = "data:image/png;base64," + base64.StdEncoding.EncodeToString(b)
 		}
+		f.rows = readList(f.dir)
 		if b, err := os.ReadFile(filepath.Join(f.dir, "online.txt")); err == nil {
 			f.on, _ = strconv.Atoi(strings.TrimSpace(string(b)))
 		}
@@ -47,4 +49,10 @@ func (f *statusFiles) apply(st jserver.Status) jserver.Status {
 	}
 	st.Favicon, st.Online = f.icon, max(st.Online, f.on)
 	return st
+}
+
+func (f *statusFiles) picturesNow() []listLine {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.rows
 }

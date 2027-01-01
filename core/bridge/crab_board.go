@@ -39,7 +39,7 @@ const (
 )
 
 func (p *Player) crabTitle(pk *packet.SetTitle, t string) bool {
-	if p.crabTabList(t) {
+	if p.crabTabList(t) || p.crabSign(t) {
 		return true
 	}
 	rest, ok := strings.CutPrefix(t, boardMark)

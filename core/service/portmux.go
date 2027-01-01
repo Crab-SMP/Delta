@@ -27,15 +27,16 @@ type portMux struct {
 	done    chan struct{}
 	once    sync.Once
 	sem     chan struct{}
-	proxied bool           // connections may start with a PROXY protocol v2 header (proxyproto.go)
-	proxies []netip.Prefix // the proxies' own addresses: a header from anywhere else is refused (none: any)
+	entry   func(protocol int32) []byte // answers the server list (crab_list.go), nil: the Minecraft listener does
+	proxied bool                        // connections may start with a PROXY protocol v2 header (proxyproto.go)
+	proxies []netip.Prefix              // the proxies' own addresses: a header from anywhere else is refused (none: any)
 }
 
 // newPortMux splits ln: the returned listener gets the Minecraft connections, handler the HTTP
 // requests.
-func newPortMux(ln net.Listener, handler http.Handler, proxied bool, proxies ...netip.Prefix) net.Listener {
+func newPortMux(ln net.Listener, handler http.Handler, entry func(int32) []byte, proxied bool, proxies ...netip.Prefix) net.Listener {
 	m := &portMux{ln: ln, mc: make(chan net.Conn), web: make(chan net.Conn), done: make(chan struct{}),
-		sem: make(chan struct{}, maxSniffing), proxied: proxied, proxies: proxies}
+		sem: make(chan struct{}, maxSniffing), entry: entry, proxied: proxied, proxies: proxies}
 	go m.accept()
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 10 * time.Minute,
 		IdleTimeout: 30 * time.Second}
@@ -82,6 +83,13 @@ func (m *portMux) sniff(c net.Conn) {
 	if b[0] == 'G' || b[0] == 'H' {
 		if b, err := br.Peek(4); err == nil && (string(b) == "GET " || string(b) == "HEAD") {
 			out = m.web
+		}
+	}
+	if m.entry != nil && out == m.mc {
+		if protocol, ok := asksStatus(br.Peek); ok {
+			answerStatus(&sniffedConn{Conn: c, r: br, from: from}, m.entry, protocol)
+			<-m.sem
+			return
 		}
 	}
 	<-m.sem

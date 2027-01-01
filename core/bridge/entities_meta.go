@@ -303,7 +303,8 @@ func (p *Player) writeEntityData(d dataWriter, e *entity) {
 		}
 		always := e.flag(protocol.EntityDataFlagAlwaysShowName) || metaInt(m, protocol.EntityDataKeyAlwaysShowNameTag) != 0
 		// A tag of several lines is a text display instead (mobTag): Java's is one line.
-		d.boolVal(edCustomNameVisible, name != "" && always && !multiLineTag(name))
+		// A model's name is a text display over its box (entities_modelfx.go): its own would be drawn at its feet.
+		d.boolVal(edCustomNameVisible, name != "" && always && !multiLineTag(name) && !(e.java == "minecraft:item_display" && p.modelEntity(e)))
 	}
 	d.boolVal(edSilent, e.flag(protocol.EntityDataFlagSilent))
 	if kind&(entProjectile) != 0 && e.flags != 0 {
