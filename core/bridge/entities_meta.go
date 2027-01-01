@@ -389,10 +389,13 @@ func (p *Player) writeEntityData(d dataWriter, e *entity) {
 		// optional entity id) every tick until it goes, the same push BDS gives the shooter. Not
 		// attached, the Java client did not boost at all and only BDS corrections pulled it along.
 		if id, ok := p.fireworkAttached(m); ok {
-			d.varVal(edFireworkAttached, id+1)
-			if id == SelfEntityID {
+			if id == SelfEntityID && (e.ownRocket || p.mv.boost.own(p.mv.tick)) {
+				// The client has its own for this one (movement_rocket.go): attached to nothing, it pushes nobody.
+				e.ownRocket, p.mv.boost.real, id = true, e.rid, noEntity
+			} else if id == SelfEntityID {
 				p.mv.rocket = e.rid
 			}
+			d.varVal(edFireworkAttached, id+1)
 		}
 	case e.bedrock == "minecraft:xp_orb":
 		d.intVal(edXPValue, max(1, metaInt(m, protocol.EntityDataKeyValue)))

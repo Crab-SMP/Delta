@@ -35,6 +35,8 @@ type rideState struct {
 	boat       bool
 	// corrections counts the server's corrections of the vehicle.
 	corrections int
+	// run simulates a driven boat or horse (movement_vehicle.go).
+	run *vehicleRun
 }
 
 // vehicleNudge is how far (blocks) a vehicle correction must be off the Java client's prediction
@@ -231,14 +233,21 @@ func init() {
 			yaw -= 90
 		}
 		ride.corrections++
+		// The server names an old input: run on from there, if this vehicle can be.
+		now := ridePlace{at, yaw, pitch}
+		then := now
+		if a, b, ok := p.rerunVehicle(pk, at); ok {
+			now, then = a, b
+		}
 		if ride.set {
 			// Corrections of a few hundredths (waves, rounding) would only make the vehicle
 			// jitter on the Java client: keep its prediction.
-			dy := math.Mod(float64(yaw-ride.yaw)+540, 360) - 180
-			if at.Sub(ride.pos).Len() < vehicleNudge && math.Abs(dy) < 3 {
+			dy := math.Mod(float64(now.yaw-ride.yaw)+540, 360) - 180
+			if now.at.Sub(ride.pos).Len() < vehicleNudge && math.Abs(dy) < 3 {
 				return
 			}
 		}
+		at, yaw, pitch = then.at, then.yaw, then.pitch
 		if ride.corrections <= 20 || ride.corrections%50 == 0 {
 			p.log.Debug("vehicle corrected", "n", ride.corrections, "to", at, "had", ride.pos, "yaw", yaw)
 		}

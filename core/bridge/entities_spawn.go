@@ -24,6 +24,8 @@ type entity struct {
 
 	rid     uint64
 	uniq    int64
+	// ownRocket: a rocket the player fired, for which the client was given one of its own.
+	ownRocket bool
 	id      int32 // Java entity id
 	bedrock string
 	t       entityType

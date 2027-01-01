@@ -283,6 +283,7 @@ func init() {
 			return r.Err
 		}
 		w := p.win
+		p.flushRocket() // a rocket used is in the hand it was used from
 		w.held = slot
 		// A vanilla client sends the held item without its stack network id (hasNetId false).
 		// Geyser's MobEquipment reader (CodecProcessor.fakeItemDescriptorRead) still expects the

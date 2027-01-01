@@ -157,10 +157,11 @@ func (t *tick) move() {
 	}
 	// Soul sand and honey slow a player near them, in the air too.
 	in := t.block(s.Pos[0], s.Pos[1], s.Pos[2])
-	if !s.Flying && !s.Gliding && !t.at.SoulSpeed {
+	if !s.Flying && !s.Gliding {
 		slows := func(k bdsphys.Kind) bool { return k == bdsphys.KindSoulSand || k == bdsphys.KindHoney }
 		if slows(in.Kind) || in.Liquid != bdsphys.LiquidWater && slows(t.under().Kind) {
-			s.Vel[0], s.Vel[2] = s.Vel[0]*0.4, s.Vel[2]*0.4
+			k := 0.4 + 0.6*t.at.MoveEfficiency
+			s.Vel[0], s.Vel[2] = s.Vel[0]*k, s.Vel[2]*k
 		}
 	}
 }

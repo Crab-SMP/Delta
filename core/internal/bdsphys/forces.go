@@ -13,6 +13,8 @@ func (t *tick) receive() {
 	if t.in.Teleport != nil {
 		t.s.Pos, t.s.Vel = *t.in.Teleport, Vec3{}
 		t.s.FallDistance = 0
+		// This input is not travelled, but a firework's time runs on.
+		t.s.BoostTicks = max(t.s.BoostTicks-1, 0)
 	}
 	// Knockback, explosions and the like replace the velocity, and the tick then goes as any other.
 	if t.in.Motion != nil {
@@ -38,10 +40,12 @@ func (t *tick) toggles() {
 	set(&s.Crawling, in.StartCrawl, in.StopCrawl)
 	// In water with jump held the server ends a sprint; with the head under, swimming starts first. Out of it
 	// the sprint starts again by itself.
-	// Using an item ends a sprint too, and none starts until its end.
-	if in.UseModifier != 0 || s.InWater && !s.HeadInWater && in.Jump && !s.Swimming {
+	// Using an item that slows ends a sprint too, when it slows enough, and none starts until its end. An item
+	// with a modifier of 1 does neither.
+	using := in.UseModifier != 0 && in.UseModifier != 1
+	if using && in.UseModifier*in.UseModifier < 0.7071 || s.InWater && !s.HeadInWater && in.Jump && !s.Swimming {
 		s.Sprinting = false
-	} else if in.SprintDown && !s.Sprinting && !in.StopSprint && !in.Sneak && in.Move[1] >= 0.7071 {
+	} else if !using && in.SprintDown && !s.Sprinting && !in.StopSprint && !in.Sneak && in.Move[1] >= 0.7071 {
 		s.Sprinting = true
 	}
 	t.wings()
@@ -78,6 +82,11 @@ func (t *tick) wish() {
 		m[0], m[1] = m[0]*k, m[1]*k
 	}
 	t.local = Vec3{m[0], 0, m[1]}
+	// The server ends a sprint itself when the wish, as slowed, is not mostly ahead: so a sneaking player's
+	// ends at once. Swimming has its own rule.
+	if !s.Swimming && (m[1] <= 0 || m[0]*m[0]+m[1]*m[1] < 0.4999 || abs(m[0]) > 0.7072) {
+		s.Sprinting = false
+	}
 }
 
 // jumpSpeed is the velocity a jump from the ground starts with.
@@ -129,12 +138,14 @@ func (t *tick) flySpeed() {
 	if t.s.OnGround { // after a step up made while sinking, or right on top of a block
 		_, t.friction = t.under()
 	}
-	// Without the move keys the speed dies faster.
+	// Without the move keys the speed dies faster: by this factor on top of the friction, which is the block's on
+	// the ground and 1 in the air.
 	if t.idle() {
-		t.friction = 0.75
+		k := float32(0.75)
 		if t.at.Creative {
-			t.friction = 0.375
+			k = 0.375
 		}
+		t.friction *= k
 	}
 }
 

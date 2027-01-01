@@ -90,6 +90,8 @@ type movement struct {
 	boostSaid uint64
 	// boostGuess is the tick up to which a rocket just used is taken to push it without the server's word.
 	boostGuess uint64
+	// boost is the push of the player's own rockets (movement_rocket.go).
+	boost rocketBoost
 	// sneakLate: the player began to sneak further out over an edge than BDS can hold it.
 	sneakLate bool
 	// tpReply: the next Pos+Rot is the client's answer to a relative teleport.
@@ -112,7 +114,14 @@ type movement struct {
 	// barrierTick is the last tick sent before the last absolute teleport, to barrierPos.
 	barrierTick uint64
 	barrierPos  mgl64.Vec3
+	// joinUntil: after a join the player is not put into the air before this input, unless the server's
+	// word of where its player is came first (releaseTeleport). 0: it came.
+	joinUntil uint64
 }
+
+// joinInputs is how many inputs after a join the server's first correction is waited for: it counts a
+// small difference for 10 of them, and the round trip is on top.
+const joinInputs = 20
 
 type sentTick struct {
 	tick   uint64
@@ -444,7 +453,7 @@ const heldTimeout = 3 * time.Second
 // releaseTeleport gives the client a held teleport once its chunks are shown. p.mu is held.
 func (p *Player) releaseTeleport() {
 	h := p.mv.held
-	if h == nil || !p.shown(h.pos) && time.Since(h.since) < heldTimeout {
+	if h == nil || time.Since(h.since) < heldTimeout && (!p.shown(h.pos) || p.mv.tick < p.mv.joinUntil && p.inAir(h.pos)) {
 		return
 	}
 	p.catchUp() // while it still counts as held
@@ -462,6 +471,18 @@ func (p *Player) releaseTeleport() {
 		return
 	}
 	p.placeAt(h.pos, mgl64.Vec3{0, restFall, 0}, h.yaw, h.pitch)
+}
+
+// inAir reports whether a player put at pos at rest does not stand there. After a join its server player
+// may be on its way from there with the speed it was saved with, which only a correction tells.
+func (p *Player) inAir(pos mgl64.Vec3) bool {
+	w := p.moves()
+	if w == nil {
+		return false
+	}
+	at := p.bdsAttributes()
+	s := bdsphys.State{Pos: vec3f(pos), Vel: bdsphys.Vec3{0, restFall, 0}, OnGround: true, Width: 0.6, Height: 1.8}
+	return !bdsphys.Step(s, &bdsphys.Input{}, &at, w).OnGround
 }
 
 // placeAt puts the client at an absolute position (velocity reset); its positions until it
@@ -500,6 +521,7 @@ func (p *Player) correction(pk *packet.CorrectPlayerMovePrediction) {
 	if pk.Tick <= m.barrierTick && srv.Sub(m.barrierPos).Len() < 0.5 {
 		return // the server confirming a teleport the client was already given
 	}
+	m.joinUntil = 0
 	sent, ok := m.sentAt(pk.Tick)
 	if !ok {
 		sent = m.lastPos
@@ -633,6 +655,7 @@ func (p *Player) sendInput() {
 	flags := protocol.NewInputFlags(packet.InputFlagCount)
 	p.lookGear()
 	p.lookSolids()
+	p.keepRocket()
 	delta := p.clientTick() // the client's own way
 	w := p.moves()
 	if m.teleported {
@@ -776,7 +799,7 @@ func (p *Player) sendInput() {
 		// still moves, so it sprints on for ~20 ticks while the Java client has stopped. A move
 		// input cut to 0.70 for this one input ends it there; in the air that input changes the
 		// speed by under 0.01 blocks.
-		cutSprint = m.sim.srv.Sprinting
+		cutSprint = m.sim.srv.Sprinting && !(m.use.srv && m.use.endsSprint()) // an item in use ends it anyway
 	}
 	m.wasSprinting = sprinting
 	if m.onGround {
@@ -873,6 +896,8 @@ func (p *Player) sendInput() {
 		r.write(after)
 	}
 	p.afterInput = p.afterInput[:0]
+	p.launchRocket()
+	p.spendRocket()
 	if m.sim.arc > 0 {
 		m.sim.arc--
 	}

@@ -90,9 +90,18 @@ where the code is, and how to test it.
     so both change; the abilities also say whether it flies, so a player that may fly keeps the pushes.
     It has to be made anew during a hit too, and taken back in the air: a player hit after eating or sneaking was
     slow in the whole fight, and moved by 1.4 blocks at its end.
+  - On honey and soul sand a walking speed is not enough: a speed also dies at another rate there (a tick keeps
+    0.22 of it on Java; on Bedrock 0.55 on soul sand, 0.30 on honey, where a standing player is dragged by its
+    fall speed), so every turn, start and stop was a push. The client gets a movement efficiency with the pace
+    (1 on soul sand, 0.26 on honey, both also with Soul Speed boots on honey): Java takes that much from its
+    slowing by the block, and a tick keeps the same on both. Turning on soul sand in the bridge's loop test went
+    from a push nearly every tick to 2 to 4 in 200. Not given to a player that may fly. Not seen in the game.
+    Jumping on honey still pushes: a jump starts at 0.252 on Bedrock and 0.21 on Java.
   - A server's player joins with the speed it was saved with (in the middle of a jump: up to 2 blocks on), and nobody
     tells that. The first correction does: it is taken in for the inputs that were sent before the blocks were there,
-    and these are run again from it.
+    and these are run again from it. So a client whose spawn place is in the air (or water) is not put there until
+    that word is in, 20 inputs after the join or 3 s at most (`releaseTeleport`): it is placed once, where the server
+    has it. A saved walking speed (about 0.3 on the ground) can still show.
   - After a hit the client is left alone while it flies the same arc some ticks later.
     A hit in the tick one of the two lands in brakes only that one: the arcs end up to a block apart. Then the
     client gets another speed sideways (`bend`), not the server's place: that is a jump of 1 to 3 blocks,
@@ -103,8 +112,10 @@ where the code is, and how to test it.
     back for a double tap and may start a sprint; in water Java does not sprint then (left).
   - A block a little higher or wider for one of the games (chests, honey) leaves both at it: a client
     pushed into a block falls or walks through it.
-  - Most teleports to the client go out on ladders, honey and soul sand, and during item use, where the two
-    games differ in every tick.
+  - Most teleports to the client go out on ladders and during item use, where the two games differ in every
+    tick.
+  - A flying player with no move input (under 0.01 both ways) keeps 0.75 of its friction (creative 0.375) for
+    that tick: the block's friction on the ground, 1 in the air.
 - What `bdsphys` does that is easy to get wrong (the rest is in its comments):
   - The order is Y, X, Z, the shapes last to first. The step up (0.5625) starts from the height before
     the tick, also for a player that lands or flies.
@@ -116,9 +127,18 @@ where the code is, and how to test it.
     something sideways. More beside a boat or a shulker. The bridge uses this to know where the server
     is, never to run ahead of it.
   - Then at most 0.005 a tick go into the speed. A missed impulse therefore shows 4 to 7 ticks later.
-  - The input after a teleport is lost (measured, reason not known).
+  - The input after a teleport is lost, by design: for that one movement tick BDS leaves the player out of the travel
+    (no speed, move, drag or gravity) until the tick's end clears the teleported mark. Input and jump still run.
+  - A sprint ends at a wall in BDS (above) but not in `bdsphys`: the Java client ends it at the same hits and the
+    bridge passes that on. Modelled as a trial, the replay did not change.
   - A sneaking player is slowed from the first input with the key and until one after the last.
-  - A player using an item is slowed to 0.1225, on Java to 0.2. The use ends a sprint in its first tick and none
+  - A player using an item is slowed by the square of the item's movement modifier: 0.35 (so 0.1225) unless its
+    components say another (`use_modifiers`; none set there means 1, as for spears). The Java client goes by the
+    `use_effects` of the item's stack (0.2 for all but spears), so the bridge puts the server's factor there
+    (`movement_usespeed.go`): both walk alike from the first tick, and no walking speed has to follow a round trip
+    later. Java also sprints on with a sprint it has, so the bridge ends that one. A diagonal is still 41% faster on
+    Java while using (as when sneaking), which the walking speed takes away, late. The use ends a sprint in its
+    first tick and none
     starts until it ends (measured eating and drawing a bow).
   - A bounce asks for what was anywhere on the way of the move, not only under the player after it (read).
   - Swimming starts and ends by the server's own rule, and it ends a sprint in water when the jump key is
@@ -130,12 +150,22 @@ where the code is, and how to test it.
   - 26.4 hops out of water only with the jump key or swimming, up to 26.3 always.
   - Not done: being pushed sideways out of blocks, scaffolding's lower half, open trapdoors over ladders.
   - `JB_DEBUG_MOVE`'s "MV client" lines say how far the client was from where the package put it.
-- A rider's jump key is told as long as it is held: it charges the horse's jump. `bdsphys` has boats and horses
-  (`vehicle.go`), unused until there are recordings of them.
+- A rider's jump key is told as long as it is held: it charges the horse's jump.
+- **Driven vehicles** (`movement_vehicle.go`, no recordings of any): the server simulates a boat or horse from the
+  rider's inputs and compares the place and rotation the input claims; the claim is the Java client's. A
+  correction names an old input, and a Bedrock client puts its vehicle there (place, speed, rotation, turning
+  speed, ground) and runs it on (read in the client). The bridge does that with `bdsphys`'s boat and horse for
+  boats, chest boats, horses, donkeys and mules, and gives Java the place of now; before, it put Java's vehicle
+  where the server's had been a round trip ago. If the inputs are not kept or blocks are not known, the server's
+  place is used as it is, as for every other vehicle. Not connected, each needs a recording: claiming the
+  simulated place instead of Java's, steering the move vector so that the server follows Java's vehicle, and
+  moving Java's vehicle without a correction. A knockback of the vehicle is not part of the run. A Java horse
+  turns with its rider at once and the server's gradually, so turning is probably corrected often (not looked at).
 - **A server tick without an input**: on land the server moves the player without keys, or not at all, and
   takes it back when the input comes. Measured on 29 such rows without any model: 24 are on the client's
   path exactly in the next row, 2 within 0.0005; kept, they would be 0.046 off. In water the recordings
-  do not decide it. No packet tells of such a tick, so the bridge does nothing about it.
+  do not decide it. BDS's catch-up only adds ticks for inputs waiting in its queue; nothing that moves a player
+  without one, or puts them back, was found. No packet tells of such a tick, so the bridge does nothing about it.
 - Not measured, from reading alone: lava, Depth Strider, Dolphin's Grace, Soul Speed, Swift Sneak,
   players pushing each other, pistons, boats and shulkers, weaving, Riptide, wind charges,
   respawn, sliding off slime, horses' jumps, water out of waterlogged blocks. Shelves are not modelled.
@@ -148,9 +178,14 @@ where the code is, and how to test it.
     told while the client glides.
   - The glide's new speed moves the player in the same tick, as on Java. A server that takes over the client's
     small sideways differences looks as if it came a tick late: do not measure with a client that is off.
-  - A rocket pushes from the first input after its use, for as long as `MovementEffect` says. The bridge starts the
-    push with the use; the Java client gets it with its rocket, a round trip later, and is moved on by that
-    much once (1.5 blocks without ping, 3.7 with 100 ms).
+  - A rocket pushes from the first input after its use, for as long as `MovementEffect` says; a Java client from
+    the second tick after it has the rocket (a rocket ticks after its player). Told of the use at once, the server's
+    player flew a round trip ahead and the client was thrown on by that much (1.5 blocks without ping, 3.7 with
+    100 ms). So (`movement_rocket.go`) the Java client is given a rocket of its own at once, with a ping behind it;
+    the server is told of the use when the answer is there; the server's rocket is shown attached to nothing; and
+    the client's is taken away so that its last push is the server's last. The push starts a round trip after the
+    click, as on a Java server. A slot change sends a waiting use first. Not measured in the game yet.
+  - Java adds a rocket's push before its glide step, Bedrock after it: small nudges while one burns.
   - When a command takes the elytra off, the server folds an input before the bridge hears of it: one correction.
 - `PHYS_LANES`, `PHYS_LOGS` and `PHYS_ONLY` run recordings through the package (`TestPhysicsReplay`,
   `TestPhysicsPairing`). `TestLoop*` run the bridge against a server made of the same package: they test

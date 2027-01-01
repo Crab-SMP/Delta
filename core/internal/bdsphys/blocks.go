@@ -8,6 +8,8 @@ const (
 	insideBy = 0.001
 	// bounceFrom is the slowest fall or climb that bounces.
 	bounceFrom = 0.080000117
+	// headAbove is how far over the feet the game's own position of a player is.
+	headAbove = float32(1.62)
 )
 
 // slowMove applies the slowing of the blocks touched last tick to t.move: the move is cut and nothing of
@@ -123,6 +125,30 @@ func (t *tick) standingOn(area Box) (found Block, ok bool) {
 	return found, ok
 }
 
+// standsOn gives the block whose slime or honey drags a player on the ground: of the blocks with a box that
+// reaches from below to above the point 0.2 under the feet, sideways within the player, the one with the
+// highest top, of equally high ones the nearest. Another choice than the one a bounce makes (standingOn).
+func (t *tick) standsOn() (found Block, ok bool) {
+	b := t.s.Box()
+	at := b[1] - 0.2
+	mid := b.feet()
+	var top, far float32
+	t.around(Box{b[0], at - 1, b[2], b[3], at, b[5]}, func(x, y, z int, bl Block) bool {
+		for _, o := range t.dynamicBoxes(x, y, z, bl) {
+			o = o.shift(Vec3{float32(x), float32(y), float32(z)})
+			if o[0] >= b[3] || o[3] <= b[0] || o[2] >= b[5] || o[5] <= b[2] || o[1] >= at || o[4] <= at {
+				continue
+			}
+			dx, dy, dz := (o[0]+o[3])*0.5-mid[0], (o[1]+o[4])*0.5-at, (o[2]+o[5])*0.5-mid[2]
+			if d := dx*dx + dy*dy + dz*dz; !ok || o[4] > top || o[4] == top && d < far {
+				found, ok, top, far = bl, true, o[4], d
+			}
+		}
+		return true
+	})
+	return found, ok
+}
+
 // insideBlocks is the end of the tick: what the blocks the player is inside of do, then the drag of slime
 // and honey under the feet.
 func (t *tick) insideBlocks() {
@@ -158,7 +184,7 @@ func (t *tick) insideBlocks() {
 	if !s.OnGround || s.Sneaking || s.Vel[1] >= 0.1 {
 		return
 	}
-	if on, ok := t.standingOn(s.Box()); ok && (on.Kind == KindSlime || on.Kind == KindHoney) {
+	if on, ok := t.standsOn(); ok && (on.Kind == KindSlime || on.Kind == KindHoney) {
 		k := abs(s.Vel[1])*0.2 + 0.4
 		s.Vel[0] *= k
 		s.Vel[2] *= k
@@ -166,14 +192,14 @@ func (t *tick) insideBlocks() {
 }
 
 // honey drags sideways, once for each honey block the player is inside of, and limits the fall. Sliding
-// down a side takes the fall distance away.
+// down a side takes the fall distance away. The game measures that from the head, not the feet.
 func (t *tick) honey(x, y, z int) {
 	s := t.s
 	s.Vel[0] *= 0.4
 	s.Vel[2] *= 0.4
 	s.Vel[1] = max(s.Vel[1], -0.12)
 	side := s.Width*0.5 + 0.43125001
-	if s.Pos[1] <= float32(y)+0.9375 && s.Vel[1] < 0 &&
+	if s.Pos[1]+headAbove <= float32(y)+0.9375 && s.Vel[1] < 0 &&
 		(abs(float32(x)+0.5-s.Pos[0]) > side || abs(float32(z)+0.5-s.Pos[2]) > side) {
 		s.FallDistance = 0
 	}

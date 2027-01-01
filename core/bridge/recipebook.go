@@ -117,7 +117,8 @@ func init() {
 
 // plainStack reports whether a Java stack is its item and nothing more.
 func plainStack(js *jitem.Stack) bool {
-	return js.Added.Len() == 0 && js.Removed.Len() == 0 && len(js.Raw) == 0
+	// How it slows while used (movement_usespeed.go) is every such item's.
+	return js.Added.Len() == 0 && js.Removed.Len() == 0 && (len(js.Raw) == 0 || len(js.Raw) == 1 && js.Raw[0].Type == jitem.CompUseEffects)
 }
 
 // ingredientChoices are the server's items an ingredient takes, as stacks of one: the item of a

@@ -213,3 +213,32 @@ func TestBlocksBounceOffEdge(t *testing.T) {
 	}
 	blocksNear(t, "speed up", after.Vel[1], 0.42703688)
 }
+
+// Slime or honey drags only where its box holds the point 0.2 under the feet: not through a gap under a
+// trapdoor closed against the top of its block.
+func TestBlocksDragNeedsTheBlockUnderFoot(t *testing.T) {
+	trapdoor := Block{Boxes: []Box{{0, 0.8125, 0, 1, 1, 1}}}
+	w := blocksWorld{}.fill(0, -1, 0, 0, -1, 0, blocksHoney).fill(0, 0, 0, 0, 0, 0, trapdoor)
+	at := Default()
+	s := blocksState(0.5, 1, 0.5, true)
+	s.Vel = Vec3{0, -0.0784, 0.1}
+	s = Step(s, &Input{}, &at, w)
+	blocksNear(t, "speed on the trapdoor", s.Vel[2], 0.1*0.546)
+}
+
+// The fall is taken away only while the head is not above the honey block.
+func TestBlocksHoneyHead(t *testing.T) {
+	at := Default()
+	for _, c := range []struct {
+		top  int
+		want bool
+	}{{8, true}, {12, false}} {
+		w := blocksWorld{}.fill(1, 0, 0, 1, c.top-1, 0, blocksHoney)
+		s := blocksState(1.0625-0.3, 7.5, 0.5, false)
+		s.Vel[1], s.FallDistance = -0.0784, 5
+		s = Step(s, &Input{}, &at, w)
+		if kept := s.FallDistance != 0; kept != c.want {
+			t.Errorf("honey up to %d: fall distance %v", c.top, s.FallDistance)
+		}
+	}
+}

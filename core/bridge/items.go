@@ -29,6 +29,8 @@ type itemTable struct {
 	ids   map[string]int32
 	// custom is what the Java client needs of the custom items (customitems.go).
 	custom map[int32]customItem
+	// modifiers are the movement modifiers of the items whose components say how they are used.
+	modifiers map[string]float32
 }
 
 // items is the item table of the current connection (built on first use).
@@ -37,7 +39,8 @@ func (p *Player) items() *itemTable {
 	if w.itab != nil && w.itab.from == p.rem {
 		return w.itab
 	}
-	t := &itemTable{from: p.rem, names: map[int32]string{}, ids: map[string]int32{}, custom: map[int32]customItem{}}
+	t := &itemTable{from: p.rem, names: map[int32]string{}, ids: map[string]int32{}, custom: map[int32]customItem{},
+		modifiers: map[string]float32{}}
 	if p.rem != nil {
 		t.add(p.rem.gd.Items)
 		t.logCustom(p, p.rem.gd.Items)
@@ -67,6 +70,13 @@ func (t *itemTable) add(entries []protocol.ItemEntry) {
 	for _, e := range entries {
 		t.names[int32(e.RuntimeID)] = e.Name
 		t.ids[e.Name] = int32(e.RuntimeID)
+		if u := findMap(e.Data, "minecraft:use_modifiers"); u != nil {
+			k, ok := nbtFloat(u["movement_modifier"])
+			if !ok {
+				k = 1 // use modifiers without one do not slow
+			}
+			t.modifiers[e.Name] = float32(k)
+		}
 		if e.ComponentBased {
 			if c, ok := parseCustomItem(e.Data); ok {
 				t.custom[int32(e.RuntimeID)] = c
@@ -199,6 +209,7 @@ func (p *Player) javaStack(st protocol.ItemStack, js *jitem.Stack) {
 		return
 	}
 	name := p.items().names[st.NetworkID]
+	defer p.setUseEffects(name, js)
 	meta := int16(st.MetadataValue)
 	js.Count = min(int32(st.Count), javaMaxCount)
 	id, ok := javamap.ItemID(name, meta)

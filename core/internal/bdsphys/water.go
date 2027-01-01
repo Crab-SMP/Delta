@@ -59,7 +59,8 @@ func (t *tick) senseWater() {
 	if water {
 		x, y, z := t.breathBlock()
 		b := t.w.Block(x, y, z)
-		s.HeadInWater = b.Liquid == LiquidWater && surface(b, y) > t.breathHeight()
+		// A waterlogged block does not count here, unlike for being in water.
+		s.HeadInWater = pureLiquid(b) && b.Liquid == LiquidWater && surface(b, y) > t.breathHeight()
 	}
 	if !water && !lava {
 		return
@@ -175,9 +176,7 @@ func (t *tick) swimControl() {
 		}
 		x, y, z := t.breathBlock()
 		b := t.w.Block(x, y, z)
-		// The block itself has to be the liquid here: a waterlogged one does not count.
-		wet := b.Liquid != LiquidNone && !b.Solid && len(b.Boxes) == 0
-		if look <= 0 || wet || s.Flying && (!b.Air || t.in.Sneak) {
+		if look <= 0 || pureLiquid(b) || s.Flying && (!b.Air || t.in.Sneak) {
 			s.Vel[1] += (look - s.Vel[1]) * k
 		} else {
 			s.Vel[1] = 0 // looking up with the head at the surface
@@ -206,10 +205,11 @@ func (t *tick) swimTrigger() {
 	if s.Sprinting {
 		return
 	}
-	// At the surface a player who goes on swimming forward stays in the pose, unless it looks up.
+	// A player who goes on moving in water stays in the pose without sprinting, unless the head is out
+	// and it looks up steeply.
 	c := cos32(t.in.Pitch)
-	up := look > 0 && math.Acos(float64(c*c)) > math.Pi/4
-	if m := t.in.Move; s.InWater && air && !up && m[0]*m[0]+m[1]*m[1] >= 0.5 {
+	up := air && look > 0 && math.Acos(float64(c*c)) > math.Pi/4
+	if m := t.in.Move; s.InWater && !up && m[0]*m[0]+m[1]*m[1] >= 0.5 {
 		return
 	}
 	s.Swimming = false
@@ -289,13 +289,14 @@ func (t *tick) climbOut() {
 	s.Vel[1] = 0.3
 }
 
-// wetOrBlocked reports whether the box shares space with a block holding a liquid or with a collision box.
+// wetOrBlocked reports whether the box shares space with a liquid block (not a waterlogged one) or with a
+// collision box.
 func (t *tick) wetOrBlocked(b Box) bool {
 	found := false
 	low := b
 	low[1]-- // fences reach up into the block above theirs
 	t.around(low, func(x, y, z int, bl Block) bool {
-		if bl.Liquid != LiquidNone && b.overlaps(Box{float32(x), float32(y), float32(z),
+		if pureLiquid(bl) && b.overlaps(Box{float32(x), float32(y), float32(z),
 			float32(x + 1), float32(y + 1), float32(z + 1)}) {
 			found = true
 		}
@@ -306,6 +307,13 @@ func (t *tick) wetOrBlocked(b Box) bool {
 		return !found
 	})
 	return found
+}
+
+// pureLiquid reports whether the block is a liquid itself, not a block with water in it. A waterlogged
+// block without boxes (kelp, seagrass) cannot be told apart here and counts.
+func pureLiquid(b Block) bool {
+	return b.Liquid != LiquidNone && !b.Solid && len(b.Boxes) == 0 &&
+		(b.Kind == KindNone || b.Kind == KindBubbleUp || b.Kind == KindBubbleDown)
 }
 
 // holds reports whether a block of the liquid is among those the box reaches into.

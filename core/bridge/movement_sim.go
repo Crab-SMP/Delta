@@ -65,7 +65,8 @@ func (p *Player) javaInput() javaphys.Input {
 		return v
 	}
 	return javaphys.Input{Move: [2]float64{on(keyLeft, keyRight), on(keyForward, keyBackward)}, Yaw: m.yaw, Pitch: m.pitch,
-		Jump: m.keys&keyJump != 0, Shift: m.keys&keyShift != 0, Sprint: m.sprinting, Using: m.use.cli, Solids: m.solids.java}
+		Jump: m.keys&keyJump != 0, Shift: m.keys&keyShift != 0, Sprint: m.sprinting, Using: m.use.cli, UseSpeed: m.use.java,
+		Solids: m.solids.java}
 }
 
 // start puts both players at a place, at rest.
@@ -89,7 +90,7 @@ func (p *Player) clientTick() mgl64.Vec3 {
 	next := *c
 	if w := p.moves(); w != nil {
 		at := p.javaAttributes()
-		c.BoostTicks = p.rocketTicks()
+		c.BoostTicks = max(m.boost.left(m.tick+1), p.rocketTicks())
 		next = javaphys.Step(*c, &in, &at, w)
 	}
 	said := m.raw
@@ -196,7 +197,7 @@ func (p *Player) serverTick(in bdsphys.Input) mgl64.Vec3 {
 	s.motion, s.teleport = nil, nil
 	in.Riptide, s.riptide = s.riptide, 0
 	if p.useTick(); m.use.srv {
-		in.UseModifier = bdsphys.UseDefault
+		in.UseModifier = m.use.modifier()
 	}
 	in.NearSolid = m.solids.near
 	pistons, moving := p.pistonsAt(m.tick)
@@ -217,7 +218,7 @@ func (p *Player) serverTick(in bdsphys.Input) mgl64.Vec3 {
 	} else {
 		// A flight asked for is flown from the input that says so.
 		s.srv.Flying = p.self.flying != (m.flyChange != 0 || in.StartFly || in.StopFly)
-		if m.boostSaid == 0 || m.tick > m.boostSaid+boostMemory {
+		if !m.boost.push(m.tick, &s.srv) && (m.boostSaid == 0 || m.tick > m.boostSaid+boostMemory) {
 			if n := p.rocketTicks(); n > 0 || m.tick > m.boostGuess {
 				s.srv.BoostTicks = n // a server that does not tell of it
 			}
@@ -255,6 +256,7 @@ func (p *Player) rerun(t uint64) {
 		if e.follow {
 			s.Pos = vec3f(e.pos)
 		} else {
+			m.boost.push(i, &s)
 			s = bdsphys.Step(s, &in, &at, w)
 		}
 		e.srv = s
@@ -313,6 +315,7 @@ func (p *Player) serverSprints(on bool, t uint64) {
 func (p *Player) serverBoosts(ticks int, t uint64) {
 	m := &p.mv
 	m.boostSaid = max(m.tick, 1)
+	p.rocketSaid(ticks, t)
 	if e := &m.history[t%historyLen]; t != 0 && e.tick == t && t < m.tick {
 		e.srv.BoostTicks = max(e.srv.BoostTicks, ticks)
 		p.rerun(t)
@@ -340,7 +343,8 @@ func (p *Player) runBoth(b *both, w *moveWorld, bat *bdsphys.Attributes, jat *ja
 	p.arrive(b)
 	before := b.cli
 	at := *jat
-	at.Speed = float64(p.self.speed) * m.paceAt(b.i)
+	k, keeps := m.paceAt(b.i)
+	at.Speed, at.MoveEfficiency = float64(p.self.speed)*k, m.gear.efficiency(keeps)
 	b.cli = javaphys.Step(b.cli, &ji, &at, w)
 	in := m.sim.last
 	in.Client = nil
