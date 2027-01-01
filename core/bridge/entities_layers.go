@@ -23,7 +23,7 @@ import (
 
 const (
 	layerTicks  = 5    // ticks between reading the conditions
-	layerRange  = 48.0 // wearers farther than this show none
+	layerRange  = 48.0 // players farther than this show none
 	layerPeriod = 2    // ticks between animation steps
 	// The height a Java player's passengers ride at, standing, sneaking and lying flat: a layer
 	// drawn from the feet is moved down by it.
@@ -134,7 +134,8 @@ func (p *Player) findWearers() {
 	players := jp.res.PlayerLayers
 	want := map[uint64]bool{}
 	see := func(rid uint64, e *entity, base *modelEntity, layers []javapack.Layer) {
-		if e == nil || !e.spawned || len(layers) == 0 || rid != p.rem.gd.EntityRuntimeID && e.pos.Sub(p.mv.pos).Len() > layerRange {
+		// A custom entity keeps its layers at any distance: a sign or a glow may be all layers.
+		if e == nil || !e.spawned || len(layers) == 0 || base == nil && rid != p.rem.gd.EntityRuntimeID && e.pos.Sub(p.mv.pos).Len() > layerRange {
 			return
 		}
 		want[rid] = true
