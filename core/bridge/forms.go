@@ -305,6 +305,7 @@ func (p *Player) showForm(pk *packet.ModalFormRequest) {
 		_ = json.Unmarshal(bf.Content, &content)
 		body = appendBody(body, readableText(content))
 		buttons = []formButton{{label: string(bf.Button1)}, {label: string(bf.Button2)}}
+		columns = 2
 	case "custom_form":
 		_ = json.Unmarshal(bf.Content, &inputs)
 		for _, e := range inputs {
@@ -322,6 +323,9 @@ func (p *Player) showForm(pk *packet.ModalFormRequest) {
 		if len(buttons) == 0 {
 			buttons = []formButton{{}}
 		}
+		if width == 0 {
+			width = fitButtons(buttons, max(columns, 1))
+		}
 		text.ListStart(w, "actions", text.TagCompound, len(buttons))
 		for i, b := range buttons {
 			n := int32(i)
@@ -331,9 +335,6 @@ func (p *Player) showForm(pk *packet.ModalFormRequest) {
 			first, rest := buttonLines(b.label)
 			writeButtonFull(w, iconLabel(labelText(first), b.font, b.icon), rest, id, n, width)
 		}
-	}
-	if bf.Type == "modal" {
-		columns = 2
 	}
 	text.IntTag(w, "columns", columns)
 	text.Key(w, text.TagCompound, "exit_action")
