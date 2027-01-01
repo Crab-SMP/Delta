@@ -35,7 +35,8 @@ func (p *Player) startCooldown(pk *packet.ClientStartItemCooldown) {
 	p.send(latest.ClientboundPlayCooldown, w)
 }
 
-// wearArmour puts the damage BDS names for worn armour on it. BDS sends no slot for that: a Bedrock client counts itself.
+// wearArmour puts the damage BDS names for worn armour on it: all it has now, not what is added (seen on 1.26.71). BDS
+// sends no slot for that, so without this the wear only showed when something else changed the inventory.
 func (p *Player) wearArmour(pk *packet.PlayerArmourDamage) {
 	for _, d := range pk.List {
 		if d.ArmourSlot < 0 || d.ArmourSlot > 3 || d.Damage <= 0 {
@@ -46,9 +47,8 @@ func (p *Player) wearArmour(pk *packet.PlayerArmourDamage) {
 		if !ok || it.Stack.Count == 0 {
 			continue
 		}
-		was, _ := nbtNum(it.Stack.NBTData["Damage"])
 		nbt := copyNBT(it.Stack.NBTData)
-		nbt["Damage"] = int32(was) + int32(d.Damage)
+		nbt["Damage"] = int32(d.Damage)
 		it.Stack.NBTData = nbt
 		p.win.auth[k] = it
 		p.win.sendSlot(k)

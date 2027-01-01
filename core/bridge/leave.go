@@ -60,6 +60,10 @@ func (r *Remote) leaveReason(err error, message string) string {
 	if kicked {
 		msg := kickText(code, message)
 		r.log.Info("kicked by the server", "reason", msg, "code", code, "message", message)
+		switch code {
+		case packet.DisconnectReasonBadPacket, packet.DisconnectReasonUnknownPacket, packet.DisconnectReasonUnexpectedPacket:
+			r.tellLately()
+		}
 		return "Kicked by " + where + ": " + msg
 	}
 	r.log.Info("lost the connection", "err", err)

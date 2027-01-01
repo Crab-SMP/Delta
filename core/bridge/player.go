@@ -111,6 +111,7 @@ type Player struct {
 	batchAcked    uint64    // the last chunk batch the client acknowledged (it has its columns)
 	keepAlive     int64     // id of the keep-alive waiting for an answer (0: none)
 	keepAliveAt   time.Time // when it was sent
+	dimChanges    uint64    // dimension changes the server made (changeDimension)
 	javaLoaded    bool      // the client sent player_loaded since the last login/respawn
 	inWaiting     bool      // the client is in the waiting area
 

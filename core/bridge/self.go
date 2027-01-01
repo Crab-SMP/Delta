@@ -536,8 +536,12 @@ func (p *Player) changeDimension(pk *packet.ChangeDimension) {
 	r, entity := p.rem, p.rem.gd.EntityRuntimeID
 	screen, hasScreen := pk.LoadingScreenID.Value()
 	done := false
+	// Only the last change is told of: moved on before the first was loaded, the player was thrown out when that one's
+	// timeout came ("unexpected packet").
+	p.dimChanges++
+	change := p.dimChanges
 	p.dimLoaded = func() {
-		if done || p.rem != r {
+		if done || p.rem != r || p.dimChanges != change {
 			return
 		}
 		done = true

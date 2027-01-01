@@ -176,7 +176,7 @@ func init() {
 	}
 	extraSteps["useair"] = func(b *bot, a []string) time.Duration {
 		w := &wire.Writer{}
-		w.VarInt(0)
+		w.VarInt(int32(invAtoi(a, 1))) // useair 1: the off hand
 		w.VarInt(binv.nextSeq())
 		b.mu.Lock()
 		w.Float32(b.yaw)

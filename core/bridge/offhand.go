@@ -39,7 +39,9 @@ func (p *Player) announceOffhand(it protocol.ItemInstance) {
 		InventorySlot: 0, HotBarSlot: 0, WindowID: protocol.WindowIDOffHand})
 }
 
+// sameOffhand reports whether the others see the same item. Its count and stack id do not matter to them, and the
+// announcement ends the use of the item on the server: it answers a use with the slot, so a bow was let go at once.
 func sameOffhand(a, b protocol.ItemInstance) bool {
-	return a.StackNetworkID == b.StackNetworkID && a.Stack.NetworkID == b.Stack.NetworkID &&
-		a.Stack.Count == b.Stack.Count && a.Stack.MetadataValue == b.Stack.MetadataValue
+	return a.Stack.NetworkID == b.Stack.NetworkID && a.Stack.MetadataValue == b.Stack.MetadataValue &&
+		(a.Stack.Count == 0) == (b.Stack.Count == 0) && (len(a.Stack.NBTData) == 0) == (len(b.Stack.NBTData) == 0)
 }

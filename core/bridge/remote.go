@@ -47,6 +47,9 @@ type Remote struct {
 	clocks map[uint64]string
 	// testOut is what was written to a Remote without a connection (tests).
 	testOut []packet.Packet
+	// lately are the last packets sent, to say which one the server could not read (crab_lately.go).
+	lately  [16]packet.Packet
+	latelyN int
 	// jpack is the Java pack converted from the server's resource packs (packs.go; nil: none).
 	jpack *javaPack
 	// placed is how small custom blocks are drawn, by palette index (crab_blocks.go).
@@ -265,6 +268,8 @@ func (r *Remote) write(pk packet.Packet) {
 		return
 	}
 	r.p.traceBedrock("delta>bds", pk) // gametrace.go
+	r.lately[r.latelyN%len(r.lately)] = pk
+	r.latelyN++
 	if err := r.conn.WritePacket(pk); err != nil {
 		r.log.Debug("write", "packet", fmt.Sprintf("%T", pk), "err", err)
 	}

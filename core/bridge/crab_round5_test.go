@@ -133,7 +133,7 @@ func TestCooldownArmourLocks(t *testing.T) {
 	}
 	k := slotKey{protocol.ContainerArmor, 1}
 	p.win.auth[k] = protocol.ItemInstance{Stack: protocol.ItemStack{ItemType: protocol.ItemType{NetworkID: 41}, Count: 1, NBTData: map[string]any{"Damage": int32(4)}}}
-	p.wearArmour(&packet.PlayerArmourDamage{List: []protocol.PlayerArmourDamageEntry{{ArmourSlot: 1, Damage: 3}, {ArmourSlot: 2, Damage: 3}}})
+	p.wearArmour(&packet.PlayerArmourDamage{List: []protocol.PlayerArmourDamageEntry{{ArmourSlot: 1, Damage: 7}, {ArmourSlot: 2, Damage: 3}}})
 	if d, _ := nbtNum(p.win.auth[k].Stack.NBTData["Damage"]); d != 7 || count(take(), latest.ClientboundPlayContainerSetSlot) != 1 {
 		t.Errorf("damage %d", d)
 	}
@@ -252,5 +252,27 @@ func TestPlacedBlocks(t *testing.T) {
 	p.placeBlock(at, pal.Air)
 	if out := take(); count(out, latest.ClientboundPlayRemoveEntities) != 1 || len(p.small) != 0 {
 		t.Error("the display stays")
+	}
+}
+
+// A second dimension change before the first is loaded: the server hears that one is done, and only the last.
+func TestTwoDimensionChanges(t *testing.T) {
+	p, _ := movePlayer(t)
+	p.win = newWindows(p)
+	p.changeDimension(&packet.ChangeDimension{Dimension: 1, LoadingScreenID: protocol.Option(uint32(1))})
+	first := p.dimLoaded
+	p.changeDimension(&packet.ChangeDimension{Dimension: 2, LoadingScreenID: protocol.Option(uint32(2))})
+	p.rem.testOut = nil
+	p.dimLoaded()
+	first() // its timeout
+	var ids []uint32
+	for _, pk := range p.rem.testOut {
+		if s, ok := pk.(*packet.ServerBoundLoadingScreen); ok {
+			id, _ := s.LoadingScreenID.Value()
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) != 2 || ids[0] != 2 || ids[1] != 2 {
+		t.Errorf("loading screens told: %v", ids)
 	}
 }
