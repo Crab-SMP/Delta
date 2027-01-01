@@ -138,12 +138,14 @@ func (t *tick) flySpeed() {
 	if t.s.OnGround { // after a step up made while sinking, or right on top of a block
 		_, t.friction = t.under()
 	}
-	// Without the move keys the speed dies faster.
+	// Without the move keys the speed dies faster: by this factor on top of the friction, which is the block's on
+	// the ground and 1 in the air.
 	if t.idle() {
-		t.friction = 0.75
+		k := float32(0.75)
 		if t.at.Creative {
-			t.friction = 0.375
+			k = 0.375
 		}
+		t.friction *= k
 	}
 }
 

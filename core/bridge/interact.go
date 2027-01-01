@@ -478,7 +478,6 @@ send:
 
 // useItem is a right click in the air (eating, drinking, bows, throwing, shields...).
 func (p *Player) useItem() {
-	w := p.win
 	held := p.HeldItem()
 	if held.Stack.Count > 0 && p.cannotEat(p.itemName(held.Stack.NetworkID)) {
 		// A Bedrock client does not start eating with a full hunger bar (the Java client does
@@ -489,6 +488,18 @@ func (p *Player) useItem() {
 		p.sendUsingFlags(false)
 		return
 	}
+	name := p.itemName(held.Stack.NetworkID)
+	if p.useRocket(name) {
+		return // told when the client has its rocket (movement_rocket.go)
+	}
+	p.writeUse()
+	p.useSent(name)
+}
+
+// writeUse tells the server of a use of the held item in the air.
+func (p *Player) writeUse() {
+	w := p.win
+	held := p.HeldItem()
 	tr := &packet.InventoryTransaction{}
 	if held.Stack.Count > 0 {
 		tr.LegacyRequestID = w.nextLegacyRequest()
@@ -504,7 +515,6 @@ func (p *Player) useItem() {
 		ClientPrediction: protocol.ClientPredictionSuccess,
 	}
 	p.Write(tr)
-	p.useSent(p.itemName(held.Stack.NetworkID))
 }
 
 // nextLegacyRequest is the next legacy request id: even, from -4 down, as the client numbers them.

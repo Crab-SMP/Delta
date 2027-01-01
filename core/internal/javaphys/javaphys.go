@@ -32,17 +32,19 @@ type Input struct {
 	Jump       bool
 	Shift      bool
 	Sprint     bool
-	Using      bool  // an item is being used
+	Using      bool    // an item is being used
+	UseSpeed   float64 // and what that slows by, as its stack says (0: 0.2)
 	Solids     []Box // boxes in the world that are no blocks: boats, shulkers
 }
 
 // Attributes change rarely.
 type Attributes struct {
-	Speed, FlySpeed, StepHeight, Gravity     float64
-	SneakSpeed, WaterEfficiency              float64
-	JumpBoost, Levitation, SlowFalling       int
-	Creative, DolphinBoost, SoulSpeed, Boots bool
-	HopKey                                   bool // 26.4: only a player that jumps or swims hops out of a liquid
+	Speed, FlySpeed, StepHeight, Gravity float64
+	SneakSpeed, WaterEfficiency          float64
+	JumpBoost, Levitation, SlowFalling   int
+	Creative, DolphinBoost, Boots        bool
+	MoveEfficiency                       float64 // 0 to 1: how much of a block's slowing is left out
+	HopKey                               bool    // 26.4: only a player that jumps or swims hops out of a liquid
 }
 
 // Default are those of a plain player.
@@ -176,7 +178,11 @@ func (t *tick) run() {
 	}
 	f, l = f*inputF, l*inputF
 	if in.Using {
-		f, l = f*0.2, l*0.2
+		k := in.UseSpeed
+		if k == 0 {
+			k = 0.2
+		}
+		f, l = f*k, l*k
 	}
 	if s.Crouch || s.Pose == Lying && water <= 0 && !s.Gliding { // or crawls
 		f, l = f*t.at.SneakSpeed, l*t.at.SneakSpeed

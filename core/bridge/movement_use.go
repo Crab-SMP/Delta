@@ -1,10 +1,6 @@
 package bridge
 
-import (
-	"github.com/sandertv/gophertunnel/minecraft/protocol"
-
-	"delta/core/internal/bdsphys"
-)
+import "github.com/sandertv/gophertunnel/minecraft/protocol"
 
 // An item in use slows both players, each by its own game's factor, and a trident with Riptide launches
 // both. The Java client starts and ends it itself; the server does with the use and the release it is sent,
@@ -18,7 +14,9 @@ type itemUse struct {
 	asked    bool   // no word of the server's to it yet
 	launched uint64 // the input before the release of a trident with Riptide on it
 	riptide  uint8  // its level
-	name     string // the item last used
+	name     string  // the item last used
+	mod      float32 // its movement modifier (0: the usual one)
+	java     float64 // what the Java client slows by for it (0: its usual 0.2)
 	refused  string // the item the server last did not let be used
 }
 
@@ -41,6 +39,7 @@ func (p *Player) useSent(name string) {
 		return // the client keeps asking while the key is held
 	}
 	m.use.sent, m.use.name = m.tick, name
+	m.use.mod, m.use.java = p.useModifier(name), p.javaUseSpeed(name)
 	if name == "minecraft:firework_rocket" && m.sim.srv.Gliding {
 		// It pushes from the next input on. How long, the server says soon (serverBoosts).
 		m.sim.srv.BoostTicks = max(m.sim.srv.BoostTicks, boostGuess)
@@ -48,6 +47,7 @@ func (p *Player) useSent(name string) {
 	}
 	if (hungerFoods[name] || slowUses[name]) && name != m.use.refused {
 		m.use.srv, m.use.cli, m.use.asked = true, true, true
+		p.endSprintForUse()
 	}
 }
 
@@ -87,7 +87,8 @@ func (p *Player) serverUses(on bool, t uint64) {
 	if on {
 		if !u.srv && u.sent != 0 && m.tick-u.sent < historyLen {
 			u.srv, u.cli = true, true
-			p.useFrom(u.sent, bdsphys.UseDefault)
+			p.useFrom(u.sent, u.modifier())
+			p.endSprintForUse()
 		}
 		u.asked, u.refused = false, ""
 		return

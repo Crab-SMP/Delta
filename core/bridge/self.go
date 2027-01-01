@@ -107,6 +107,7 @@ func (p *Player) enterRemote(rem *Remote, first bool) {
 	s.searching = true
 	p.clock = levelClock{time: gd.Time, cycle: true}
 	p.mv.reset(s.pos, s.yaw, s.pitch)
+	p.mv.joinUntil = p.mv.tick + joinInputs
 	dim := javaDimension(gd.Dimension)
 	if first {
 		p.sendLogin(dim, s.mode)
@@ -222,7 +223,7 @@ func (p *Player) sendMovementAttributes() {
 		[]float64{bedrockStepHeight, bedrockJumpStrength, bedrockGravity, float64(s.speed) * p.mv.pace.sent(),
 			p.mv.gear.sneakSpeed(), bedrockSafeFall, blockRange,
 			entityRange, noAttackCooldown, maxHealth,
-			p.mv.gear.waterEfficiency(), p.mv.gear.moveEfficiency()},
+			p.mv.gear.waterEfficiency(), p.mv.gear.efficiency(p.mv.pace.keepsSent())},
 	)
 }
 

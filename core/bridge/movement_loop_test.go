@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/df-mc/dragonfly/server/world/chunk"
@@ -25,6 +26,11 @@ import (
 type loop struct {
 	rocket      uint64 // the input a rocket was used after, and how long that pushes
 	rocketTicks int
+	// A rocket the bridge gave the client, and whether it was there at the end of the client's last tick: it
+	// moves the player from the tick after that one.
+	rocketOn, rocketSeen bool
+	boosted, pushed      []uint64 // the inputs the client and the server were pushed in
+	rockets              []uint64 // further inputs a rocket was used after
 
 	t    *testing.T
 	p    *Player
@@ -69,6 +75,7 @@ type lateJava struct {
 	pos, vel mgl64.Vec3
 	flags    int32
 	ping     bool
+	rocket   int // 1 the client gets its rocket, -1 it goes
 }
 
 type lateBedrock struct {
@@ -120,6 +127,10 @@ func (l *loop) step(sprint bool) {
 	for len(l.toCli) > 0 && l.toCli[0].at <= l.n {
 		o := l.toCli[0]
 		l.toCli = l.toCli[1:]
+		if o.rocket != 0 {
+			l.rocketOn = o.rocket > 0
+			continue
+		}
 		if o.ping {
 			javaIn(t, p, latest.ServerboundPlayPong, func(w *wire.Writer) { w.Int32(o.id) })
 			continue
@@ -149,7 +160,8 @@ func (l *loop) step(sprint bool) {
 	p.mv.sprinting = sprint
 	l.cli.Flying = p.self.flying
 	was := l.cli.OnGround
-	in := javaphys.Input{Yaw: l.yaw, Pitch: l.pitch, Jump: l.keys&keyJump != 0, Shift: l.keys&keyShift != 0, Sprint: sprint, Using: l.using}
+	in := javaphys.Input{Yaw: l.yaw, Pitch: l.pitch, Jump: l.keys&keyJump != 0, Shift: l.keys&keyShift != 0, Sprint: sprint, Using: l.using,
+		UseSpeed: p.mv.use.java} // as the stack of the item says
 	for i, k := range [2][2]byte{{keyLeft, keyRight}, {keyForward, keyBackward}} {
 		if l.keys&k[0] != 0 {
 			in.Move[i]++
@@ -159,6 +171,11 @@ func (l *loop) step(sprint bool) {
 		}
 	}
 	at := p.javaAttributes()
+	if l.rocketSeen {
+		l.cli.BoostTicks = 1
+		l.boosted = append(l.boosted, p.mv.tick+1)
+	}
+	l.rocketSeen = l.rocketOn
 	l.cli = javaphys.Step(l.cli, &in, &at, l.blocks())
 	var flags byte
 	if l.cli.OnGround {
@@ -189,7 +206,14 @@ func (l *loop) step(sprint bool) {
 
 func (l *loop) java() {
 	for _, o := range l.p.java.out {
-		if o.id != latest.ClientboundPlayPlayerPosition && o.id != latest.ClientboundPlayPing {
+		rocket := 0
+		switch o.id {
+		case latest.ClientboundPlayAddEntity:
+			rocket = 1
+		case latest.ClientboundPlayRemoveEntities:
+			rocket = -1
+		case latest.ClientboundPlayPlayerPosition, latest.ClientboundPlayPing:
+		default:
 			continue
 		}
 		r := wire.NewReader(o.w.B)
@@ -205,7 +229,8 @@ func (l *loop) java() {
 		if k := len(l.toCli); k > 0 {
 			w.at = max(w.at, l.toCli[k-1].at)
 		}
-		if !w.ping {
+		w.rocket = rocket
+		if !w.ping && rocket == 0 {
 			w.pos = mgl64.Vec3{r.Float64(), r.Float64(), r.Float64()}
 			w.vel = mgl64.Vec3{r.Float64(), r.Float64(), r.Float64()}
 			r.Float32()
@@ -237,7 +262,13 @@ func (l *loop) serve(pk *packet.PlayerAuthInput) {
 	if w == nil {
 		w = l.blocks()
 	}
+	if l.srv.BoostTicks > 0 && l.srv.Gliding {
+		l.pushed = append(l.pushed, pk.Tick)
+	}
 	l.srv = bdsphys.Step(l.srv, &in, &at, w)
+	if slices.Contains(l.rockets, pk.Tick) {
+		l.rocket = pk.Tick
+	}
 	if pk.Tick == l.rocket {
 		l.boost()
 	}
@@ -645,6 +676,30 @@ func TestLoopCombo(t *testing.T) {
 	}
 }
 
+// Turning, starting and stopping on soul sand and honey: both players lose speed at the same rate there, so the
+// client is not pushed along.
+func TestLoopPaceTurn(t *testing.T) {
+	for _, ground := range []string{"soul_sand", "honey_block"} {
+		for _, lag := range [][2]int{{0, 0}, {1, 1}, {2, 4}} {
+			m := map[[3]int]string{}
+			box(m, ground, 0, 63, 0, 47, 63, 47)
+			l := newLoop(t, m, mgl64.Vec3{24.5, 64, 24.5}, lag[0], lag[1])
+			for i := range 200 {
+				l.keys = 0
+				if i%50 < 40 {
+					l.keys = keyForward
+				}
+				l.yaw = float32(i * 4)
+				l.step(false)
+			}
+			fmt.Printf("turning on %-12s lag %v: %d teleports, largest %.3f\n", ground, lag, l.teleports, l.worstMove)
+			if l.teleports > 30 || l.corrections > 0 {
+				t.Errorf("%s, lag %v: %d teleports, %d corrections", ground, lag, l.teleports, l.corrections)
+			}
+		}
+	}
+}
+
 // On honey, soul sand, with an item in use and on a diagonal the client walks as fast as the server's player by
 // itself: it is moved when that begins and ends, not every tick.
 func TestLoopPace(t *testing.T) {
@@ -769,7 +824,7 @@ func TestPacePackets(t *testing.T) {
 		if flies && len(speed)+len(walk) > 0 {
 			t.Errorf("may fly: speeds %v, abilities %v", speed, walk)
 		}
-		if !flies && (len(speed) != 1 || len(walk) != 1 || math.Abs(speed[0]-0.0473) > 1e-3 || math.Abs(speed[0]-walk[0]) > 1e-6) {
+		if !flies && (len(speed) != 1 || len(walk) != 1 || math.Abs(speed[0]-0.0422) > 1e-3 || math.Abs(speed[0]-walk[0]) > 1e-6) {
 			t.Errorf("speeds %v, abilities %v", speed, walk)
 		}
 	}
@@ -865,8 +920,8 @@ func TestLoopSwitch(t *testing.T) {
 			still := math.Abs(l.tail - float64(lag[0])*0.2159*boolf(c.ground == "stone"))
 			fmt.Printf("switch %-20s lag %v: %d corrections, %d teleports, largest relative step %.3f, apart %.3f\n", c.name, lag, l.corrections, l.teleports, l.worstMove, l.tail)
 			most := 0.15
-			if lag[0] > 1 && c.shown+c.later < 20 && c.vel[2] != 0 {
-				most = 1.4 // the server's first word of where its player is comes after the client was put there
+			if lag[0] > 1 && c.ground == "honey_block" {
+				most = 0.3 // walking on, the client is on the honey before its pace there is known
 			}
 			if l.worstMove > most || l.corrections > 1 || still > 0.15 {
 				t.Errorf("%s, lag %v: moved by %.3f, %d corrections, %.3f apart", c.name, lag, l.worstMove, l.corrections, l.tail)
