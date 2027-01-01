@@ -243,6 +243,9 @@ func (p *Player) sentTypeOf(body []byte) string {
 }
 
 // writeIntData writes an int entity data entry.
+// fullBright is a display's brightness override for a model drawn without lighting.
+const fullBright = 15<<4 | 15<<20
+
 func (p *Player) writeIntData(w *wire.Writer, f edField, val int32) {
 	if p.dataHead(w, f) {
 		w.VarInt(val)

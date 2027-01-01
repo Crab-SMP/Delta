@@ -137,6 +137,8 @@ type Entity struct {
 	// Anim is set for an entity whose file has scripts: its rig (scripts.scale, animations) and,
 	// when animations move it, the per-part models (Anim.Moves).
 	Anim *anim.Model
+	// FullBright is set for a model its pack draws without lighting (ignore_lighting).
+	FullBright bool
 	// Variants are the models of the entity's other skins (a render controller's texture array
 	// indexed by its variant or mark variant: shiny, gender, forms): VariantBy ("variant" or
 	// "mark_variant") -> value -> the suffix its item models have ("" or missing: the default).

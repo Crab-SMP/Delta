@@ -432,6 +432,9 @@ func (p *Player) animStart(e *entity, me *modelEntity, period int, full bool) {
 		p.writeIntData(w, edDisplayInterpDuration, int32(period))
 		p.writeIntData(w, edDisplayPosInterp, int32(period))
 		p.writePose(w, pose, true)
+		if me.m.FullBright {
+			p.writeIntData(w, edDisplayBrightness, fullBright)
+		}
 		p.dataHead(w, edItemDisplayItem) // in every version
 		var js jitem.Stack
 		js.Reset()

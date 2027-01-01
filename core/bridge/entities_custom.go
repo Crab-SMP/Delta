@@ -192,6 +192,9 @@ func (p *Player) sendModelData(e *entity, me *modelEntity, full bool) {
 	w.VarInt(e.id)
 	if full {
 		p.writeIntData(w, edDisplayPosInterp, 3)
+		if me.m.FullBright {
+			p.writeIntData(w, edDisplayBrightness, fullBright)
+		}
 		p.dataHead(w, edItemDisplayItem) // in every version
 		var js jitem.Stack
 		js.Reset()

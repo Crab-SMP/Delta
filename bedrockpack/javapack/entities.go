@@ -47,6 +47,8 @@ type entityDef struct {
 
 // entityOut is one entity's models, made off the builder (workers run in parallel).
 type entityOut struct {
+	uv uvLook // how its render controller shows the texture (uvanim.go)
+
 	def   *entityDef
 	geo   *geometry
 	tex   texInfo
@@ -135,7 +137,8 @@ func (b *builder) entities() {
 			b.res.Stats.miss("entity %s: texture %q not found", id, texPath)
 			continue
 		}
-		o := &entityOut{def: d, geo: g, tex: tex}
+		uv := b.uvLookOf(d)
+		o := &entityOut{def: d, geo: g, tex: b.uvTexture(tex, uv), uv: uv}
 		b.entityVariants(o, texPath)
 		work = append(work, o)
 		animated = animated || len(d.scripts.Animate) > 0 || len(d.scripts.Scale) > 0
@@ -184,6 +187,7 @@ func (b *builder) entities() {
 			o.whole["display"] = map[string]any{"gui": map[string]any{"rotation": []float64{30, 45, 0}, "scale": []float64{k, k, k}}}
 		}
 		e := o.ent
+		e.FullBright = o.uv.fullBright
 		if !b.in.PartsOnly || o.one || len(o.plan) == 0 {
 			item := map[string]any{"model": b.entityModel("entity/"+safe, o.whole, look)}
 			if b.in.EntityIcons {
@@ -597,6 +601,9 @@ func (b *builder) hurtTexture(tex string) string {
 		return ""
 	}
 	b.files[file+"_hurt.png"] = w.Bytes()
+	if meta, ok := b.files[file+".png.mcmeta"]; ok {
+		b.files[file+"_hurt.png.mcmeta"] = meta // the red strip plays as the strip does
+	}
 	return tex + "_hurt"
 }
 
@@ -639,6 +646,7 @@ func (b *builder) entityVariants(o *entityOut, def string) {
 			continue
 		}
 		t, ok := b.texture("item", p)
+		t = b.uvTexture(t, o.uv)
 		if !ok || t.size != o.tex.size || t.id == o.tex.id {
 			continue
 		}
