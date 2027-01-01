@@ -30,6 +30,8 @@ import (
 // Remote is one connection to a Bedrock server: the gophertunnel client logged in as the
 // player's Bedrock account, and the block palette its StartGame defined.
 type Remote struct {
+	// ahead are packets read before the read loop began (readahead.go).
+	ahead []packet.Packet
 	p      *Player
 	conn   *minecraft.Conn
 	log    *slog.Logger
@@ -128,7 +130,16 @@ func (p *Player) dialRemote(target string) (*Remote, error) {
 		writeText(w, "§7Converting the server's packs for Java...")
 		p.send(latest.ClientboundPlaySetActionBarText, w)
 	}
-	r.jpack = p.javaPackFor(conn, gd, pal) // packs.go: before the palette is used
+	var ahead *readAhead // the server talks already: readahead.go
+	var hud func() map[string]string
+	if len(conn.ResourcePacks()) > 0 {
+		ahead = startReadAhead(conn)
+		hud = ahead.hudTexts
+	}
+	r.jpack = p.javaPackFor(conn, gd, pal, hud) // packs.go: before the palette is used
+	if ahead != nil {
+		r.ahead = ahead.stop()
+	}
 	if pal.Custom > 0 || pal.Unmapped > 0 {
 		r.log.Info("blocks without a Java equivalent", "custom", pal.Custom, "customShownAs", blocks.CustomStandIn,
 			"unmappedStates", pal.Unmapped, "unmappedShownAs", "minecraft:stone")
@@ -320,7 +331,14 @@ func (r *Remote) readLoop() {
 		}
 	})
 	for {
-		pk, err := r.conn.ReadPacket()
+		var pk packet.Packet
+		var err error
+		if len(r.ahead) > 0 { // what came while the packs were converted
+			pk, r.ahead[0] = r.ahead[0], nil
+			r.ahead = r.ahead[1:]
+		} else {
+			pk, err = r.conn.ReadPacket()
+		}
 		if err != nil {
 			if r.closed() {
 				return

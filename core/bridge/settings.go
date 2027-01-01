@@ -29,11 +29,11 @@ const settingsAction = ProductName + ":set/"
 
 // playerSettings is what a player chose. The zero value is the defaults.
 type playerSettings struct {
-	MenuSize string `json:"menu_size,omitempty"` // "" or "small": small; "original"
+	MenuSize string `json:"menu_size,omitempty"` // "" or "original": original; "small"
 }
 
 // menuSmall reports whether drawn screens use the small layout.
-func (s playerSettings) menuSmall() bool { return s.MenuSize != "original" }
+func (s playerSettings) menuSmall() bool { return s.MenuSize == "small" }
 
 // menu is the menu size a pack is converted for (javapack.Input.MenuSize).
 func (s playerSettings) menu() string {

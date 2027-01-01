@@ -85,9 +85,24 @@ func factoryGlobals(g HudGlobals) (map[string]any, map[string]any) {
 func (b *builder) hudFactoryElems(ui *hudUI, lib *uiLib) {
 	ui.ov.ID = hudID(b.in.Packs)
 	ui.ov.Samples = b.hudSeen(ui.ov.ID)
+	b.hudLive(ui.ov)
 	// The tip apart: it fades out from the start, the others are there when the HUD has settled.
 	b.hudKindElems(ui, lib, hudSettle, HudTitle, HudActionbar)
 	b.hudKindElems(ui, lib, hudTipAt, HudTip)
+}
+
+// hudLive takes the texts the server sent while this conversion ran for the kinds no earlier visit
+// showed, and wants them kept for the conversions after this one.
+func (b *builder) hudLive(ov *HudOverlay) {
+	if b.in.HudTexts == nil {
+		return
+	}
+	for kind, t := range b.in.HudTexts() {
+		if t != "" && ov.Samples[kind] == "" {
+			ov.Samples[kind] = t
+			ov.want("hud|"+kind, "hud|"+ov.ID+"|"+kind+"|"+base64.StdEncoding.EncodeToString([]byte(t)))
+		}
+	}
 }
 
 // hudTipAt is when (seconds) a tip is read: before the game's fade-out has taken much of it.

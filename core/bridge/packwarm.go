@@ -109,7 +109,7 @@ func warmJavaPack(c *localPackCache) {
 	}
 	start := time.Now()
 	slots, state := freeSlots(pal)
-	if buildJavaPack(cfg.Log, packs, w.Stack, w.Items, w.Blocks, slots, state, playerSettings{}.menu()) != nil && cfg.Log != nil {
+	if buildJavaPack(cfg.Log, packs, w.Stack, w.Items, w.Blocks, slots, state, playerSettings{}.menu(), nil) != nil && cfg.Log != nil {
 		cfg.Log.Info("server packs converted ahead of the first join", "packs", len(packs), "took", time.Since(start).Round(time.Millisecond))
 	}
 }

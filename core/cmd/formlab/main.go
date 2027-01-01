@@ -24,6 +24,7 @@ import (
 	"net/http"
 	_ "net/http/pprof"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -46,7 +47,7 @@ var (
 	formsArg = flag.String("forms", "", "forms JSON (a list)")
 	hudArg   = flag.String("hud", "", "HUD text JSON: {\"title\", \"actionbar\", \"tip\", \"boss\"}, kept on screen; {5-9}, {+3} and {-17:00} in it change every second (live)")
 	control  = flag.String("control", "", "serve here (host:port): /form/N shows form N to every player")
-	bedrock  = flag.String("bedrock", "127.0.0.1:19140", "the Bedrock server's address")
+	bedrock  = flag.String("bedrock", "127.0.0.1:19140", "formlab's own Bedrock server (NetherNet: HTTP signaling on this TCP port, data on the same UDP port)")
 	javaAddr = flag.String("java", "127.0.0.1:25570", "Delta's Java listener")
 	dataDir  = flag.String("data", "formlab-data", "Delta's data folder")
 	drawn    = flag.Bool("drawn-menus", true, "draw the packs' own menu screens (false: plain dialogs, no menu fonts in the pack)")
@@ -86,8 +87,16 @@ func main() {
 		}
 		packs = append(packs, pk)
 	}
+	backend := *bedrock // what Delta is put in front of
 	if *target == "" {
-		l, err := minecraft.ListenConfig{AuthenticationDisabled: true, ResourcePacks: packs, TexturePacksRequired: true}.Listen("raknet", *bedrock)
+		os.MkdirAll(*dataDir, 0o755)
+		network, err := registerBench(*bedrock, filepath.Join(*dataDir, "bedrock.key"))
+		if err != nil {
+			log.Fatal(err)
+		}
+		_, port, _ := net.SplitHostPort(*bedrock)
+		backend = "nethernet:127.0.0.1:" + port
+		l, err := minecraft.ListenConfig{AuthenticationDisabled: true, ResourcePacks: packs, TexturePacksRequired: true, DisableEducationPacks: true}.Listen(network, *bedrock)
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -130,7 +139,7 @@ func main() {
 		cfg.Options["drawn_menus"] = "false"
 	}
 	svc, err := service.StartBridge(cfg, logs, service.Overrides{
-		Route: func(string, net.Addr) (string, string, error) { return *bedrock, "formlab", nil },
+		Route: func(string, net.Addr) (string, string, error) { return backend, "formlab", nil },
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -254,6 +263,27 @@ func player(c *minecraft.Conn, forms []json.RawMessage) {
 		return
 	}
 	sendFloor(c)
+	// A creative player's abilities: without them the game starts flying and cannot stop. A server
+	// answers each change.
+	abilities := func(flying bool) {
+		values := uint32(protocol.AbilityBuild | protocol.AbilityMine | protocol.AbilityDoorsAndSwitches | protocol.AbilityOpenContainers |
+			protocol.AbilityAttackPlayers | protocol.AbilityAttackMobs | protocol.AbilityInvulnerable | protocol.AbilityMayFly | protocol.AbilityInstantBuild)
+		if flying {
+			values |= protocol.AbilityFlying
+		}
+		_ = c.WritePacket(&packet.UpdateAbilities{AbilityData: protocol.AbilityData{
+			EntityUniqueID: c.GameData().EntityUniqueID, PlayerPermissions: 1,
+			Layers: []protocol.AbilityLayer{{Type: protocol.AbilityLayerTypeBase, Abilities: protocol.AbilityCount - 1,
+				Values: values, FlySpeed: 0.05, VerticalFlySpeed: 1, WalkSpeed: 0.1}},
+		}})
+	}
+	abilities(false)
+	// The game only sends a command it was told about. AliasesOffset: no aliases.
+	number := protocol.CommandParameter{Name: "number", Type: protocol.CommandArgValid | protocol.CommandArgTypeInt, Optional: true}
+	_ = c.WritePacket(&packet.AvailableCommands{Commands: []protocol.Command{
+		{Name: "form", Description: "show form <number>", AliasesOffset: ^uint32(0), Overloads: []protocol.CommandOverload{{Parameters: []protocol.CommandParameter{number}}}},
+		{Name: "forms", Description: "list the forms", AliasesOffset: ^uint32(0), Overloads: []protocol.CommandOverload{{}}},
+	}})
 	if hud.Title+hud.Actionbar+hud.Tip+hud.Boss != "" {
 		stop := make(chan struct{})
 		defer close(stop)
@@ -290,6 +320,18 @@ func player(c *minecraft.Conn, forms []json.RawMessage) {
 				} else {
 					say(fmt.Sprintf("formlab: button %d opens nothing here", b))
 				}
+			}
+			continue
+		case *packet.RequestAbility:
+			if v, ok := p.Value.(bool); ok && p.Ability == packet.AbilityFlying {
+				abilities(v)
+			}
+			continue
+		case *packet.PlayerAuthInput:
+			if p.InputData.Load(packet.InputFlagStartFlying) {
+				abilities(true)
+			} else if p.InputData.Load(packet.InputFlagStopFlying) {
+				abilities(false)
 			}
 			continue
 		case *packet.Text:

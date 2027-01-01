@@ -56,7 +56,6 @@ type savedAtlas struct {
 	FormIconAdv           map[string]uint8
 	Nine                  map[string]savedNine
 	PlainSize             map[string][2]int
-	Soft                  map[string][][2]int
 	Sharp                 map[string]map[[3]int][]savedBand
 	Plain                 map[string]map[[2]int][]savedBand
 	Bars                  map[savedBarKey]savedGlyph
@@ -116,12 +115,6 @@ func saveAtlas(a *DrawAtlas) *savedAtlas {
 	}
 	for k, p := range a.plain {
 		s.PlainSize[k] = [2]int{p.sw, p.sh}
-		for sz := range p.soft {
-			if s.Soft == nil {
-				s.Soft = map[string][][2]int{}
-			}
-			s.Soft[k] = append(s.Soft[k], sz)
-		}
 		for at, bs := range p.sharp {
 			if s.Sharp == nil {
 				s.Sharp = map[string]map[[3]int][]savedBand{}
@@ -202,9 +195,6 @@ func loadAtlas(s *savedAtlas, libFn func() *uiLib) *DrawAtlas {
 				out[i] = bandPiece{b.Band, b.X, lg(b.G)}
 			}
 			pi.sharp[at] = out
-		}
-		for _, sz := range s.Soft[k] {
-			pi.soften(sz)
 		}
 		a.plain[k] = pi
 	}

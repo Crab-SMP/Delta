@@ -121,25 +121,11 @@ type plainInfo struct {
 	// of one line from the picture's top (a zero glyph for a clear band); the dialog's are cut at
 	// the screen's lines (sharp) and have nothing here.
 	sizes map[[2]int][]bandPiece
-	// soft are the sizes made with less detail than the picture has (the budgets below).
-	soft map[[2]int]bool
 	// sharp are pictures cut at the screen's lines for one place each: w, h and the pixels below a
 	// line's top they start at. Every piece is drawn from a line's top, so two fonts hold them all
 	// (writeUIFonts).
 	sharp map[[3]int][]bandPiece
 }
-
-func (pi *plainInfo) soften(sz [2]int) {
-	if pi.soft == nil {
-		pi.soft = map[[2]int]bool{}
-	}
-	pi.soft[sz] = true
-}
-
-// Every font a picture can be drawn with holds its own copy of its sheet in the client's memory. So
-// a picture is cut for the places it is drawn at, placeBudget bytes of pixels at most at its full
-// detail, and for the places that leaves far off, looseBudget bytes (drawScreens).
-const placeBudget = 64 << 20
 
 type barKey struct {
 	off, n, logw int
@@ -366,10 +352,6 @@ func (b *builder) picWants() map[string]map[[2]int]bool {
 	}
 	return out
 }
-
-// looseBudget is how many bytes of pictures are kept at full detail for places no screen or form
-// has drawn them at yet.
-const looseBudget = 10 << 20
 
 // drawScreens builds the atlas and its fonts when a pack has screens for forms.
 func (b *builder) drawScreens() {
@@ -598,46 +580,34 @@ func (b *builder) drawScreens() {
 		}
 		return p
 	}
-	placed, loosed := placeBudget, looseBudget
 	// cuts cuts picture key drawn at sz at the screen's lines: for two of the places the laid-out
 	// screens have it at (none: the top and the middle of a line), once more where that leaves a
 	// place more than two pixels from every cut, and for every place forms drew it at; with
 	// drawn_offsets=18 for all nine. The first three are the same on every conversion, so what a
 	// form drew exactly stays exact when later forms add their places. big is the picture at f
-	// times sz, small makes it at sz.
-	cuts := func(pi *plainInfo, key string, sz [2]int, big *image.NRGBA, f int, small func() *image.NRGBA) {
+	// times sz.
+	cuts := func(pi *plainInfo, key string, sz [2]int, big *image.NRGBA, f int) {
 		var have [uiRow]bool
-		var plain *image.NRGBA
-		cut := func(d int, budget *int) {
+		cut := func(d int) {
 			if have[d] {
 				return
 			}
 			have[d] = true
-			im, k := big, f
-			if k > 1 && *budget < len(im.Pix) {
-				if plain == nil {
-					plain = small()
-				}
-				im, k = plain, 1
-				pi.soften(sz)
-			} else {
-				*budget -= len(im.Pix)
-			}
 			if pi.sharp == nil {
 				pi.sharp = map[[3]int][]bandPiece{}
 			}
-			pi.sharp[[3]int{sz[0], sz[1], d}] = ab.cutPlace(im, sz[0], sz[1], k, d)
+			pi.sharp[[3]int{sz[0], sz[1], d}] = ab.cutPlace(big, sz[0], sz[1], f, d)
 		}
 		n := 0
 		for d := 0; d < uiRow && n < 2; d++ {
 			if lib.places[key][[3]int{sz[0], sz[1], d}] {
-				cut(d, &placed)
+				cut(d)
 				n++
 			}
 		}
 		if n == 0 {
-			cut(0, &loosed)
-			cut(4, &loosed)
+			cut(0)
+			cut(4)
 		}
 		near := func(d int) bool {
 			for off := -2; off <= 2; off++ {
@@ -649,14 +619,14 @@ func (b *builder) drawScreens() {
 		}
 		for d := range uiRow {
 			if !near(d) {
-				cut((d+2)%uiRow, &loosed)
+				cut((d+2)%uiRow)
 			}
 		}
 		for d := range uiRow {
 			if b.in.FineOffsets {
-				cut(d, &loosed)
+				cut(d)
 			} else if b.picPlaces[key][[3]int{sz[0], sz[1], d}] {
-				cut(d, &placed)
+				cut(d)
 			}
 		}
 	}
@@ -678,7 +648,7 @@ func (b *builder) drawScreens() {
 			pi := &plainInfo{sw: p.img.Bounds().Dx(), sh: p.img.Bounds().Dy(), sizes: map[[2]int][]bandPiece{}}
 			for j, sz := range p.sizes {
 				if p.imgs[j] != nil {
-					cuts(pi, key, sz, p.imgs[j], 1, nil)
+					cuts(pi, key, sz, p.imgs[j], 1)
 					pi.sizes[sz] = []bandPiece{}
 				}
 			}
@@ -690,7 +660,7 @@ func (b *builder) drawScreens() {
 		pi := &plainInfo{sw: p.img.Bounds().Dx(), sh: p.img.Bounds().Dy(), sizes: map[[2]int][]bandPiece{}}
 		for j, sz := range p.sizes {
 			im := p.imgs[j]
-			cuts(pi, key, sz, im, im.Bounds().Dx()/sz[0], func() *image.NRGBA { return resize(p.img, sz[0], sz[1]) })
+			cuts(pi, key, sz, im, im.Bounds().Dx()/sz[0])
 			pi.sizes[sz] = []bandPiece{}
 		}
 		if atlasDebug {

@@ -244,8 +244,8 @@ func (a *DrawAtlas) emits(dl *DrawList, c *Compiled) []*uiEmit {
 				es = a.nineEmits(ni, im, order, a.fine && pictures[box])
 			} else if pi != nil && (exact || !bound) {
 				es = plainEmits(pi, im, order, a.fine)
-				if !exact || pi.soft[[2]int{im.W, im.H}] || !a.fine && !pi.cutAt(im) {
-					a.wantPic(im) // drawn at the nearest size or place it has, or softer: made at this one next time
+				if !exact || !a.fine && !pi.cutAt(im) {
+					a.wantPic(im) // drawn at the nearest size or place it has: made at this one next time
 				}
 			}
 			if es == nil {

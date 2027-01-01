@@ -70,6 +70,10 @@ type Input struct {
 	// no glyphs of their own ("texture|w|h", DrawAtlas.PicWants): made at those sizes. Letter heights
 	// likewise ("letters|h", "title|h": paintSizeWants).
 	PicWants []string
+	// HudTexts are the HUD texts the server has sent by now, by kind (HudTitle, HudActionbar,
+	// HudTip): asked for when the HUD is built, so a first conversion lays its boxes out with
+	// them. nil when nothing is listening.
+	HudTexts func() map[string]string
 	// MenuSize makes the drawn screens' pictures for one of the two sizes a player chooses
 	// (DrawData.Small): MenuSmall or MenuOriginal; "" for both. The client keeps every picture
 	// decoded, so a pack for one size takes much less of its memory.

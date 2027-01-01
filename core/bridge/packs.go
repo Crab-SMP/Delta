@@ -254,7 +254,7 @@ var (
 
 // javaPackFor converts the packs conn downloaded and gives the palette's custom blocks their
 // Java states. It runs without p.mu (dialRemote). nil: nothing to send.
-func (p *Player) javaPackFor(conn *minecraft.Conn, gd minecraft.GameData, pal *blocks.Palette) *javaPack {
+func (p *Player) javaPackFor(conn *minecraft.Conn, gd minecraft.GameData, pal *blocks.Palette, hud func() map[string]string) *javaPack {
 	var info packsInfo
 	if v, ok := connPacks.LoadAndDelete(conn); ok {
 		info = *v.(*packsInfo)
@@ -271,7 +271,7 @@ func (p *Player) javaPackFor(conn *minecraft.Conn, gd minecraft.GameData, pal *b
 	p.mu.Unlock()
 	slots, state := freeSlots(pal) // before the custom blocks take theirs
 	convert := func(menu string) *packBuild {
-		return buildJavaPack(p.log, packs, info.stack, gd.Items, gd.CustomBlocks, slots, state, menu)
+		return buildJavaPack(p.log, packs, info.stack, gd.Items, gd.CustomBlocks, slots, state, menu, hud)
 	}
 	b := convert(menu)
 	if b == nil {
@@ -814,7 +814,7 @@ func prunePacks(log *slog.Logger) {
 // buildJavaPack converts the server's packs for its items and blocks, or returns the build made
 // before for the same input (in memory), with the drawn screens at one menu size. nil: the
 // conversion failed.
-func buildJavaPack(log *slog.Logger, packs []*resource.Pack, stack []string, items []protocol.ItemEntry, customBlocks []protocol.BlockEntry, slots []javapack.Slot, state []uint32, menu string) *packBuild {
+func buildJavaPack(log *slog.Logger, packs []*resource.Pack, stack []string, items []protocol.ItemEntry, customBlocks []protocol.BlockEntry, slots []javapack.Slot, state []uint32, menu string, hud func() map[string]string) *packBuild {
 	packs = slices.Clone(packs)
 	// The key each was advertised with, then the one copy of each pack everyone shares: the
 	// build reads that one, so it stays the one the next connection gets.
@@ -832,7 +832,7 @@ func buildJavaPack(log *slog.Logger, packs []*resource.Pack, stack []string, ite
 
 	ensureGameUI(packs)
 	gameSrc, gameDir := gameUINow()
-	in := &javapack.Input{MaxParts: animParts, FullParts: animFullMobs > 0, FormIcons: formIconsOn, DrawScreens: formDrawOn, GameUI: gameSrc, MenuSize: menu,
+	in := &javapack.Input{MaxParts: animParts, FullParts: animFullMobs > 0, FormIcons: formIconsOn, DrawScreens: formDrawOn, GameUI: gameSrc, MenuSize: menu, HudTexts: hud,
 		JavaItem: func(id string) string { return javaItemName(id, 0, "") }}
 	var names []string
 	key := sha1.New()
@@ -876,6 +876,15 @@ func buildJavaPack(log *slog.Logger, packs []*resource.Pack, stack []string, ite
 			srcs = append(srcs, src)
 		}
 		return srcs
+	}
+	// While a better one is being made in the background, a join takes the older one: asking for
+	// the new key would wait for that conversion.
+	if _, busy := rebuilding.Load(base); busy {
+		if old := lastBuild(base); old != "" && old != k {
+			if b := keptPack(log, old, read, in.GameUI); b != nil {
+				return b
+			}
+		}
 	}
 	if b := keptPack(log, k, read, in.GameUI); b != nil {
 		return b
@@ -976,6 +985,9 @@ func convertPack(log *slog.Logger, base, k string, in *javapack.Input, state []u
 				log.Info("resource pack conversion: hud overlay", "what", r)
 			}
 			log.Info("the pack's HUD is drawn on Java", "elements", len(ov.Elems))
+			if w := ov.Wants(); len(w) > 0 {
+				addHudWants(w) // the texts this build read (readahead.go), kept for the next ones
+			}
 		}
 		if res.Side != nil {
 			log.Info("the pack's sidebar is drawn on Java")
