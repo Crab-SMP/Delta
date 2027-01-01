@@ -30,6 +30,7 @@ import (
 // Remote is one connection to a Bedrock server: the gophertunnel client logged in as the
 // player's Bedrock account, and the block palette its StartGame defined.
 type Remote struct {
+	load loading // loading.go
 	// cache is the connection's client blob cache (clientcache.go; p.mu).
 	cache blobCache
 	// ahead are packets read before the read loop began (readahead.go).
@@ -127,6 +128,7 @@ func (p *Player) dialRemote(target string) (*Remote, error) {
 	}
 	r := &Remote{p: p, conn: conn, log: p.log.With("target", target), target: target, gd: gd, pal: pal,
 		done: make(chan struct{}), ended: make(chan struct{})}
+	r.startLoading() // loading.go
 	if len(conn.ResourcePacks()) > 0 {
 		w := p.pk()
 		writeText(w, "§7Converting the server's packs for Java...")
@@ -173,6 +175,13 @@ func (p *Player) dialWatched(ctx context.Context, target string, seen func(int))
 	if lg == nil {
 		lg = &BedrockLogin{}
 	}
+	// Ask for what the player sees: every chunk the server sends is kept, so one past their view
+	// costs memory for nothing. Two more than that, for the light at the edge and servers that hold
+	// the last ones back. The game asks once.
+	if p.viewDistance > 0 {
+		d.ChunkRadius = min(p.viewDistance+2, fullChunkRadius)
+	}
+	d.ManualSpawn = true // loading.go
 	if lg.TokenSource != nil {
 		d.TokenSource = lg.TokenSource
 		d.EnableClientCache = true // as the game: clientcache.go
@@ -254,11 +263,6 @@ func (p *Player) dialWatched(ctx context.Context, target string, seen func(int))
 	}
 	loginSpawned(conn) // logintrace.go
 	// Where a join's time goes: when each step of the login arrived, counted from the dial.
-	// Now what the player sees: every chunk the server sends is kept, so one past their view costs memory
-	// for nothing. Two more than that, for the light at the edge and servers that hold the last ones back.
-	if n := min(p.viewDistance+2, fullChunkRadius); p.viewDistance > 0 && n != minecraft.LoginChunkRadius {
-		_ = conn.WritePacket(&packet.RequestChunkRadius{ChunkRadius: n, MaxChunkRadius: clientMaxChunkRadius})
-	}
 	stages := ""
 	for _, st := range conn.LoginStages() {
 		stages += fmt.Sprintf("%s +%dms ", st.Name, st.At.Sub(start).Milliseconds())
@@ -412,17 +416,7 @@ func init() {
 		p.remoteEnded(reason)
 	})
 	OnBedrock(packet.IDNetworkStackLatency, func(p *Player, pk *packet.NetworkStackLatency) {
-		if pk.NeedsResponse {
-			// The vanilla client answers with the timestamp times 1,000,000 (a unit mix-up in the
-			// game), and plugins that wait for the client to have processed something check for
-			// exactly that: endstone-inventoryui sends one after its fake chest and only opens the
-			// menu on that answer, so with the plain echo its menus never opened for Java players.
-			t := pk.Timestamp
-			if t > -nslScaleLimit && t < nslScaleLimit {
-				t *= 1_000_000
-			}
-			p.Write(&packet.NetworkStackLatency{Timestamp: t})
-		}
+		answerLatency(pk, p.Write)
 	})
 	OnBedrock(packet.IDPacketViolationWarning, func(p *Player, pk *packet.PacketViolationWarning) {
 		p.log.Warn("server says a packet we sent was bad", "type", pk.Type, "severity", pk.Severity, "packet", pk.PacketID, "context", pk.ViolationContext)
@@ -432,6 +426,21 @@ func init() {
 		packet.IDBiomeDefinitionList, packet.IDCreativeContent, packet.IDCraftingData, packet.IDItemRegistry} {
 		OnBedrock(id, func(*Player, packet.Packet) {})
 	}
+}
+
+// answerLatency answers a NetworkStackLatency as the vanilla client does: with the timestamp times
+// 1,000,000 (a unit mix-up in the game). Plugins that wait for the client to have processed
+// something check for exactly that: endstone-inventoryui sends one after its fake chest and only
+// opens the menu on that answer, so with the plain echo its menus never opened for Java players.
+func answerLatency(pk *packet.NetworkStackLatency, write func(packet.Packet)) {
+	if !pk.NeedsResponse {
+		return
+	}
+	t := pk.Timestamp
+	if t > -nslScaleLimit && t < nslScaleLimit {
+		t *= 1_000_000
+	}
+	write(&packet.NetworkStackLatency{Timestamp: t})
 }
 
 // nslScaleLimit keeps the client's x1,000,000 answer to a NetworkStackLatency within int64.

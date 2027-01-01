@@ -456,7 +456,11 @@ func (p *Player) tick() {
 	p.sendChunkBatch()
 	if p.rem != nil {
 		p.releaseTeleport()
-		p.movementTick()
+		if p.rem.load.on {
+			p.loadingTick() // loading.go
+		} else {
+			p.movementTick()
+		}
 	}
 	for _, f := range tickHooks {
 		f(p)

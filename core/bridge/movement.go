@@ -321,6 +321,9 @@ func init() {
 			p.ents.handleMovePlayer(pk) // another player (entities.go)
 			return
 		}
+		if p.rem.load.on && pk.Mode != packet.MoveModeRotation {
+			p.rem.load.at = pk.Position
+		}
 		pos := vec64(pk.Position).Sub(mgl64.Vec3{0, eyeHeight, 0})
 		p.log.Debug("server moved us", "pos", pos, "mode", pk.Mode, "tick", pk.Tick)
 		p.syncTick(pk.Tick)
@@ -651,6 +654,9 @@ func (p *Player) sendInput() {
 		defer func() { m.keys, m.sprinting = keys, sprinting }()
 	}
 	r := p.rem
+	if r.load.on {
+		return // loading.go sends the inputs
+	}
 	m.lastInput = time.Now()
 	flags := protocol.NewInputFlags(packet.InputFlagCount)
 	p.lookGear()

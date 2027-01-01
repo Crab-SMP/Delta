@@ -284,6 +284,9 @@ func init() {
 		}
 		w := p.win
 		p.flushRocket() // a rocket used is in the hand it was used from
+		if slot == w.held {
+			return nil // Java repeats its slot when joining; the game only tells a change
+		}
 		w.held = slot
 		// A vanilla client sends the held item without its stack network id (hasNetId false).
 		// Geyser's MobEquipment reader (CodecProcessor.fakeItemDescriptorRead) still expects the

@@ -28,6 +28,8 @@ github.com/ezchr/gophertunnel v1.63.1-0.20270101093843-cd03b9bdcf57 h1:QPIjz4PmL
 github.com/ezchr/gophertunnel v1.63.1-0.20270101093843-cd03b9bdcf57/go.mod h1:SrdMwzVtpeUxEoyISkYqpndMZoQdZdWDkrTv2C3OWvA=
 github.com/ezchr/gophertunnel v1.63.1-0.20270101095334-ba93d5b29dd8 h1:GqfyUNrs3l8dqRLvQ4yfXxzEH6eoRYPWeujKC65e+nE=
 github.com/ezchr/gophertunnel v1.63.1-0.20270101095334-ba93d5b29dd8/go.mod h1:SrdMwzVtpeUxEoyISkYqpndMZoQdZdWDkrTv2C3OWvA=
+github.com/ezchr/gophertunnel v1.63.1-0.20270101100516-9b4d6c418602 h1:s8ovNj43qMfaESY3mjnoOR7m9QSnNBdfiYVI9oFMyQg=
+github.com/ezchr/gophertunnel v1.63.1-0.20270101100516-9b4d6c418602/go.mod h1:SrdMwzVtpeUxEoyISkYqpndMZoQdZdWDkrTv2C3OWvA=
 github.com/go-gl/mathgl v1.2.0 h1:v2eOj/y1B2afDxF6URV1qCYmo1KW08lAMtTbOn3KXCY=
 github.com/go-gl/mathgl v1.2.0/go.mod h1:pf9+b5J3LFP7iZ4XXaVzZrCle0Q/vNpB/vDe5+3ulRE=
 github.com/go-jose/go-jose/v4 v4.1.9 h1:pKfeQkig1NmgK4hJrZYXLEYURXfoJB61Larw0uIW4gY=

@@ -34,7 +34,11 @@ func (p *Player) announceOffhand(it protocol.ItemInstance) {
 	if r.offhandSent && sameOffhand(r.offhandLast, it) {
 		return
 	}
+	first := !r.offhandSent
 	r.offhandSent, r.offhandLast = true, it
+	if first && it.Stack.Count == 0 {
+		return // an empty offhand at the join: nothing to announce
+	}
 	p.Write(&packet.MobEquipment{EntityRuntimeID: p.rem.gd.EntityRuntimeID, NewItem: it,
 		InventorySlot: 0, HotBarSlot: 0, WindowID: protocol.WindowIDOffHand})
 }

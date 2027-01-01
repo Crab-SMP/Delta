@@ -44,6 +44,11 @@ func startReadAhead(conn *minecraft.Conn) *readAhead {
 			if err != nil {
 				return // the read loop meets it again
 			}
+			if l, ok := pk.(*packet.NetworkStackLatency); ok {
+				// The game answers at once, also while it loads.
+				answerLatency(l, func(pk packet.Packet) { _ = conn.WritePacket(pk) })
+				continue
+			}
 			a.keep(pk)
 		}
 	}, nil)

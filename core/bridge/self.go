@@ -92,6 +92,7 @@ func (p *Player) enterRemote(rem *Remote, first bool) {
 	gd := rem.gd
 	p.leaveWorld()
 	p.resetState(true)
+	rem.stopLoading()
 	p.rem, p.target, p.inWaiting = rem, rem.target, false
 	p.world = newWorld(rem.pal, gd.Dimension)
 	s := &p.self

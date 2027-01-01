@@ -56,7 +56,7 @@ replace github.com/df-mc/dragonfly => ./third_party/dragonfly
 
 replace delta/packconv => ../packconv
 
-replace github.com/sandertv/gophertunnel => github.com/ezchr/gophertunnel v1.63.1-0.20270101095334-ba93d5b29dd8
+replace github.com/sandertv/gophertunnel => github.com/ezchr/gophertunnel v1.63.1-0.20270101100516-9b4d6c418602
 
 replace github.com/ezchr/delta/bedrockpack => ../bedrockpack
 

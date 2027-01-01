@@ -42,6 +42,9 @@ func (p *Player) serverRespawn(pk *packet.Respawn) {
 	if pk.State != packet.RespawnStateReadyToSpawn {
 		return
 	}
+	if p.rem.load.on {
+		p.rem.load.at = pk.Position
+	}
 	if !p.self.dead {
 		// Joining (or a server that respawns on its own): just be there.
 		p.respawned(pos, false)
@@ -112,9 +115,7 @@ func (p *Player) respawned(pos mgl64.Vec3, died bool) {
 		p.log.Debug("respawned", "pos", pos)
 		p.respawn.unconfirmed = 1
 		p.confirmRespawn(r)
-	} else {
-		r.write(&packet.Respawn{State: packet.RespawnStateClientReadyToSpawn, EntityRuntimeID: r.gd.EntityRuntimeID})
-	}
+	} // a living player's client answers nothing
 	r.finishLoading()
 	s.searching = true
 	if p.world != nil && p.world.HasColumn(int(mfloor(pos[0])), int(mfloor(pos[2]))) {
