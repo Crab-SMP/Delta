@@ -2,7 +2,8 @@ package bridge
 
 // The game's loading screen, as the server sees it. A vanilla client that has spawned still loads
 // the world for some seconds: it stands at its spawn point sending one bare PlayerAuthInput a tick,
-// and only then says the loading screen ended and it is initialised. The same is sent here, also
+// asks for the chunks around it, and only once it has them says the loading screen ended and it is
+// initialised. A client initialised before it asked for any chunk is disconnected by Verixen. The same is sent here, also
 // while the server's packs are converted, which can take half a minute. Proxies that check what a
 // client does (Verixen) disconnect one that is initialised at once, or silent. Recorded from a
 // Windows 1.26.70 client.
@@ -22,7 +23,8 @@ const (
 	// a real one never takes the same time twice.
 	loadMinInputs = 60
 	loadSpread    = 60
-	// loadMaxInputs ends it for a Java client that never says it loaded.
+	// loadMaxInputs ends it for a Java client that never says it loaded, or chunks that never come;
+	// counted from when the player was put on the connection.
 	loadMaxInputs = 20 * 30
 )
 
@@ -32,6 +34,9 @@ type loading struct {
 	on     bool
 	inputs int
 	min    int
+	// here counts the inputs since the player was put on the connection (the chunks are asked for
+	// from then on).
+	here int
 	// at is where the server has the player, as it is told in the inputs. The Java client may fall
 	// meanwhile, in a world it has not loaded.
 	at [3]float32
@@ -93,6 +98,13 @@ func (r *Remote) loadingInput(pos [3]float32, teleported bool) {
 	}
 }
 
+// terrainHere reports whether the chunks the server offered have been asked for and have come.
+// p.mu is held.
+func (p *Player) terrainHere() bool {
+	w := p.world
+	return w != nil && len(w.cols) != 0 && len(w.wants) == 0 && len(w.pending) == 0
+}
+
 // loadingTick is a tick of the loading screen of the player's connection. It ends it once the Java
 // client has loaded the world. p.mu is held.
 func (p *Player) loadingTick() {
@@ -100,7 +112,8 @@ func (p *Player) loadingTick() {
 	r.loadingInput(r.load.at, p.mv.teleported)
 	p.mv.teleported = false
 	p.mv.tick = max(p.mv.tick, uint64(loadFirstTick+r.load.inputs-1))
-	if r.load.inputs < r.load.min || !p.javaLoaded && r.load.inputs < loadMaxInputs {
+	r.load.here++
+	if r.load.here < loadMaxInputs && (r.load.here < r.load.min || !p.javaLoaded || !p.terrainHere()) {
 		return
 	}
 	r.load.on = false

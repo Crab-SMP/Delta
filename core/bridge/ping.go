@@ -101,7 +101,9 @@ func init() {
 		if !s.nslOK {
 			s.add(connRTT(p.rem.conn))
 		}
-		if s.nsl == 0 && (s.nslOK || s.nslMiss >= 0) {
+		// The game never asks this of a server itself: a signed-in login sends only what it does.
+		signedIn := p.login != nil && p.login.TokenSource != nil
+		if s.nsl == 0 && !signedIn && (s.nslOK || s.nslMiss >= 0) {
 			s.nsl, s.nslSent = time.Now().UnixMilli()*1000+rand.Int64N(1000), time.Now()
 			p.rem.write(&packet.NetworkStackLatency{Timestamp: s.nsl, NeedsResponse: true})
 		}
