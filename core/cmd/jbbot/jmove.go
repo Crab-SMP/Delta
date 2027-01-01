@@ -40,6 +40,7 @@ var jsim struct {
 	sentSprint                              bool
 	noJumpDelay                             int
 	flying, flyReq                          bool
+	spectator                               bool // as the own row of the player list says
 	flySpeed                                float32
 	flyAt                                   int
 	jumpUntil                               int
@@ -275,6 +276,9 @@ func (a aabb) expand(d [3]float64) aabb {
 // boxesIn are the block collision boxes intersecting area.
 func (b *bot) boxesIn(area aabb) []aabb {
 	var out []aabb
+	if jsim.spectator { // through walls
+		return out
+	}
 	x0, y0, z0 := int(math.Floor(area.min[0]-1e-7)), int(math.Floor(area.min[1]-1e-7))-1, int(math.Floor(area.min[2]-1e-7))
 	x1, y1, z1 := int(math.Floor(area.max[0]+1e-7)), int(math.Floor(area.max[1]+1e-7)), int(math.Floor(area.max[2]+1e-7))
 	for x := x0; x <= x1; x++ {

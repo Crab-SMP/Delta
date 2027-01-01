@@ -76,6 +76,7 @@ type Player struct {
 	jp      *jserver.Player
 	profile jserver.Profile
 	info    jserver.ClientInfo
+	watches int32 // the entity a spectator looks through, 0: itself (crab_spectator.go)
 	name    string
 	// login is the Bedrock login the identity provider made for this player (identity.go).
 	login *BedrockLogin

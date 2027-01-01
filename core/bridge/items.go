@@ -231,6 +231,7 @@ func (p *Player) javaStack(st protocol.ItemStack, js *jitem.Stack) {
 		return
 	}
 	p.mapItem(nbt, js)
+	p.contents(nbt, js) // crab_contents.go
 	if dmg, ok := nbtNum(nbt["Damage"]); ok && dmg > 0 {
 		md := jitem.DefaultMaxDamage(js.ID)
 		if js.Has(jitem.CompMaxDamage) {

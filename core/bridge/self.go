@@ -268,6 +268,9 @@ func init() {
 			if !s.mayFly || time.Since(p.mv.flyRequested) > time.Second {
 				s.flying = flying
 			}
+			if s.mode == GameSpectator { // it always flies; the base layer does not say so
+				s.mayFly, s.flying = true, true
+			}
 			if l.FlySpeed > 0 {
 				s.flySpeed = l.FlySpeed
 			}
@@ -483,6 +486,7 @@ func (p *Player) setGameType(t int32) {
 		s.flying = s.mode == GameSpectator || s.flying && s.mayFly
 	}
 	p.sendGameMode(s.mode)
+	p.sendOwnMode(s.mode)
 	p.sendAbilities(s.mode, s.mayFly, s.flying, s.flySpeed)
 	p.sendMovementAttributes()
 }

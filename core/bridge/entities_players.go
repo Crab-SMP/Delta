@@ -62,6 +62,7 @@ func init() {
 			return // self.go
 		}
 		if e := p.entityByUnique(pk.PlayerUniqueID); e != nil {
+			p.setSpectates(e, javaGameMode(pk.GameType))
 			if te := p.ents.tab[e.uuid]; te != nil && te.sent {
 				te.gameMode = javaGameMode(pk.GameType)
 				w := p.pk()
@@ -337,6 +338,7 @@ func (p *Player) addPlayer(pk *packet.AddPlayer) {
 		te.uniq = pk.AbilityData.EntityUniqueID
 	}
 	te.gameMode = javaGameMode(pk.GameType)
+	e.spectates = te.gameMode == GameSpectator
 	if !te.waiting {
 		p.showEntity(e)
 	}

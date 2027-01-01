@@ -447,6 +447,12 @@ func (b *bot) entityPacket(id int32, body []byte) {
 		n := r.VarInt()
 		for i := int32(0); i < n && r.Err == nil; i++ {
 			u := r.UUID()
+			if actions == 0x04 {
+				m := r.VarInt()
+				log.Printf("TAB MODE %x -> %d", u[:3], m)
+				jsim.spectator = m == 3
+				continue
+			}
 			if actions&0x01 != 0 {
 				name := r.String(16)
 				var props []string

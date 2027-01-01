@@ -650,6 +650,12 @@ func (p *Player) sendInput() {
 		m.keys, m.sprinting = m.keys&keyShift, false
 		defer func() { m.keys, m.sprinting = keys, sprinting }()
 	}
+	if p.watches != 0 {
+		// It looks through another's eyes and stays where it is (crab_spectator.go).
+		keys, sprinting := m.keys, m.sprinting
+		m.keys, m.sprinting = 0, false
+		defer func() { m.keys, m.sprinting = keys, sprinting }()
+	}
 	if p.self.sleeping {
 		// Asleep: no input, at the server's position (sleep.go).
 		keys, sprinting := m.keys, m.sprinting

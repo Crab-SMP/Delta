@@ -68,8 +68,9 @@ type entity struct {
 	dataStart, dataEnd [32]uint16
 
 	// Players: spawned once their tab entry (and skin) is on the client.
-	spawned bool
-	ownTab  bool // the tab entry was made for the entity (no player list entry): removed with it
+	spawned   bool
+	spectates bool // a player that spectates: invisible (crab_spectator.go)
+	ownTab    bool // the tab entry was made for the entity (no player list entry): removed with it
 
 	// props are the actor property values by name (entities_props.go).
 	props map[string]any
@@ -94,6 +95,9 @@ type entity struct {
 
 // flag reports a Bedrock entity flag.
 func (e *entity) flag(i int) bool {
+	if e.hides(i) {
+		return true
+	}
 	if i >= 64 {
 		return e.flags2&(1<<(i-64)) != 0
 	}
