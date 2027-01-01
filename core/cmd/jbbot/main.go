@@ -355,6 +355,19 @@ func (b *bot) run() error {
 				}
 				b.mu.Unlock()
 				log.Printf("EXPECT %q: %v", want, found)
+			case "dig": // dig X Y Z SECONDS: break the block by hand, from its top
+				pos := int64(arg(1))&0x3ffffff<<38 | int64(arg(3))&0x3ffffff<<12 | int64(arg(2))&0xfff
+				action := func(status, seq int32) {
+					w := &wire.Writer{}
+					w.VarInt(status)
+					w.Int64(pos)
+					w.Byte(1)
+					w.VarInt(seq)
+					b.write(latest.ServerboundPlayPlayerAction, w)
+				}
+				action(0, 1)
+				time.AfterFunc(time.Duration(arg(4)*float64(time.Second)), func() { action(2, 2) })
+				stepEnd = time.Now().Add(time.Duration((arg(4) + 1.5) * float64(time.Second)))
 			case "block": // block X Y Z: log the Java state the bot has there
 				b.mu.Lock()
 				x, y, z := int(arg(1)), int(arg(2)), int(arg(3))
