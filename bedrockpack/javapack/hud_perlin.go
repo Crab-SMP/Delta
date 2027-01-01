@@ -203,8 +203,19 @@ func (b *builder) hudOverlayPerlin() bool {
 		return false
 	}
 	g := perlinHudGlobals("", "", "")
-	root1, _, ok1 := lib.perlinHud(g, nil, true, hudLayoutW1, hudLayoutH1)
-	root2, _, ok2 := lib.perlinHud(g, nil, true, hudLayoutW2, hudLayoutH2)
+	// Boxes sized by a text they read directly, and lines stacked on one another, have no place
+	// without one: lay out with the texts this HUD was seen with, as the factories' boxes are.
+	seen := b.hudSeen(hudID(b.in.Packs))
+	if b.in.HudTexts != nil {
+		for kind, t := range b.in.HudTexts() {
+			if seen[kind] == "" {
+				seen[kind] = t
+			}
+		}
+	}
+	sample := perlinHudGlobals(seen[HudTitle], "", seen[HudActionbar])
+	root1, _, ok1 := lib.perlinHud(sample, nil, true, hudLayoutW1, hudLayoutH1)
+	root2, _, ok2 := lib.perlinHud(sample, nil, true, hudLayoutW2, hudLayoutH2)
 	groot, _, ok3 := loadUILibOn(game, nil).perlinHud(g, nil, true, hudLayoutW1, hudLayoutH1)
 	if !ok1 || !ok2 || !ok3 {
 		return false
@@ -235,7 +246,12 @@ func (b *builder) hudOverlayPerlin() bool {
 	}
 	ui := &hudUI{b: b, defs: map[string]map[string]any{}, bases: map[string]string{}, ov: &HudOverlay{Engine: true, eng: b.res.hud, wants: &hudWants{}}, panels: map[string]bool{}, vars: map[string][]string{}}
 	ui.reportRenderers(cs, keys, vanilla, side)
+	// A label shows as many lines as the seen title has (a sidebar is one text of many lines).
+	if n := strings.Count(seen[HudTitle], "\n") + 1; n > hudMaxLines {
+		ui.lines = min(n, hudSampleLines)
+	}
 	ui.engineElems(cs, own, rect1, rect2)
+	ui.lines = 0
 	b.hudFactoryElems(ui, lib)
 	if len(ui.ov.Elems) == 0 {
 		return false
@@ -244,6 +260,9 @@ func (b *builder) hudOverlayPerlin() bool {
 	ui.finish()
 	return true
 }
+
+// hudSampleLines is the most lines a label reading the title itself is given.
+const hudSampleLines = 16
 
 // hudItemPlaces places the items that are shown with no text of the server's where the HUD has
 // them then: laid out all shown, a stack keeps room for the hidden controls beside them.
