@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"image/png"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 )
@@ -57,8 +56,10 @@ type rcDef struct {
 	} `json:"arrays"`
 }
 
-// layersOf are the layers of entity d, their models not yet built.
-func (b *builder) layersOf(d *entityDef) (out []*layerOut) {
+// layersOf are the layers of entity d, their models not yet built. gated: the first controller
+// itself shows its model only under a condition, so all of it is in the layers and the entity has
+// no model of its own.
+func (b *builder) layersOf(d *entityDef) (out []*layerOut, gated bool) {
 	player := d.id == "minecraft:player"
 	seen := map[string]bool{}
 	for i, raw := range d.renderControllers {
@@ -66,7 +67,7 @@ func (b *builder) layersOf(d *entityDef) (out []*layerOut) {
 			break
 		}
 		name, when, ok := namedEntry(raw)
-		if !ok || !player && i == 0 {
+		if !ok || !player && i == 0 && len(d.renderControllers) == 1 {
 			continue
 		}
 		if player && strings.HasPrefix(strings.ToLower(name), playerRenderPrefix) {
@@ -86,37 +87,69 @@ func (b *builder) layersOf(d *entityDef) (out []*layerOut) {
 		if g == nil || texPath == "" {
 			continue
 		}
-		g = visibleBones(g, rc.Parts)
+		exprs, geos := shownBones(g, rc.Parts)
+		if !player && i == 0 {
+			if when == "" && (len(exprs) == 0 || len(exprs) == 1 && exprs[0] == "") {
+				continue // the entity itself
+			}
+			gated = true
+		}
 		tex, ok := b.texture("item", texPath)
 		if !ok || b.transparent(tex) {
 			continue
 		}
 		uv := b.uvLookNamed(name)
-		key := geoID + "|" + tex.id + "|" + when + "|" + strconv.Itoa(len(g.bones))
-		if seen[key] {
-			continue
+		uv.fullBright = uv.fullBright || unlit(d, &rc)
+		tex = b.uvTexture(tex, uv)
+		for j, g := range geos {
+			cond := both(when, exprs[j])
+			key := geoID + "|" + tex.id + "|" + cond
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			o := &entityOut{def: d, geo: g, tex: tex, uv: uv, layer: true}
+			out = append(out, &layerOut{o: o, owner: d.id, when: cond})
 		}
-		seen[key] = true
-		o := &entityOut{def: d, geo: g, tex: b.uvTexture(tex, uv), uv: uv, layer: true}
-		out = append(out, &layerOut{o: o, owner: d.id, when: when})
 	}
-	return out
+	return out, gated && len(out) > 0
 }
 
-// special reports a controller drawn with a material whose effect Java cannot have: an outline
-// (a shell seen from inside), a mask or the enchantment glint.
-func (b *builder) special(d *entityDef, rc *rcDef) bool {
+// both is the condition under which a and b hold ("": always).
+func both(a, b string) string {
+	switch {
+	case a == "":
+		return b
+	case b == "":
+		return a
+	}
+	return "(" + a + ") && (" + b + ")"
+}
+
+// unlit reports a controller drawn with a material that gives light (a beam).
+func unlit(d *entityDef, rc *rcDef) bool {
+	return rc.uses(d, "beam", "additive")
+}
+
+// uses reports whether one of the controller's materials is named like one of words.
+func (rc *rcDef) uses(d *entityDef, words ...string) bool {
 	for _, m := range rc.Materials {
 		for _, ref := range m {
 			name := strings.ToLower(ref + " " + lookupRef(d.materials, "material.", ref))
-			for _, s := range []string{"outline", "mask", "glint", "enchant"} {
-				if strings.Contains(name, s) {
+			for _, w := range words {
+				if strings.Contains(name, w) {
 					return true
 				}
 			}
 		}
 	}
 	return false
+}
+
+// special reports a controller drawn with a material whose effect Java cannot have: an outline
+// (a shell seen from inside), a mask or the enchantment glint.
+func (b *builder) special(d *entityDef, rc *rcDef) bool {
+	return rc.uses(d, "outline", "mask", "glint", "enchant")
 }
 
 // first is ref, or the first entry of the array it indexes ("Array.x[...]").
@@ -148,29 +181,60 @@ func lookupRef(table map[string]string, prefix, ref string) string {
 	return ""
 }
 
-// visibleBones is g without the cubes of the bones the controller's part_visibility turns off
-// for good (a condition that may change is left on).
-func visibleBones(g *geometry, parts []map[string]json.RawMessage) *geometry {
+// maxVisibilities bounds the different part_visibility conditions of one controller.
+const maxVisibilities = 32
+
+// shownBones splits g by when the controller's part_visibility shows each bone: geos[i] has the
+// cubes of the bones shown while exprs[i] holds ("": always). A model with one colour or size of
+// many picks it this way. Bones hidden for good are in none.
+func shownBones(g *geometry, parts []map[string]json.RawMessage) (exprs []string, geos []*geometry) {
 	if len(parts) == 0 {
-		return g
+		return []string{""}, []*geometry{g}
 	}
-	out := *g
-	out.bones = slices.Clone(g.bones)
-	for i := range out.bones {
-		name := strings.ToLower(out.bones[i].Name)
-		shown := true
+	for i := range g.bones {
+		if len(g.bones[i].Cubes) == 0 {
+			continue
+		}
+		name := strings.ToLower(g.bones[i].Name)
+		expr, shown := "", true
 		for _, p := range parts { // later entries win
 			for pattern, v := range p {
-				if wildcard(strings.ToLower(pattern), name) {
-					shown = !slices.Contains([]string{"false", "0", "0.0"}, strings.Trim(string(v), `" `))
+				if !wildcard(strings.ToLower(pattern), name) {
+					continue
+				}
+				var s string
+				if json.Unmarshal(v, &s) != nil {
+					s = string(v)
+				}
+				switch s = strings.TrimSpace(s); strings.ToLower(s) {
+				case "false", "0", "0.0":
+					expr, shown = "", false
+				case "true", "1", "1.0":
+					expr, shown = "", true
+				default:
+					expr, shown = s, true
 				}
 			}
 		}
 		if !shown {
-			out.bones[i].Cubes = nil
+			continue
 		}
+		j := slices.Index(exprs, expr)
+		if j < 0 {
+			if len(exprs) >= maxVisibilities {
+				continue
+			}
+			j = len(exprs)
+			out := *g
+			out.bones = slices.Clone(g.bones)
+			for k := range out.bones {
+				out.bones[k].Cubes = nil
+			}
+			exprs, geos = append(exprs, expr), append(geos, &out)
+		}
+		geos[j].bones[i].Cubes = g.bones[i].Cubes
 	}
-	return &out
+	return exprs, geos
 }
 
 // wildcard matches name against a pattern where "*" is any run of characters.

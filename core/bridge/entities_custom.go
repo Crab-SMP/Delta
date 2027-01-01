@@ -201,8 +201,8 @@ func (p *Player) sendModelData(e *entity, me *modelEntity, full bool) {
 		var js jitem.Stack
 		js.Reset()
 		js.ID, js.Count = javaPaper, 1
-		if me.anim != nil && me.anim.parts != nil {
-			js.Count = 0 // its parts are displays of their own
+		if me.anim != nil && me.anim.parts != nil || me.m.Model == "" {
+			js.Count = 0 // its parts are displays of their own, or it is all layers
 		}
 		js.ItemModel = skinModel(e, &me.m, me.m.Model)
 		me.skin = js.ItemModel

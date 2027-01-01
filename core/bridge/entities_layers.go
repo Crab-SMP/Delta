@@ -263,8 +263,12 @@ func (p *Player) showLayer(w *wearer, ls *layerShown) bool {
 	pw.VarInt(0)
 	p.send(latest.ClientboundPlayAddEntity, pw)
 	if me.anim != nil {
+		// The file's scale, as it stands a second after the model appears: one that fades a model
+		// in by its age would otherwise leave a still one at nothing.
+		p.animInputs(g, me.anim, 1)
+		me.anim.st.Step(1)
 		me.anim.lastStep = p.packs.animTicks
-		p.animStill(g, me) // the file's scale
+		me.script = float32(me.anim.st.Scale())
 	}
 	p.sendModelData(g, me, true)
 	if me.anim != nil && ls.l.Entity.Anim.Moves() {

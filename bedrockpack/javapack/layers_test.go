@@ -65,3 +65,41 @@ func TestLayers(t *testing.T) {
 		t.Fatal("the player is not a custom entity")
 	}
 }
+
+// A controller whose part_visibility picks it (one colour of many) is shown only under that
+// condition, the first one too: the entity then has no model of its own.
+func TestLayersByPartVisibility(t *testing.T) {
+	rc := func(colour string) string {
+		return `"controller.render.t.` + colour + `":{"geometry":"Geometry.default","textures":["Texture.` + colour + `"],"materials":[{"*":"Material.default"}],
+			"part_visibility":[{"*":"q.property('t:colour') == '` + colour + `'"}]}`
+	}
+	files := map[string][]byte{
+		"manifest.json":         []byte(`{"header":{"name":"T"}}`),
+		"textures/entity/a.png": solid(t),
+		"textures/entity/b.png": solid(t),
+		"entity/glow.json": []byte(`{"format_version":"1.10.0","minecraft:client_entity":{"description":{"identifier":"t:glow",
+			"materials":{"default":"entity_beam_additive"},"textures":{"default":"textures/entity/b","red":"textures/entity/a","blue":"textures/entity/b"},
+			"geometry":{"default":"geometry.t"},"render_controllers":["controller.render.t.red","controller.render.t.blue"]}}}`),
+		"render_controllers/t.json": []byte(`{"format_version":"1.8.0","render_controllers":{` + rc("red") + `,` + rc("blue") + `}}`),
+		"models/entity/t.geo.json": []byte(`{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.t","texture_width":64,"texture_height":64},
+			"bones":[{"name":"b","pivot":[0,0,0],"cubes":[{"origin":[-4,0,-4],"size":[8,8,8],"uv":[0,0]}]}]}]}`),
+	}
+	z := zipOf(t, files)
+	s, err := ReadSource(bytes.NewReader(z), int64(len(z)), "u", "1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Convert(&Input{Packs: []*Source{s}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := res.Entities["t:glow"]
+	if e.Model != "" || len(e.Layers) != 2 {
+		t.Fatalf("model %q, layers %+v", e.Model, e.Layers)
+	}
+	for i, want := range []string{"q.property('t:colour') == 'red'", "q.property('t:colour') == 'blue'"} {
+		if l := e.Layers[i]; l.When != want || !l.Entity.FullBright {
+			t.Fatalf("layer %d: %+v", i, l)
+		}
+	}
+}

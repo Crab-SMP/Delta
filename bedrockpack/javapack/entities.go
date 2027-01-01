@@ -48,8 +48,8 @@ type entityDef struct {
 
 // entityOut is one entity's models, made off the builder (workers run in parallel).
 type entityOut struct {
-	layer bool // a layer over an entity (layers.go)
-	uv uvLook // how its render controller shows the texture (uvanim.go)
+	layer bool   // a layer over an entity (layers.go)
+	uv    uvLook // how its render controller shows the texture (uvanim.go)
 
 	def   *entityDef
 	geo   *geometry
@@ -123,12 +123,17 @@ func (b *builder) entities() {
 	var layers []*layerOut
 	for _, id := range ids {
 		d := defs[id]
+		own, gated := b.layersOf(d)
+		layers = append(layers, own...)
+		animated = animated || len(own) > 0 && (len(d.scripts.Animate) > 0 || len(d.scripts.Scale) > 0)
 		if id == "minecraft:player" {
-			layers = append(layers, b.layersOf(d)...)
-			animated = animated || len(layers) > 0
 			continue
 		}
-		layers = append(layers, b.layersOf(d)...)
+		if gated { // nothing to show but under conditions: the layers are all of it
+			b.res.Entities[id] = Entity{Scale: 1, Name: b.lang["entity."+id+".name"]}
+			b.res.Stats.Entities++
+			continue
+		}
 		geoID, texPath := pick(d.geometry), pick(d.textures)
 		g := b.geos[geoID]
 		if g == nil {
