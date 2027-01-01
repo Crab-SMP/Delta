@@ -2,10 +2,12 @@ package service
 
 import (
 	"bufio"
+	"errors"
 	"net"
 	"net/http"
 	"net/netip"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -144,6 +146,15 @@ type sniffedConn struct {
 
 // ViaProxy reports whether the connection came through the proxy, and whether that named the player's address.
 func (c *sniffedConn) ViaProxy() (proxy, named bool) { return c.proxied, c.from != nil }
+
+// SyscallConn is the socket's own, for what the kernel knows of the way to the other side.
+func (c *sniffedConn) SyscallConn() (syscall.RawConn, error) {
+	s, ok := c.Conn.(syscall.Conn)
+	if !ok {
+		return nil, errors.ErrUnsupported
+	}
+	return s.SyscallConn()
+}
 
 func (c *sniffedConn) RemoteAddr() net.Addr {
 	if c.from != nil {

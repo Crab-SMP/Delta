@@ -82,6 +82,7 @@ type guard struct {
 	proxies  []netip.Prefix // option proxy_from
 	through  proxySeen
 	notes    []altNote
+	flags    []guardFlag // finds of the checks (crab_watch.go)
 }
 
 var javaGuard guard
@@ -333,6 +334,7 @@ func (g *guard) status() map[string]any {
 		UUID    string     `json:"uuid"`
 		Version string     `json:"version"`
 		Ping    int64      `json:"ping"`
+		Route   int64      `json:"route"` // of the ping, the part between this server and the proxy
 		Joined  time.Time  `json:"joined"`
 		Alts    []string   `json:"alts"` // names only, for the Discord bot
 		Looks   []altMatch `json:"looks_like"`
@@ -356,7 +358,7 @@ func (g *guard) status() map[string]any {
 		if l := p.login; l != nil && l.IdentityData.DisplayName != shown {
 			shown, linked = l.IdentityData.DisplayName, l.IdentityData.DisplayName
 		}
-		rows = append(rows, row{p.name, shown, uuid.UUID(p.profile.UUID).String(), p.ver().Name, p.pingMS(), at, names, append([]altMatch{}, looks...), d.Brand, append([]string{}, d.Mods...), linked})
+		rows = append(rows, row{p.name, shown, uuid.UUID(p.profile.UUID).String(), p.ver().Name, p.pingMS(), routeMS(p.jp.Conn.NetConn()), at, names, append([]altMatch{}, looks...), d.Brand, append([]string{}, d.Mods...), linked})
 	})
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
 	g.mu.Lock()
@@ -462,6 +464,6 @@ var guardLog = slog.Default()
 func (p *Player) pingMS() int64 {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	d, _ := p.ping.median()
-	return d.Milliseconds()
+	ms, _ := p.javaPing.ms()
+	return ms
 }

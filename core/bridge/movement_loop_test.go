@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/df-mc/dragonfly/server/world/chunk"
 	"github.com/ezchr/go-mcjava/latest"
@@ -98,6 +99,7 @@ func newLoop(t *testing.T, blocks map[[3]int]string, pos mgl64.Vec3, up, down in
 	p.mv.reset(pos, 0, 0)
 	p.mv.tpLag, p.mv.tpTimed = float64(down+1), true
 	p.mv.tick = 100
+	p.watch.clock = func() time.Time { return time.Unix(1800000000, 0).Add(time.Duration(l.n) * clientTick) }
 	take()
 	p.java.out = nil
 	return l

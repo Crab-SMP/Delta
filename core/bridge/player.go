@@ -94,6 +94,7 @@ type Player struct {
 	// connecting serialises connects.
 	connecting atomic.Bool
 	ping       pingState // ping.go (p.mu)
+	watch      watch     // crab_watch.go (p.mu)
 	javaPing   javaPing  // crab_ping.go (p.mu)
 	packs      packState // resource packs (packs.go, p.mu)
 
@@ -396,7 +397,7 @@ func (p *Player) run() {
 				return
 			}
 			if pk.id == latest.ServerboundPlayKeepAlive {
-				p.keepAliveAnswered(pk.body)
+				p.keepAliveAnswered(pk.body, pk.at)
 				continue
 			}
 			var err error
@@ -464,12 +465,13 @@ func (p *Player) locked(what string, f func()) (ok bool) {
 	return true
 }
 
-func (p *Player) keepAliveAnswered(body []byte) {
+// keepAliveAnswered takes the time the answer came in, not the one it is got round to.
+func (p *Player) keepAliveAnswered(body []byte, at time.Time) {
 	id := wire.NewReader(body).Int64()
 	p.mu.Lock()
 	if id == p.keepAlive {
 		p.keepAlive = 0
-		p.ping.java = time.Since(p.keepAliveAt) // the Java leg of /ping (ping.go)
+		p.ping.java = at.Sub(p.keepAliveAt) // the Java leg of /ping (ping.go)
 		p.mv.guessLag(p.ping.java)
 		p.javaPing.add(p.ping.java) // crab_ping.go
 		p.sharePing()

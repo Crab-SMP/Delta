@@ -143,6 +143,9 @@ func init() {
 			// 26.2 sends swing for every swing (config.go); 26.3 only the attack.
 			p.Write(&packet.Animate{ActionType: packet.AnimateActionSwingArm, EntityRuntimeID: p.rem.gd.EntityRuntimeID})
 		}
+		if !p.watchHit(e) {
+			return nil // crab_watch.go
+		}
 		p.useOnEntity(e, protocol.UseItemOnEntityActionAttack, mgl32.Vec3{})
 		return nil
 	})

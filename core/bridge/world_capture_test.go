@@ -64,6 +64,7 @@ func TestCapturedChunks(t *testing.T) {
 	p, take := soundPlayer(t, version.Newest)
 	p.rem.log = cfg.Log
 	p.world = newWorld(p.rem.pal, 0)
+	p.world.hides = false // every block is compared with the server's
 	p.javaDim = javaDimension(0)
 	levels, subs := 0, 0
 	for _, pk := range pks {

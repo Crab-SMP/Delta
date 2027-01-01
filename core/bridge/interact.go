@@ -130,6 +130,11 @@ func init() {
 		}
 		if action == digStart {
 			p.win.closeStrayInventory()
+			if !p.watchBlock(pos, true) {
+				p.awaitAck(seq)
+				return nil
+			}
+			p.digShows(pos)
 		}
 		p.playerAction(action, pos, face)
 		if action <= digFinish {
@@ -150,6 +155,10 @@ func init() {
 		}
 		pos := protocol.BlockPos{int32(x), int32(y), int32(z)}
 		if face < 0 || face > 5 {
+			p.awaitAck(seq)
+			return nil
+		}
+		if !p.watchBlock(pos, false) {
 			p.awaitAck(seq)
 			return nil
 		}

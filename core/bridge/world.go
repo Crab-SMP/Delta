@@ -40,6 +40,8 @@ type World struct {
 	// publisher is the area the server keeps chunks of: centre (block) and radius (blocks).
 	pubCentre protocol.BlockPos
 	pubRadius int32
+
+	hides bool // closed-in ores are not told (crab_hidden.go)
 }
 
 // column is one complete column.
@@ -51,6 +53,7 @@ type column struct {
 	batch  uint64                      // the chunk batch it went in (Player.batchSeq)
 	lit    bool                        // has its own light
 	stale  bool                        // blocks changed since it was lit
+	blind  bool                        // sent while a column beside it was missing (crab_hidden.go)
 	since  time.Time                   // when it came
 }
 
@@ -78,7 +81,7 @@ func javaDimension(dim int32) string {
 
 func newWorld(pal *blocks.Palette, dim int32) *World {
 	return &World{pal: pal, reg: blocks.Registry{P: pal}, bdim: dim, r: bedrockRange(dim),
-		cols: map[ChunkPos]*column{}, corners: map[ChunkPos]bool{}, pending: map[ChunkPos]*pendingColumn{}}
+		hides: hidesOres(), cols: map[ChunkPos]*column{}, corners: map[ChunkPos]bool{}, pending: map[ChunkPos]*pendingColumn{}}
 }
 
 // leaveWorld forgets the current world on the Java client: its chunks are unloaded (needed when
@@ -286,6 +289,7 @@ func (p *Player) putColumn(pos ChunkPos, c *chunk.Chunk, be map[cube.Pos]map[str
 	col.since = time.Now()
 	w.unlight(pos)
 	p.columnArrived(pos)
+	p.columnBeside(pos)
 }
 
 // sendChunkBatch sends the queued columns nearest the player, at most the rate the client asked
@@ -416,6 +420,11 @@ func (p *Player) sendColumn(pos ChunkPos, col *column) error {
 	var heights [256]uint16
 	lastFilled := -1
 	air := java[w.pal.Air]
+	ores := oresOf(w.pal)
+	col.blind = false
+	for _, d := range [4]ChunkPos{{-1, 0}, {1, 0}, {0, -1}, {0, 1}} {
+		col.blind = col.blind || w.cols[ChunkPos{pos[0] + d[0], pos[1] + d[1]}] == nil
+	}
 	for i := range jc.Sections {
 		jc.Sections[i].BlockLayout, jc.Sections[i].BiomeLayout = nil, nil
 	}
@@ -438,6 +447,7 @@ func (p *Player) sendColumn(pos ChunkPos, col *column) error {
 			}
 		} else {
 			layer := sub.Layer(0)
+			hides := w.hides && ores.in(layer.Palette().Len(), layer.Palette().Value)
 			var water *chunk.PalettedStorage
 			if len(sub.Layers()) > 1 {
 				water = sub.Layer(1)
@@ -446,6 +456,9 @@ func (p *Player) sendColumn(pos ChunkPos, col *column) error {
 				for z := byte(0); z < 16; z++ {
 					for x := byte(0); x < 16; x++ {
 						idx := layer.At(x, y, z)
+						if hides && ores.as[idx] != 0 {
+							idx = w.disguise(idx, cube.Pos{int(pos[0])<<4 | int(x), baseY + int(y), int(pos[1])<<4 | int(z)})
+						}
 						isWet := water != nil && w.pal.IsWater(water.At(x, y, z))
 						if w.pal.IsDoor(idx) {
 							idx = w.doorIndexAt(col, idx, cube.Pos{int(pos[0])<<4 | int(x), baseY + int(y), int(pos[1])<<4 | int(z)})
@@ -565,7 +578,8 @@ func (p *Player) updateBlocks(changes []blockChange) {
 	sections := map[secKey][]uint64{}
 	var skulls []cube.Pos // their skins go after the blocks
 	var single []blockChange
-	extra := 0 // door halves and vines redrawn with a change
+	var opened []cube.Pos // what was behind them shows now (crab_hidden.go)
+	extra := 0            // door halves and vines redrawn with a change
 	for _, ch := range changes {
 		pos := cube.Pos{int(ch.pos[0]), int(ch.pos[1]), int(ch.pos[2])}
 		if pos.OutOfBounds(w.r) || ch.layer > 1 {
@@ -581,6 +595,9 @@ func (p *Player) updateBlocks(changes []blockChange) {
 		col.stale = true
 		if ch.layer == 0 && w.pal.BlockEntity(idx) == "" && !w.pal.BlockEntityState(idx) {
 			delete(col.be, pos)
+		}
+		if w.hides && ch.layer == 0 {
+			opened = append(opened, pos)
 		}
 		if !col.sent {
 			continue
@@ -609,6 +626,11 @@ func (p *Player) updateBlocks(changes []blockChange) {
 		single = append(single, ch)
 	}
 	defer func() {
+		for _, pos := range opened {
+			if b, _ := w.Block(pos); !oresOf(w.pal).isSolid(b) {
+				p.showOres(pos, false)
+			}
+		}
 		for _, pos := range skulls {
 			if idx, ok := w.Block(pos); ok {
 				p.sendBlockEntityData(pos, "minecraft:skull", p.blockEntityNBT(idx, "minecraft:skull", nil))

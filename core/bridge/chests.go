@@ -55,7 +55,7 @@ func (p *Player) javaStateAt(col *column, pos cube.Pos) uint32 {
 	w := p.world
 	java, wet := w.pal.JavaFor(p.ver())
 	x, y, z := uint8(pos[0]&15), int16(pos[1]), uint8(pos[2]&15)
-	main := col.c.Block(x, y, z, 0)
+	main := w.disguise(col.c.Block(x, y, z, 0), pos)
 	if w.pal.IsDoor(main) {
 		main = w.doorIndexAt(col, main, pos)
 	}

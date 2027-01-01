@@ -38,6 +38,7 @@ type Remote struct {
 	pal    *blocks.Palette
 
 	done      chan struct{}
+	full      chan struct{} // flushNow
 	closeOnce sync.Once
 	// ended is closed when the read loop and the connection are gone (wait).
 	ended  chan struct{}
@@ -127,7 +128,7 @@ func (p *Player) dialRemote(target string) (*Remote, error) {
 		return nil, fmt.Errorf("block palette: %w", err)
 	}
 	r := &Remote{p: p, conn: conn, log: p.log.With("target", target), target: target, gd: gd, pal: pal,
-		done: make(chan struct{}), ended: make(chan struct{})}
+		done: make(chan struct{}), full: make(chan struct{}, 1), ended: make(chan struct{})}
 	if len(conn.ResourcePacks()) > 0 {
 		w := p.pk()
 		writeText(w, "§7Converting the server's packs for Java...")
@@ -261,7 +262,29 @@ func (p *Player) dialWatched(ctx context.Context, target string, seen func(int))
 	return conn, nil
 }
 
-// write sends a packet to the server (buffered by gophertunnel, flushed every tick).
+// flushNow sends what was written at once instead of with gophertunnel's next round, up to 50 ms later: a client's
+// tick is complete, and a hit or a step in it is not to wait. Never blocks.
+func (r *Remote) flushNow() {
+	select {
+	case r.full <- struct{}{}:
+	default:
+	}
+}
+
+func (r *Remote) flushLoop() {
+	for {
+		select {
+		case <-r.full:
+			if r.conn.Flush() != nil {
+				return
+			}
+		case <-r.done:
+			return
+		}
+	}
+}
+
+// write sends a packet to the server (buffered by gophertunnel, flushed with the client's tick: flushNow).
 func (r *Remote) write(pk packet.Packet) {
 	if r.conn == nil { // tests: a Remote without a connection keeps what was written
 		r.testOut = append(r.testOut, pk)
@@ -306,6 +329,7 @@ func (r *Remote) close(reason string) {
 // startReading starts the read loop (after the player was put on this connection).
 func (r *Remote) startReading() {
 	r.p.goSafe("bedrock read", r.readLoop)
+	r.p.goSafe("bedrock flush", r.flushLoop)
 }
 
 // wait waits until the read loop ended (at most d).

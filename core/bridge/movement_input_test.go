@@ -3,6 +3,7 @@ package bridge
 import (
 	"math"
 	"testing"
+	"time"
 
 	"github.com/df-mc/dragonfly/server/world/chunk"
 	"github.com/ezchr/go-mcjava/latest"
@@ -25,6 +26,8 @@ func movePlayer(t *testing.T) (*Player, func() []*packet.PlayerAuthInput) {
 	p.javaLoaded = true
 	p.self.mode = GameSurvival
 	p.mv.reset(mgl64.Vec3{0.5, 64, 0.5}, 0, 0)
+	at := time.Unix(1800000000, 0)
+	p.watch.clock = func() time.Time { at = at.Add(clientTick); return at } // a tick a look: never ahead
 	take := func() []*packet.PlayerAuthInput {
 		var out []*packet.PlayerAuthInput
 		for _, pk := range p.rem.testOut {

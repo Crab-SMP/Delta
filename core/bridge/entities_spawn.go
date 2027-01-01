@@ -31,7 +31,8 @@ type entity struct {
 	uuid    uuid.UUID
 	data    int32 // add_entity data (26.3 ids)
 
-	pos, vel         mgl64.Vec3 // Java position (feet), velocity in blocks per tick
+	trail            []trailSpot // players: where it was shown lately (crab_watch.go)
+	pos, vel         mgl64.Vec3  // Java position (feet), velocity in blocks per tick
 	yaw, pitch, head float32
 	onGround         bool
 	// The client's view of the position (its 26.3 delta codec base), the angle bytes it has and

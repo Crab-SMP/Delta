@@ -26,6 +26,7 @@ type JavaConn struct {
 
 	outMu  sync.Mutex
 	out    []outPacket
+	urgent bool // what is queued goes out at once
 	wake   chan struct{}
 	closed chan struct{}
 	once   sync.Once
@@ -38,8 +39,12 @@ type outPacket struct {
 	w  *wire.Writer
 }
 
-// flushDelay batches the packets queued in a burst into one write.
-const flushDelay = 2 * time.Millisecond
+// A burst of packets goes out in one write: the writer waits flushStep at a time until no more come, flushMost times at
+// most. Nothing is worth a whole tick's wait here, and a keep-alive, which measures the ping, none at all.
+const (
+	flushStep = 300 * time.Microsecond
+	flushMost = 6
+)
 
 // maxQueued is how many packets may wait before a client that stopped reading is dropped.
 const maxQueued = 1 << 16
@@ -70,6 +75,7 @@ func (c *JavaConn) Queue(id int32, w *wire.Writer) {
 	}
 	c.outMu.Lock()
 	c.out = append(c.out, outPacket{id, w})
+	c.urgent = c.urgent || id == latest.ClientboundPlayKeepAlive
 	n := len(c.out)
 	c.outMu.Unlock()
 	if n > maxQueued {
@@ -94,6 +100,22 @@ func (c *JavaConn) Close() {
 	})
 }
 
+// gather waits until a burst is over.
+func (c *JavaConn) gather() {
+	had := -1
+	for range flushMost {
+		c.outMu.Lock()
+		n, urgent := len(c.out), c.urgent
+		c.urgent = false
+		c.outMu.Unlock()
+		if urgent || n == had {
+			return
+		}
+		had = n
+		time.Sleep(flushStep)
+	}
+}
+
 func (c *JavaConn) writeLoop() {
 	defer c.conn.Close()
 	var batch []outPacket
@@ -101,7 +123,7 @@ func (c *JavaConn) writeLoop() {
 		closing := false
 		select {
 		case <-c.wake:
-			time.Sleep(flushDelay)
+			c.gather()
 		case <-c.closed:
 			closing = true
 		}
@@ -134,6 +156,7 @@ type javaPacket struct {
 	id, legacyID int32
 	body         []byte
 	err          error
+	at           time.Time // when it came
 }
 
 // readLoop reads the client's packets into ch until the connection fails.
@@ -144,7 +167,7 @@ func (c *JavaConn) readLoop(ch chan<- javaPacket, done <-chan struct{}) {
 		if err == nil && !flood.more(time.Now()) {
 			err = errFlood
 		}
-		pk := javaPacket{id: -1, legacyID: id, err: err}
+		pk := javaPacket{id: -1, legacyID: id, err: err, at: time.Now()}
 		if err == nil {
 			pk.id = c.ver.ServerboundPlay(id)
 			pk.body = append([]byte(nil), body...) // the connection reuses its read buffer

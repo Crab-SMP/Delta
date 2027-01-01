@@ -249,6 +249,8 @@ func (s *bridgeService) Call(method string, params json.RawMessage) (any, error)
 			return nil, err
 		}
 		return nil, bridge.BedrockSeen(p.XUID, p.Name, p.ID, p.Online)
+	case "flags":
+		return bridge.NewFlags(), nil
 	case "alts":
 		return bridge.NewAlts(), nil
 	case "bedrock_leave":

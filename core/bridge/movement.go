@@ -269,7 +269,11 @@ func init() {
 	})
 	OnJava(latest.ServerboundPlayClientTickEnd, func(p *Player, r *wireReader) error {
 		if p.rem != nil && !p.inWaiting {
-			p.sendInput()
+			p.watchAims()
+			if !p.runsAhead() { // crab_watch.go
+				p.sendInput()
+				p.rem.flushNow()
+			}
 		}
 		return nil
 	})
@@ -365,6 +369,9 @@ func (p *Player) clientMove(pos *mgl64.Vec3, rot *[2]float32, flags byte) {
 	// the player looked.
 	if rot != nil && !m.away() && valid(float64(rot[0])) && valid(float64(rot[1])) {
 		m.yaw, m.pitch = rot[0], max(-90, min(90, rot[1]))
+		if math.Abs(float64(rot[1])) > 90.01 && p.watched() {
+			p.evidence(checkImpossible, 1.1, false, "Looked %.0f degrees up or down, past where a head can turn", math.Abs(float64(rot[1])))
+		}
 	}
 	if m.held != nil {
 		return // the client is not at the server's position yet (teleportTo)
@@ -438,6 +445,7 @@ func (p *Player) serverPushed(vel mgl64.Vec3, t uint64) {
 	v := vec3f(vel)
 	p.serverDid(t, &v, nil)
 	m.stats.pushed++
+	p.excuse()
 	m.ease.pushed, m.ease.pushTold, m.ease.push = m.tick, t, vel
 	if m.ease.launch = 0; vel.Len() > launchFrom {
 		m.ease.launch = m.tick
@@ -479,6 +487,7 @@ func (p *Player) releaseTeleport() {
 func (p *Player) placeAt(pos, vel mgl64.Vec3, yaw, pitch float32) {
 	m := &p.mv
 	m.stats.placed++
+	p.excuse()
 	id := p.sendPositionVel(pos, vel, yaw, pitch, 0)
 	// Corrections of the ticks sent before this one name the old position: they are stale.
 	m.barrierTick, m.barrierPos = m.tick, pos

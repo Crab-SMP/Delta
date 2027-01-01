@@ -206,7 +206,7 @@ class DeltaPlugin(Plugin):
         self.logger.info(f"core {self._native.version()} started (Java on {cfg['listen']}, Bedrock {cfg['bedrock']})")
         self._task = self.server.scheduler.run_task(self, self._drain, delay=1, period=1)
         self.server.scheduler.run_task(self, self._count_online, delay=20, period=100)
-        self.server.scheduler.run_task(self, self._tell_staff_of_alts, delay=50, period=100)
+        self.server.scheduler.run_task(self, self._tell_staff, delay=50, period=40)
         self._setup_identity()
         java_names = set()
         editions = Editions(self, self._native, java_names)
@@ -433,14 +433,15 @@ class DeltaPlugin(Plugin):
         except OSError:
             pass
 
-    def _tell_staff_of_alts(self) -> None:
-        """Alt finds go to the engine's scripts, which tell the staff who are on (player/javaAlts.ts)."""
+    def _tell_staff(self) -> None:
+        """Finds go to the engine's scripts: alts (anticheat/javaAlts.ts) and what the checks saw (anticheat/javaFlags.ts)."""
         try:
-            for find in self._native.call("alts") or []:
-                payload = json.dumps(find, separators=(",", ":")).replace("@", "")
-                self.server.dispatch_command(self.server.command_sender, f"scriptevent crab:java_alt {payload}")
+            for method, event in (("alts", "crab:java_alt"), ("flags", "crab:java_flag")):
+                for find in self._native.call(method) or []:
+                    payload = json.dumps(find, separators=(",", ":")).replace("@", "")
+                    self.server.dispatch_command(self.server.command_sender, f"scriptevent {event} {payload}")
         except Exception as e:  # noqa: BLE001 - a note is not worth a broken tick
-            self.logger.warning(f"could not tell the staff of an alt: {e}")
+            self.logger.warning(f"could not tell the staff of a find: {e}")
 
     def _report_last_stop(self) -> None:
         try:

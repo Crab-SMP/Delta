@@ -102,6 +102,7 @@ func (p *Player) clientTick() mgl64.Vec3 {
 		}
 	}
 	off := said.Sub(mgl64.Vec3(next.Pos))
+	p.watchRun(from, mgl64.Vec3(next.Pos), said)
 	m.sim.borne = m.onGround && !m.fresh && len(m.pending) == 0 && off[1] > 0.02
 	if off.Len() > 2e-3 {
 		// Something this run does not know moved it, or stopped it.

@@ -47,6 +47,11 @@ const (
 	modEffects   = "boss_effects"
 	modView      = "view"
 	modPictures  = "list_pictures"
+	modGuard     = "guard"
+	modGuardDoes = "guard_does"
+	modOres      = "ores"
+
+	guardTells, guardStops = "tell", "stop"
 
 	joinsOpen, joinsList, joinsNobody = "everyone", "list", "nobody"
 )
@@ -56,6 +61,10 @@ var moduleTable = []module{
 		Choices: []moduleChoice{{joinsOpen, "Everyone"}, {joinsList, "Only the list"}, {joinsNobody, "Nobody"}}},
 	{Key: modPlaces, Group: "Joining", Title: "Places for Java players", Text: "How many can be on at once.", start: "0",
 		Choices: []moduleChoice{{"0", "No limit"}, {"10", "10"}, {"25", "25"}, {"50", "50"}, {"75", "75"}}},
+	{Key: modGuard, Group: "Anti-cheat", Title: "Anti-cheat for Java", Text: "Checks reach, aim, game speed, movement, digging and building. Finds go to the same Discord channel as CrabGuardAC.", start: "on"},
+	{Key: modGuardDoes, Group: "Anti-cheat", Title: "When it finds something", Text: "Stop it: a hit or block from too far away does not count, and a game that runs too fast is held back.", start: guardStops,
+		Choices: []moduleChoice{{guardTells, "Only tell staff"}, {guardStops, "Tell and stop it"}}},
+	{Key: modOres, Group: "Anti-cheat", Title: "Hide buried ores", Text: "Against X-ray: an ore nobody can see yet is sent as plain stone. Counts from the next join or world change.", start: "on"},
 	{Key: modAlts, Group: "Alt accounts", Title: "Alt detection", Text: "Compares what each game client says about itself: its mods, its client and its settings. Staff get a note, nobody is kicked for it.", start: "on"},
 	{Key: modAltsLevel, Group: "Alt accounts", Title: "How sure it has to be", Text: "Strict finds more alts and is wrong more often.", start: "normal",
 		Choices: []moduleChoice{{"careful", "Careful"}, {"normal", "Normal"}, {"strict", "Strict"}}},

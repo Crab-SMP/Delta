@@ -9,6 +9,7 @@ import (
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
 	"delta/core/internal/bdsphys"
+	"delta/core/internal/javaphys"
 )
 
 // Option movement = "relaxed": the server's player follows the client, not the other way round. The inputs
@@ -24,7 +25,7 @@ const (
 	steerIdle    = 0.7   // the most without the forward key: more could start a sprint
 	owedTicks    = 7     // how long a jump the server's player missed is made up for
 
-	relaxedLook    = 20   // ticks on that are looked at
+	relaxedLook    = 20   // ticks on that are looked at in a liquid
 	relaxedPart    = 0.7  // blocks apart sideways that the client is moved for at once
 	launchFrom     = 0.9  // the speed a push is a launch from; a hit is under it
 	launchLook     = 110  // the ticks looked at after a push: a double jump off the spawn island is long in the air
@@ -34,6 +35,17 @@ const (
 	relaxedStay    = 0.12 // apart that is not left for good
 	relaxedWrong   = 12   // ticks it may look like more than that (a third of them for a height)
 	relaxedPersist = 40   // ticks it may take to steer it away
+
+	// Before the client is moved it is given another speed, which the eye follows: a step is the last thing tried.
+	glideAfter   = 3    // ticks it has to look wrong for that
+	glidePersist = 12   // and ticks apart by more than relaxedStay
+	glideMost    = 0.45 // blocks a tick at most
+	glideRest    = 10   // ticks from one to the next
+	glideTries   = 3    // in a row, then it is moved
+	glideTicks   = 30   // looked at when the landing is further off
+	glideLeaves  = 0.5  // the part of what they are apart that may be left
+	bendRest     = 2    // ticks between two tries to bend the arc of a hit: the dearest thing done here
+	heightSoon   = 3    // ticks before a landing on two heights that it counts
 )
 
 func relaxed() bool { return option("movement", "") == "relaxed" }
@@ -52,6 +64,9 @@ type moveEase struct {
 	climbing         bool   // the server\'s player is helped out of a liquid
 	climbed          int    // for how many ticks
 	wrong            int    // ticks in a row they would end up apart
+	glides           int    // speeds given in a row
+	glided           uint64 // our tick at the last one
+	bendNext         uint64 // our tick before which bend is not tried again
 }
 
 // jumpsLate reports whether this input is to make the jump the server's player missed.
@@ -167,9 +182,9 @@ func (p *Player) ends(w *moveWorld) (b, end both, ticks int) {
 	}
 	end = b
 	ji.Jump = false
-	look := relaxedLook
-	if m.launched() {
-		look = launchLook
+	look := launchLook
+	if end.srv.InWater || end.srv.InLava { // nobody lands there
+		look = relaxedLook
 	}
 	for ; ticks < look && !(end.srv.OnGround && end.cli.OnGround); ticks++ {
 		p.runBoth(&end, w, &bat, &jat, ji)
@@ -193,25 +208,32 @@ func (p *Player) easeClient(w *moveWorld) {
 	now := m.pos.Sub(vec3d(s.srv.Pos))
 	side := math.Hypot(now[0], now[2])
 	if side < relaxedStay && math.Abs(now[1]) < taller && len(m.pending) == 0 {
-		e.apart, e.wrong = 0, 0
+		e.apart, e.wrong, e.glides = 0, 0, 0
 		return
 	}
-	b, end, _ := p.ends(w)
+	b, end, ticks := p.ends(w)
 	if w.unknown {
 		return
 	}
 	d := apart(&end, ji.Shift)
-	if s.arc > 0 && !e.bent && math.Hypot(d[0], d[2]) > arcApart && p.bend(b, d, w, &bat, &jat, ji) {
-		e.apart, e.wrong, e.bent = 0, 0, true
-		return // the arc of a hit gets another speed: that does not show as a step
+	if s.arc > 0 && !e.bent && math.Hypot(d[0], d[2]) > arcApart && m.tick >= e.bendNext {
+		if p.bend(b, d, w, &bat, &jat, ji) {
+			e.apart, e.wrong, e.bent = 0, 0, true
+			return // the arc of a hit gets another speed: that does not show as a step
+		}
+		e.bendNext = m.tick + bendRest
 	}
 	off, high := math.Hypot(d[0], d[2]), math.Abs(d[1])
 	down, part := end.srv.OnGround && end.cli.OnGround, relaxedPart
 	if m.launched() {
-		if part = launchPart; !down {
-			e.apart, e.wrong = 0, 0
-			return // no telling yet
-		}
+		part = launchPart
+	}
+	afloat := end.srv.InWater || end.srv.InLava || p.inLiquid(mgl64.Vec3(s.cli.Pos))
+	if !afloat && !end.srv.OnGround && !end.cli.OnGround || !down && m.launched() {
+		// One falls some ticks behind the other, blocks in a fast fall and nothing at all once both are down: no
+		// telling yet.
+		e.apart, e.wrong = 0, 0
+		return
 	}
 	if off > relaxedStay {
 		e.apart++
@@ -221,6 +243,8 @@ func (p *Player) easeClient(w *moveWorld) {
 	switch {
 	case e.climbing && e.climbed < climbTicks && math.Abs(now[1]) < climbHigh && side < climbHigh:
 		// It is on its way out of the water after the client.
+	case down && high > taller && off < part && ticks-m.lagTicks() > heightSoon:
+		// On a ledge or next to it: the keys decide that until the landing.
 	case down && high > taller || !down && high > relaxedAir:
 		e.wrong += 3
 	case off > part:
@@ -228,8 +252,21 @@ func (p *Player) easeClient(w *moveWorld) {
 	default:
 		e.wrong = 0
 	}
+	if !afloat && !e.climbing && (e.wrong >= glideAfter || e.apart >= glidePersist) && e.glides < glideTries {
+		if m.tick-e.glided < glideRest {
+			return
+		}
+		if p.glide(b, d, min(ticks, glideTicks), w, &bat, &jat, ji) {
+			e.glides, e.glided = e.glides+1, m.tick
+			e.apart, e.wrong = 0, 0
+			return
+		}
+	}
 	if e.wrong < relaxedWrong && e.apart < relaxedPersist {
 		return
+	}
+	if debugMove {
+		p.log.Info("MV step", "tick", m.tick, "wrong", e.wrong, "apart", e.apart, "now", now, "end", d, "down", down, "pushed", m.tick-e.pushed)
 	}
 	e.apart, e.wrong = 0, 0
 	m.stats.moved++
@@ -248,11 +285,52 @@ func (p *Player) easeClient(w *moveWorld) {
 	p.nudge(step, dv, false)
 }
 
+// glide gives the client a speed sideways that takes it to where the server's player will be. Nothing of it is a step:
+// it is drawn like any other movement, and walls hold it.
+func (p *Player) glide(b both, off mgl64.Vec3, ticks int, w *moveWorld, bat *bdsphys.Attributes, jat *javaphys.Attributes, ji javaphys.Input) bool {
+	ticks = max(ticks, 8)
+	lands := func(dv mgl64.Vec3) mgl64.Vec3 {
+		o := b
+		o.cli.Vel = javaphys.Vec3(mgl64.Vec3(o.cli.Vel).Add(dv))
+		for i := 0; i < ticks; i++ {
+			p.runBoth(&o, w, bat, jat, ji)
+		}
+		return apart(&o, ji.Shift)
+	}
+	was := lands(mgl64.Vec3{})
+	var dv mgl64.Vec3
+	for _, i := range [2]int{0, 2} {
+		if math.Abs(was[i]) < relaxedStay/2 {
+			continue
+		}
+		lo, hi := 0.0, math.Copysign(glideMost, was[i])
+		for range 6 {
+			dv[i] = (lo + hi) / 2
+			if lands(dv)[i]*was[i] > 0 {
+				lo = dv[i]
+			} else {
+				hi = dv[i]
+			}
+		}
+	}
+	if dv.Len() < 1e-3 {
+		return false
+	}
+	left := lands(dv)
+	if math.Hypot(left[0], left[2]) > max(relaxedStay, glideLeaves*math.Hypot(was[0], was[2])) || math.Abs(off[1]) > taller && math.Abs(left[1]) > taller {
+		return false
+	}
+	p.mv.stats.glides++
+	p.mv.stats.ease = max(p.mv.stats.ease, dv.Len())
+	p.nudge(mgl64.Vec3{}, dv, false)
+	return true
+}
+
 // moveStats counts what happened to a player's movement, for the log: numbers tell a tester's "it sets me back"
 // apart from a lagging client.
 type moveStats struct {
-	inputs, follow, moved, placed, corrected, pushed, jumps, broken, refused int
-	worst, step                                                              float64
+	inputs, follow, moved, placed, corrected, pushed, jumps, broken, refused, glides int
+	worst, step, ease                                                                float64
 }
 
 const statsEvery = 600 // inputs
@@ -271,10 +349,12 @@ func (p *Player) countMove() {
 		return
 	}
 	if c.moved+c.placed+c.corrected+c.refused+c.jumps > 0 || c.follow > statsEvery/10 {
-		p.log.Info("movement", "moved", c.moved, "placed", c.placed, "corrected", c.corrected, "pushed", c.pushed, "late_jumps", c.jumps,
-			"unknown_ground", c.follow, "apart", math.Round(c.worst*100)/100, "step", math.Round(c.step*100)/100, "lag_ticks", m.lagTicks()+1, "broken", c.broken, "refused", c.refused)
+		p.log.Info("movement", "moved", c.moved, "placed", c.placed, "eased", c.glides, "corrected", c.corrected, "pushed", c.pushed, "late_jumps", c.jumps,
+			"unknown_ground", c.follow, "apart", math.Round(c.worst*100)/100, "step", math.Round(c.step*100)/100, "ease", math.Round(c.ease*100)/100, "lag_ticks", m.lagTicks()+1, "broken", c.broken, "refused", c.refused,
+			"ran_ahead", math.Round(p.watch.mostFast*100)/100, "stayed_up", math.Round(p.watch.mostRise*100)/100)
 	}
 	*c = moveStats{}
+	p.watch.mostFast, p.watch.mostRise = 0, 0
 }
 
 // roomAt reports whether a standing client at a place is in no block, a hair of leeway aside.
