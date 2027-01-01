@@ -357,6 +357,12 @@ func (p *Player) removeEntity(rid uint64, poof bool) {
 		p.send(latest.ClientboundPlayRemoveEntities, w)
 		p.dropCushionCarpet(e)
 	}
+	if ride := p.ents.ride; ride.uniq != 0 && ride.uniq == e.uniq {
+		// The server took the vehicle away without unlinking (a chair that goes when its sitter
+		// gets up): that is getting off. Kept, the player's movement stopped being simulated and
+		// the server corrected every input.
+		p.ents.ride = rideState{}
+	}
 	if e.vehicle != 0 {
 		if v := p.entityByUnique(e.vehicle); v != nil {
 			v.riders = removeUnique(v.riders, e.uniq)

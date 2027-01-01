@@ -65,3 +65,18 @@ func TestRespawnAliveKeepsLoaded(t *testing.T) {
 		t.Fatal("javaLoaded dropped")
 	}
 }
+
+// A vehicle the server removes without an unlink (a chair) is got off.
+func TestRemovedVehicleIsLeft(t *testing.T) {
+	p, _ := soundPlayer(t, version.Newest)
+	p.rem.log = cfg.Log
+	e := &entity{rid: 7, uniq: -7, bedrock: "t:seat", java: "minecraft:armor_stand", t: entityTypes["minecraft:armor_stand"], meta: map[uint32]any{}}
+	if !p.trackEntity(e) {
+		t.Fatal("not tracked")
+	}
+	p.ents.ride = rideState{uniq: -7, rid: 7}
+	p.removeEntity(7, false)
+	if p.ents.ride.uniq != 0 {
+		t.Fatal("still riding")
+	}
+}
