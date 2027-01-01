@@ -145,3 +145,39 @@ func BenchmarkBoard(b *testing.B) {
 		c.Bytes()
 	}
 }
+
+// TestTabShow writes the player list's painted lines for a picture (CRAB_TAB in, CRAB_OUT out).
+func TestTabShow(t *testing.T) {
+	raw, err := os.ReadFile(os.Getenv("CRAB_TAB"))
+	if err != nil {
+		t.Skip("CRAB_TAB not set")
+	}
+	var in struct {
+		H, F []string
+		N    []tabRow
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := fixPlayer(t)
+	p.javaPing.add(24e6)
+	paint := func(ls []string, step int) (out []any) {
+		for _, l := range ls {
+			line := readPaint(strings.ReplaceAll(l, tabPing, p.tabPing()))
+			out = append(out, line.paint(0, step, popTicks))
+		}
+		return out
+	}
+	var rows []string
+	for _, r := range in.N {
+		rows = append(rows, r.Text)
+	}
+	var frames [][][]any
+	for s := 0; s < 160; s += shineTicks {
+		frames = append(frames, [][]any{paint(in.H, s), paint(rows, s), paint(in.F, s)})
+	}
+	b, _ := json.Marshal(frames)
+	if err := os.WriteFile(os.Getenv("CRAB_OUT"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

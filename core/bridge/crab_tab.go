@@ -18,7 +18,8 @@ import (
 const (
 	tabMark      = "§j§t§b"
 	tabShine     = "{shine}"
-	tabOrder     = 0x40 // player_info_update action: list order
+	tabPing      = "{ping}" // this client's own, which only the bridge knows
+	tabOrder     = 0x40     // player_info_update action: list order
 	shineTicks   = 4
 	shineMaxRows = 200
 )
@@ -113,6 +114,14 @@ func (p *Player) sendTabRow(id [16]byte, r tabRow) {
 	p.send(latest.ClientboundPlayPlayerInfoUpdate, w)
 }
 
+func (p *Player) tabPing() string {
+	ms, ok := p.javaPing.ms()
+	if !ok {
+		return "§7..."
+	}
+	return fmt.Sprintf("%s%d ms", pingColour(ms), ms)
+}
+
 func (p *Player) sendTabHead() {
 	ct := &p.tabs
 	if len(ct.head)+len(ct.foot) == 0 {
@@ -125,10 +134,12 @@ func (p *Player) sendTabHead() {
 			if i > 0 {
 				c.Extra = append(c.Extra, text.Plain("\n"))
 			}
+			l = strings.ReplaceAll(l, tabPing, p.tabPing())
 			if s, ok := strings.CutPrefix(l, tabShine); ok {
 				c.Extra = append(c.Extra, shine(s, ct.step)...)
 			} else if l != "" {
-				c.Extra = append(c.Extra, legacy(l))
+				line := readPaint(l)
+				c.Extra = append(c.Extra, line.paint(0, ct.step, popTicks))
 			}
 		}
 		c.Write(w)

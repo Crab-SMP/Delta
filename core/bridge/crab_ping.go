@@ -92,13 +92,17 @@ func pingWords(who string, ms int64, ok bool) string {
 	if !ok {
 		return pingTick + "§7" + who + " ping is still being measured. Try again in a few seconds."
 	}
-	colour := "§a"
-	if ms >= 200 {
-		colour = "§c"
-	} else if ms >= 100 {
-		colour = "§e"
+	return fmt.Sprintf(pingTick+"§7%s ping: %s%d ms", who, pingColour(ms), ms)
+}
+
+func pingColour(ms int64) string {
+	switch {
+	case ms >= 200:
+		return "§c"
+	case ms >= 100:
+		return "§e"
 	}
-	return fmt.Sprintf(pingTick+"§7%s ping: %s%d ms", who, colour, ms)
+	return "§a"
 }
 
 // crabPing is /ping [player]. Called without p.mu.
